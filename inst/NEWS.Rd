@@ -182,6 +182,13 @@
   }
   \subsection{BUG-FIXES}{
     \itemize{
+      \item \code{bartc} called through another name reads its arguments as
+            when called by its own. Under the name \code{fn} (\code{fn <-
+            bartc}, or a function's argument \code{fn}) it dropped every
+            argument meant for the fits, such as \code{n.samples},
+            \code{n.trees} and \code{n.chains}, and ran at their defaults
+            with no message; under any other name local to a function it failed
+            with \code{object 'f' not found}.
       \item \code{bartc(weights = NULL)} failed; it now fits without weights.
       \item An argument of the fitter written \code{NULL} in \code{bartc}'s
             \code{...} or in \code{args.rsp} or \code{args.trt}, as

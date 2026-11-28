@@ -44,6 +44,9 @@ bartc <- function(
   if ("tree.prior" %in% names(matchedCall)) refuseRetiredTreePrior(matchedCall[["tree.prior"]])
   
   givenCall <- if (keepCall) matchedCall else call("NULL")
+  ## the calls built below read the head's formals: bartc's own, whatever name
+  ## the caller reached it by
+  matchedCall[[1L]] <- quoteInNamespace(bartc)
   matchedCall$verbose <- NULL  
   
   ## check validity of character vector arguments by comparing to function prototype
