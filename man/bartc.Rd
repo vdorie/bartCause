@@ -121,7 +121,11 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     propensity score estimation. Cannot be \code{"none"} if the response model
     requires propensity scores. When supplied as a matrix, it should be of
     dimensions equal to the number of observations times the number of samples
-    used in any response model.
+    used in any response model. Scores have one value (or one row) for each row
+    of the data, which \code{subset} cuts to the rows it keeps, or one for each
+    row \code{subset} keeps, as a fit on that subset stores in \code{p.score};
+    any other length is refused. Where \code{subset} keeps as many rows as the
+    data has, scores are read as one for each row of the data.
   }
   \item{estimand}{
     A character string specifying which causal effect to target. Options are

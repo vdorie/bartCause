@@ -160,6 +160,7 @@ bartc <- function(
   
   fit.trt <- p.score <- samples.p.score <- NULL
   if (is.numeric(method.trt)) {
+    method.trt <- givenScoresOnRowsKept(method.trt, matchedCall, callingEnv)
     if (!is.null(dim(method.trt))) {
       samples.p.score <- method.trt
       p.score <- apply(samples.p.score, 1L, mean)

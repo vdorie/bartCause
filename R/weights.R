@@ -221,20 +221,51 @@ treatmentMessage <- function(z, expr)
   base
 }
 
-## The treatment on the rows 'subset' keeps, read from its expression as
-## written, or NULL where it cannot be read as one value for each row (the
-## fits then find any problem with it).
-treatmentOnRowsKept <- function(matchedCall, env)
+## The treatment as written, with the number of rows of the data and the
+## positions 'subset' keeps (every row without one), or NULL where it cannot be
+## read as one value for each row (the fits then find any problem with it).
+treatmentAndRows <- function(matchedCall, env)
 {
   tryCatch({
     data <- if (!is.null(matchedCall[["data"]])) eval(matchedCall[["data"]], env) else NULL
     z <- eval(matchedCall[["treatment"]], data, env)
     if (!is.null(dim(z))) return(NULL)
-    if (!is.null(matchedCall[["subset"]]))
-      z <- z[normalizeBCFSubset(eval(matchedCall[["subset"]], data, env), length(z),
-                                if (is.data.frame(data)) rownames(data) else NULL)]
-    z
+    n <- if (is.data.frame(data)) nrow(data) else length(z)
+    rows <- if (is.null(matchedCall[["subset"]])) seq_len(n)
+            else normalizeBCFSubset(eval(matchedCall[["subset"]], data, env), n,
+                                    if (is.data.frame(data)) rownames(data) else NULL)
+    list(z = z, n = n, rows = rows)
   }, error = function(e) NULL)
+}
+
+## The treatment on the rows 'subset' keeps, read from its expression as
+## written, or NULL where it cannot be read as one value for each row (the
+## fits then find any problem with it).
+treatmentOnRowsKept <- function(matchedCall, env)
+{
+  read <- treatmentAndRows(matchedCall, env)
+  if (is.null(read)) NULL else read$z[read$rows]
+}
+
+## Given propensity scores, one for each row of the data or one for each row
+## subset keeps (what a fit on that subset stores), as a vector or a matrix of
+## draws with a row for each; returned on the rows kept. Where the two lengths
+## are equal, as when a subset repeats or reorders rows, they are read as one
+## for each row of the data. Any other length is refused.
+givenScoresOnRowsKept <- function(scores, matchedCall, env)
+{
+  read <- treatmentAndRows(matchedCall, env)
+  if (is.null(read) || length(dim(scores)) > 2L) return(scores)
+  isMatrix <- !is.null(dim(scores))
+  nScores <- NROW(scores)
+  kept <- length(read$rows)
+  if (nScores == read$n)
+    return(if (isMatrix) scores[read$rows, , drop = FALSE] else scores[read$rows])
+  if (nScores == kept) return(scores)
+  stop("'method.trt' must have one score for each row (", read$n, ")",
+       if (!is.null(matchedCall[["subset"]])) paste0(" or for each row subset keeps (", kept, ")") else "",
+       ", but ", if (isMatrix) "it has " else "its length is ", nScores, if (isMatrix) " rows" else "",
+       call. = FALSE)
 }
 
 ## Refuses a treatment that is not binary, over the rows 'subset' keeps, before

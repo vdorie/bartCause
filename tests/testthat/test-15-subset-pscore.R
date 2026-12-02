@@ -111,3 +111,77 @@ test_that("a response with missing values leaves the caller's data as they were"
                  "propensity score not used unless included as covariate")
   expect_identical(frame$y, yBefore)
 })
+
+test_that("given propensity scores with a subset: one for each row of the data is cut, the kept length is taken", {
+  set.seed(31)
+  n <- 60L
+  frame <- data.frame(x1 = rnorm(n), x2 = rnorm(n), z = rbinom(n, 1, 0.5), y = rnorm(n))
+  scores <- seq(0.01, 0.60, by = 0.01)
+  keep <- frame$x1 > 0
+  stopifnot(sum(keep) > 5L, sum(keep) < n)
+  fitWith <- function(method.trt, ..., data = TRUE) {
+    call <- if (data) bquote(bartc(response = y, treatment = z, confounders = x1 + x2, data = frame,
+                                   method.trt = .(method.trt), method.rsp = "bart", n.samples = 6L,
+                                   n.burn = 3L, n.trees = 5L, n.chains = 1L, n.threads = 1L, verbose = FALSE, seed = 31L))
+            else bquote(bartc(response = frame$y, treatment = frame$z, confounders = frame[c("x1", "x2")],
+                              method.trt = .(method.trt), method.rsp = "bart", n.samples = 6L,
+                              n.burn = 3L, n.trees = 5L, n.chains = 1L, n.threads = 1L, verbose = FALSE, seed = 31L))
+    extra <- list(...)
+    for (name in names(extra)) call[[name]] <- extra[[name]]
+    suppressWarnings(eval(call))
+  }
+  
+  for (data in c(TRUE, FALSE)) for (subset in list(quote(keep), quote(which(keep)), quote(-which(!keep)))) {
+    label <- paste(if (data) "data" else "no data", deparse(subset))
+    cut <- fitWith(scores, subset = subset, data = data)
+    kept <- fitWith(scores[keep], subset = subset, data = data)
+    expect_equal(as.numeric(cut$data.rsp@x[, "ps"]), scores[keep], label = label)
+    expect_equal(cut$p.score, scores[keep], label = label)
+    expect_equal(kept$p.score, scores[keep], label = label)
+    expect_equal(cut$mu.hat.obs, kept$mu.hat.obs, label = label)
+    expect_equal(cut$est, kept$est, label = label)
+  }
+  
+  ## a matrix has a row for each row of the data, or for each row kept
+  samples <- matrix(scores, n, 6L) + rep(c(0, 0.001), length.out = 6L * n)
+  cut <- fitWith(samples, subset = quote(keep))
+  expect_equal(cut$p.score, unname(rowMeans(samples[keep, ])))
+  expect_equal(cut$est, fitWith(samples[keep, ], subset = quote(keep))$est)
+  
+  ## no subset: one score for each row
+  expect_equal(fitWith(scores)$p.score, scores)
+})
+
+test_that("given propensity scores of any other length are refused, with or without a subset", {
+  set.seed(32)
+  n <- 60L
+  frame <- data.frame(x1 = rnorm(n), x2 = rnorm(n), z = rbinom(n, 1, 0.5), y = rnorm(n))
+  keep <- frame$x1 > 0
+  m <- sum(keep)
+  stopifnot(m > 5L, m < n)
+  fit <- function(method.trt, ...)
+    bartc(y, z, x1 + x2, data = frame, method.trt = method.trt, n.samples = 6L, n.burn = 3L, n.trees = 5L,
+          n.chains = 1L, n.threads = 1L, verbose = FALSE, ...)
+  
+  expect_error(fit(runif(30L), subset = keep),
+               paste0("'method.trt' must have one score for each row (60) or for each row subset keeps (", m,
+                      "), but its length is 30"), fixed = TRUE)
+  expect_error(fit(0.5, subset = keep), "but its length is 1", fixed = TRUE)
+  expect_error(fit(runif(m + 1L), subset = keep), "but its length is", fixed = TRUE)
+  ## where a length recycled before
+  expect_error(fit(runif(30L)), "'method.trt' must have one score for each row (60), but its length is 30",
+               fixed = TRUE)
+  expect_error(fit(runif(m)), "'method.trt' must have one score for each row (60), but its length is", fixed = TRUE)
+  expect_error(fit(matrix(runif(30L * 4L), 30L), subset = keep), "but it has 30 rows", fixed = TRUE)
+})
+
+test_that("given scores where a subset keeps as many rows as the data are read as one for each row of the data", {
+  set.seed(33)
+  n <- 30L
+  frame <- data.frame(x1 = rnorm(n), x2 = rnorm(n), z = rbinom(n, 1, 0.5), y = rnorm(n))
+  scores <- seq(0.02, 0.60, length.out = n)
+  rows <- rev(seq_len(n))
+  fit <- suppressWarnings(bartc(y, z, x1 + x2, data = frame, subset = rows, method.trt = scores, n.samples = 6L,
+                                n.burn = 3L, n.trees = 5L, n.chains = 1L, n.threads = 1L, verbose = FALSE))
+  expect_equal(fit$p.score, scores[rows])
+})

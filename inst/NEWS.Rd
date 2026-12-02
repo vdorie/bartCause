@@ -45,6 +45,12 @@
             through a function with \code{method.trt = "bart"}, and always
             with \code{method.trt = "none"} or given scores, the effect then
             taking the wrong sign or meaning; recode a 1/2 treatment to 0/1.
+      \item Given propensity scores (\code{method.trt} a vector or matrix)
+            with a \code{subset}: scores for every row of the data are cut to
+            the rows kept, scores for the rows kept are taken as they are, and
+            any other length is refused, with or without a \code{subset}, where
+            a vector of the wrong length was recycled or, with a subset, written
+            into the rows kept from its first element with a warning.
       \item \code{bartc} called through a function that forwards its
             \code{...} (\code{function(...) bartc(...)}) with the columns in
             \code{data} no longer fails with \code{object 'z' not found}. A
