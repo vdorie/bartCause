@@ -33,9 +33,11 @@
             treated, or logical, is read as binary by every route
             (\code{method.trt} \code{"bart"}, \code{"glm"}, \code{"none"} and
             given propensity scores). A character treatment is refused, with
-            an error that writes the \code{factor(arm, levels = c("placebo",
-            "drug"))} call from its values, the untreated value first, or
-            0/1, as 1.0-10 refused it on every route.
+            an error that writes the \code{factor} call both ways from its
+            values, \code{factor(arm, levels = c("placebo", "drug"))} if
+            \code{"drug"} is the treated one and \code{factor(arm, levels =
+            c("drug", "placebo"))} if \code{"placebo"} is, or 0/1, as 1.0-10
+            refused it on every route.
       \item A treatment that is not binary, or has a missing value in a row
             \code{subset} keeps, is now refused with an error on every route
             and call, including given propensity scores; a missing value is

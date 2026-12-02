@@ -210,11 +210,16 @@ treatmentMessage <- function(z, expr)
     return(paste0(base, "; leave such rows out with subset"))
   if (is.character(z)) {
     values <- sort(unique(z))
-    if (length(values) == 2L)
+    if (length(values) == 2L) {
+      ## the values are written as code that parses, and a dots placeholder is
+      ## not an expression the caller wrote
+      code <- function(x) paste0(deparse(x), collapse = "")
+      name <- if (is.name(expr) && grepl("^\\.\\.[0-9]+$", as.character(expr))) "the treatment" else code(expr)
       return(paste0("treatment must be binary, and a character treatment does not say which value is treated: ",
-                    "give factor(", paste0(deparse(expr), collapse = ""), ", levels = c(\"", values[1L], "\", \"",
-                    values[2L], "\")), the untreated value first and the treated one last (reorder the levels ",
-                    "if \"", values[1L], "\" is the treated one), or 0/1"))
+                    "write factor(", name, ", levels = ", code(rev(values)), ") if ", code(values[1L]),
+                    " is the treated one, or factor(", name, ", levels = ", code(values), ") if ",
+                    code(values[2L]), " is, or 0/1"))
+    }
     return(paste0("treatment must be binary: a character treatment has ", length(values),
                   " values; give a factor of two levels, with the untreated value first, or 0/1"))
   }

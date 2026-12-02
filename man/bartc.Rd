@@ -31,9 +31,11 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     being the treated group, as \code{\link[stats]{glm}} reads a factor
     response. A character vector is refused, since which of its values is
     treated is not stated, and sorting would choose by locale; the error
-    writes the \code{factor} call from the values, e.g.
-    \code{factor(arm, levels = c("placebo", "drug"))} with the untreated value
-    first. A treatment that is not binary, or is missing for a row \code{subset}
+    writes the \code{factor} call both ways from its values, each saying which
+    value it makes the treated one, e.g.
+    \code{factor(arm, levels = c("placebo", "drug"))} if \code{"drug"} is the
+    treated one and \code{factor(arm, levels = c("drug", "placebo"))} if
+    \code{"placebo"} is. A treatment that is not binary, or is missing for a row \code{subset}
     keeps, is refused on every \code{method.trt}, including given propensity
     scores.
   }

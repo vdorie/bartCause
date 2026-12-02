@@ -749,15 +749,16 @@ test_that("a two-level factor or logical treatment is binary on every route, a c
     expect_is(wrapper(method.trt = method), "bartcFit")
     ## a character treatment is refused, with the factor() call written from its values
     expect_error(fitWith(quote(zc), method.trt = method),
-                 "does not say which value is treated: give factor\\(zc, levels = c\\(\"ctl\", \"treat\"\\)\\)",
-                 label = method)
+                 paste0("does not say which value is treated: write factor(zc, levels = c(\"treat\", \"ctl\")) ",
+                        "if \"ctl\" is the treated one, or factor(zc, levels = c(\"ctl\", \"treat\")) if \"treat\" is, or 0/1"),
+                 fixed = TRUE, label = method)
   }
   ## the literal-vector route
   expect_is(suppressMessages(bartc(tdata$y, tdata$zf, tdata[, c("x1", "x2")], verbose = FALSE, seed = 7, n.samples = 20L,
                                    n.burn = 10L, n.trees = 10L, n.chains = 1L, n.threads = 1L)), "bartcFit")
   expect_error(bartc(tdata$y, tdata$zc, tdata[, c("x1", "x2")], method.trt = "glm", verbose = FALSE, seed = 7,
                      n.samples = 20L, n.burn = 10L, n.trees = 10L, n.chains = 1L, n.threads = 1L),
-               "give factor\\(tdata\\$zc, levels")
+               "write factor(tdata$zc, levels = c(", fixed = TRUE)
   ## three values are refused on each route, through a wrapper as direct
   tdata$z3 <- factor(rep(c("a", "b", "c"), length.out = n))
   for (method in c("bart", "glm"))
@@ -799,6 +800,25 @@ test_that("a treatment that is not binary, or has a missing value, is refused on
     expect_error(fitWith(quote(paste0(zc)), method.trt = method), "does not say which value is treated", label = method)
     expect_error(wrapper(quote(zc), method.trt = method), "does not say which value is treated", label = method)
   }
+  ## each call is code that parses, and names the arm it makes treated; a value
+  ## holding a quote and one holding a backslash are written as such
+  tdata$zq <- ifelse(tdata$z == 1, "the \"drug\"", "no\\drug")
+  for (method in c("bart", "glm", "none")) {
+    message <- tryCatch(fitWith(quote(zq), method.trt = method), error = conditionMessage)
+    calls <- regmatches(message, gregexpr("factor\\(zq, levels = c\\(.*?\\)\\)(?= if)", message, perl = TRUE))[[1L]]
+    expect_length(calls, 2L)
+    levelsOf <- lapply(calls, function(call) eval(parse(text = call)[[1L]][["levels"]]))
+    expect_identical(levelsOf[[1L]], c("the \"drug\"", "no\\drug"))
+    expect_identical(levelsOf[[2L]], c("no\\drug", "the \"drug\""))
+    ## the first call treats the first value sorted, the second the last
+    expect_match(message, "if \"no\\\\drug\" is the treated one", fixed = TRUE, label = method)
+    expect_match(message, ") if \"the \\\"drug\\\"\" is, or 0/1", fixed = TRUE, label = method)
+  }
+  ## a dots placeholder is not written as code
+  noData <- function(...) bartc(..., method.trt = "none", verbose = FALSE)
+  message <- tryCatch(noData(tdata$y, tdata$zc, tdata[, c("x1", "x2")]), error = conditionMessage)
+  expect_match(message, "write factor(the treatment, levels = c(\"treat\", \"ctl\"))", fixed = TRUE)
+  expect_false(grepl("..", message, fixed = TRUE))
   ## three character values name no pair
   tdata$zc3 <- rep(c("a", "b", "c"), length.out = n)
   expect_error(fitWith(quote(zc3), method.trt = "none"), "a character treatment has 3 values")
