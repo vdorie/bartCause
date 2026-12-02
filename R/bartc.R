@@ -43,7 +43,7 @@ bartc <- function(
   refuseDataGivenByPosition(matchedCall, callingEnv)
   if ("tree.prior" %in% names(matchedCall)) refuseRetiredTreePrior(matchedCall[["tree.prior"]])
   
-  givenCall <- if (keepCall) matchedCall else call("NULL")
+  givenCall <- if (keepCall) matchedCall else NULL
   ## the calls built below read the head's formals: bartc's own, whatever name
   ## the caller reached it by
   matchedCall[[1L]] <- quoteInNamespace(bartc)
@@ -332,6 +332,8 @@ bartc <- function(
                       weights.rsp = if (!is.null(rspWeights)) rspWeights$value else NULL,
                       combineChains,
                       call = givenCall)
+  ## keepCall = FALSE stores no call, as base R fits that keep none do
+  if (is.null(result[["call"]])) result[["call"]] <- NULL
   if (method.trt == "given" && !is.null(samples.p.score))
     result[["samples.p.score"]] <- samples.p.score
   

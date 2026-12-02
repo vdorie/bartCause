@@ -401,3 +401,16 @@ issueWarningForUnknownArguments <- function() {
 ## that only the BART fits know how to evaluate; list(...) would force them all.
 getDotsArgument <- function(matchedCall, name, env, default)
   if (is.null(matchedCall[[name]])) default else eval(matchedCall[[name]], env)
+
+## The call a fit stores: NULL for one made with keepCall = FALSE, which stores
+## none, as base R fits without a call have none; a fit saved by an earlier
+## version holds the placeholder NULL() instead, which reads the same.
+storedFitCall <- function(x) {
+  if (is.call(x) && identical(x[[1L]], as.name("NULL"))) NULL else x
+}
+
+## getCall for a bartc fit, so update() refuses one without a call as base R
+## refuses a fit without one
+getCallOfFit <- function(x, ...) {
+  storedFitCall(x[["call"]])
+}

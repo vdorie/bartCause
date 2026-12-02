@@ -82,12 +82,12 @@ test_that("a prior written as k reaches the fits of both paths, where R matched 
 })
 
 test_that("keepCall, by its name or a partial name, still decides whether the call is kept", {
-  expect_identical(fit(keepCall = FALSE)$call, call("NULL"))
-  expect_identical(fit(keepC = FALSE)$call, call("NULL"))
+  expect_null(fit(keepCall = FALSE)$call)
+  expect_null(fit(keepC = FALSE)$call)
   expect_identical(fit(keepCall = TRUE)$call[[1L]], quote(bartCause::bartc))
   
   ## with k beside it, k is an argument for the fits and keepCall is the formal
-  expect_identical(fit(keepCall = FALSE, k = 2)$call, call("NULL"))
+  expect_null(fit(keepCall = FALSE, k = 2)$call)
   expect_equal(fit(k = 2)$fit.rsp$leaf.prior$leaf.prior@k, 2)
 })
 

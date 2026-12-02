@@ -112,3 +112,35 @@ test_that("print.bartcFit of a grouped fit gives each group's effect, named", {
   ## the values are not run together on one line
   expect_false(any(grepl(paste0("average\\): ", format(effects[[1L]], digits = digits), format(effects[[2L]], digits = digits)), out)))
 })
+
+test_that("keepCall = FALSE stores no call: print and summary omit it and update refuses, as for a base R fit", {
+  fitWith <- function(...)
+    bartc(y, z, x, data = testData, method.trt = "glm", method.rsp = "bart", verbose = FALSE, seed = 5L,
+          n.burn = 3L, n.samples = 13L, n.trees = 7L, n.chains = 1L, n.threads = 1L, ...)
+  fit <- fitWith(keepCall = FALSE)
+  
+  expect_false("call" %in% names(unclass(fit)))
+  expect_null(fit$call)
+  expect_null(stats::getCall(fit))
+  expect_null(summary(fit)$call)
+  expect_false(any(grepl("Call:", capture.output(print(fit)), fixed = TRUE)))
+  expect_false(any(grepl("Call:", capture.output(print(summary(fit))), fixed = TRUE)))
+  expect_false(any(grepl("NULL", capture.output(print(summary(fit))), fixed = TRUE)))
+  expect_error(stats::update(fit, n.trees = 9L), "need an object with call component")
+  
+  ## a fit saved by an earlier version holds the placeholder NULL(), and reads the same
+  old <- unclass(fit)
+  old[["call"]] <- call("NULL")
+  old <- structure(old, class = oldClass(fit))
+  expect_null(stats::getCall(old))
+  expect_null(summary(old)$call)
+  expect_false(any(grepl("Call:", capture.output(print(old)), fixed = TRUE)))
+  expect_false(any(grepl("Call:", capture.output(print(summary(old))), fixed = TRUE)))
+  expect_error(stats::update(old, n.trees = 9L), "need an object with call component")
+  
+  ## a kept call still prints and updates
+  kept <- fitWith()
+  expect_true(any(grepl("^Call:", capture.output(print(summary(kept))))))
+  expect_is(stats::getCall(kept), "call")
+  expect_is(stats::update(kept, n.trees = 9L, n.samples = 8L), "bartcFit")
+})

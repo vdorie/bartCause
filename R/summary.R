@@ -398,7 +398,7 @@ summary.bartcFit <- function(object,
   estimates <- getATEEstimates(object, target, ci.style, ci.level, pate.style)
   
   result <-
-    namedList(call       = object$call,
+    namedList(call       = storedFitCall(object$call),
               method.rsp = object$method.rsp,
               method.trt = object$method.trt,
               ci.info = namedList(target, ci.style, ci.level, pate.style),
@@ -457,8 +457,9 @@ print.bartcFit.summary <- function(x, ...)
   dotsList <- list(...)
   digits <- if (!is.null(dotsList$digits)) dotsList$digits else max(3L, getOption("digits") - 3L)
   
-  if (!is.null(x$call))
-    cat("Call: ", paste0(deparse(x$call), collapse = "\n        "), "\n\n", sep = "", ...)
+  call <- storedFitCall(x$call)
+  if (!is.null(call))
+    cat("Call: ", paste0(deparse(call), collapse = "\n        "), "\n\n", sep = "", ...)
   
   cat("Causal inference model fit by:\n",
       "  model.rsp: ", x$method.rsp, "\n",
@@ -508,8 +509,9 @@ print.bartcFit.summary <- function(x, ...)
 
 print.bartcFit <- function(x, digits = max(3L, getOption("digits") - 3L), ...)
 {
-  if (!is.null(x$call))
-    cat("Call:\n", paste0(deparse(x$call), collapse = "\n  "), "\n\n", sep = "")
+  call <- storedFitCall(x$call)
+  if (!is.null(call))
+    cat("Call:\n", paste0(deparse(call), collapse = "\n  "), "\n\n", sep = "")
   
   if (x$method.rsp %in% c("p.weight", "tmle")) {
     target <- "pate"
