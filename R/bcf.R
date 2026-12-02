@@ -26,8 +26,7 @@ normalizeBCFSubset <- function(subset, n, rowNames)
 {
   if (is.null(subset)) return(seq_len(n))
 
-  ## an NA-bearing logical subset is refused downstream by both paths
-  ## ("response contains missing values"), so it is not guarded here
+  ## a missing value in a logical subset drops its row, as a model frame does
   if (is.logical(subset)) return(which(subset))
 
   if (is.character(subset)) {

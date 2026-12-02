@@ -185,3 +185,37 @@ test_that("given scores where a subset keeps as many rows as the data are read a
                                 n.burn = 3L, n.trees = 5L, n.chains = 1L, n.threads = 1L, verbose = FALSE))
   expect_equal(fit$p.score, scores[rows])
 })
+
+test_that("a missing value in subset drops its row on every route, with data and without, as lm does", {
+  set.seed(34)
+  n <- 80L
+  frame <- data.frame(x1 = rnorm(n), x2 = rnorm(n))
+  frame$z <- rbinom(n, 1, pnorm(0.5 * frame$x1))
+  frame$y <- frame$x1 + frame$z + rnorm(n)
+  frame$zna <- frame$z
+  frame$zna[c(1L, 5L, 9L)] <- NA
+  kept <- which(!is.na(frame$zna))
+  expect_equal(nrow(model.frame(y ~ x1, frame, subset = zna < 2)), length(kept))
+  
+  fitWith <- function(method.trt, subset, data = TRUE) {
+    call <- if (data) quote(bartc(y, z, x1 + x2, data = frame, n.samples = 6L, n.burn = 3L, n.trees = 5L,
+                                  n.chains = 1L, n.threads = 1L, verbose = FALSE, seed = 34L))
+            else quote(bartc(frame$y, frame$z, frame[c("x1", "x2")], n.samples = 6L, n.burn = 3L, n.trees = 5L,
+                             n.chains = 1L, n.threads = 1L, verbose = FALSE, seed = 34L))
+    call$method.trt <- method.trt
+    call$subset <- subset
+    eval(call)
+  }
+  
+  for (data in c(TRUE, FALSE)) for (method.trt in c("none", "glm", "bart")) {
+    label <- paste(if (data) "data" else "no data", method.trt)
+    ## the treatment has no missing value among the rows the subset keeps
+    na <- if (data) quote(zna < 2) else quote(frame$zna < 2)
+    fit <- fitWith(method.trt, na, data)
+    expect_equal(length(fit$trt), length(kept), label = label)
+    positions <- fitWith(method.trt, kept, data)
+    expect_equal(fit$est, positions$est, label = label)
+    expect_equal(fit$mu.hat.obs, positions$mu.hat.obs, label = label)
+    expect_equal(fit$p.score, positions$p.score, label = label)
+  }
+})

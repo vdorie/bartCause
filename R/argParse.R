@@ -228,9 +228,10 @@ getResponseDataCall <- function(fn, response, treatment, confounders, parametric
       ## nrow(data)); assigning it straight into the full-length column errors when
       ## the lengths don't divide and silently recycles/misaligns when they do
       ## (subset can refer to 'data', so resolve it the same way bcf.R does).
-      ## Place it at the subset positions instead, mirroring getResponseLiteralCall.
+      ## Place it at the subset positions instead, mirroring getResponseLiteralCall;
+      ## a missing value in subset drops its row, as the fits' model frames do.
       if (!is.null(matchedCall$subset)) {
-        subsetValue <- eval(matchedCall$subset, data, evalEnv)
+        subsetValue <- normalizeBCFSubset(eval(matchedCall$subset, data, evalEnv), nrow(data), rownames(data))
         data[[pScoreName]] <- numeric(nrow(data))
         data[[pScoreName]][subsetValue] <- p.scoreEval
       } else {
@@ -433,7 +434,7 @@ getResponseLiteralCall <- function(fn, response, treatment, confounders, paramet
       
       if (!is.null(matchedCall$subset)) {
         df[[pScoreName]] <- numeric(nrow(df))
-        df[[pScoreName]][subset] <- p.score
+        df[[pScoreName]][normalizeBCFSubset(subset, nrow(df), NULL)] <- p.score
       } else {
         df[[pScoreName]] <- p.score
       }
@@ -494,7 +495,7 @@ getResponseLiteralCall <- function(fn, response, treatment, confounders, paramet
       if (!is.null(matchedCall$subset)) {
         df <- cbind(df, numeric())
         colnames(df)[ncol(df)] <- pScoreName
-        df[subset,pScoreName] <- p.score
+        df[normalizeBCFSubset(subset, nrow(df), NULL), pScoreName] <- p.score
       } else {
         df <- cbind(df, p.score)
         colnames(df)[ncol(df)] <- pScoreName
