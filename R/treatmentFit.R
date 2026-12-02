@@ -12,7 +12,6 @@ getGLMTreatmentFit <- function(response, treatment, confounders, parametric, dat
     stop("'treatment' variable must be specified")
   if (confoundersAreMissing)
     stop("'confounders' variable must be specified")
-  stopIfTreatmentNotBinary(matchedCall, callingEnv)
   
   useLmer <-
     (!is.null(matchedCall[["group.by"]]) && use.ranef) ||
@@ -95,7 +94,6 @@ getBartTreatmentFit <- function(response, treatment, confounders, parametric, da
     stop("'treatment' variable must be specified")
   if (confoundersAreMissing)
     stop("'confounders' variable must be specified")
-  stopIfTreatmentNotBinary(matchedCall, callingEnv)
   
   ## a parametric equation or a modeled group intercept both make the propensity
   ## model semiparametric, and stan4bart is the only sampler that fits one; its

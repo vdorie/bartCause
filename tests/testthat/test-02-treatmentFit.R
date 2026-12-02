@@ -74,36 +74,26 @@ if (FALSE) test_that("xbart fit matches manual call", {
   rm(k, xVal)
 })
 
-test_that("glm fit fails for non-binary treatment with literals", {
-  testData$z <- testData$z + 1
-  expect_error(bartCause:::getGLMTreatmentFit(y, z, x, data = testData))
-})
-
-test_that("glm fit fails for non-binary treatment with expressions", {
-  expect_error(bartCause:::getGLMTreatmentFit(y, z + 1, x, data = testData))
-})
-
-test_that("bart fit fails for non-binary treatment with literals", {
-  testData$z <- testData$z + 1
-  expect_error(bartCause:::getBartTreatmentFit(y, z, x, data = testData, n.chains = 1L, n.threads = 1L, n.burn = 3L, n.samples = 13L, n.trees = 7L))
-})
-
-test_that("glm fit fails for non-binary treatment with data.frame", {
+## the treatment is checked once, in bartc(), before any route splits; the
+## propensity fits trust their caller
+test_that("bartc refuses a non-binary treatment on every route, as a column and as an expression", {
+  small <- list(n.chains = 1L, n.threads = 1L, n.burn = 3L, n.samples = 13L, n.trees = 7L, verbose = FALSE)
+  message <- "treatment must be binary and not missing"
+  nonBinary <- testData
+  nonBinary$z <- testData$z + 1
+  scores <- rep_len(0.5, length(testData$z))
+  for (method.trt in list("glm", "bart", "none", scores)) {
+    label <- if (is.character(method.trt)) method.trt else "given"
+    expect_error(do.call(bartCause::bartc, c(list(quote(y), quote(z), quote(x), data = nonBinary, method.trt = method.trt), small)),
+                 message, label = label)
+    expect_error(do.call(bartCause::bartc, c(list(quote(y), quote(z + 1), quote(x), data = testData, method.trt = method.trt), small)),
+                 message, label = label)
+  }
+  ## a data.frame, with the variables in the caller's frame as well
   data <- data.frame(z = testData$z + 1, y = testData$y, x = testData$x)
-  z <- testData$z + 1
-  x <- testData$x
-  y <- testData$y
-
-  expect_error(bartCause:::getGLMTreatmentFit(response = y, treatment = z, confounders = x.1 + x.2 + x.3, data = data))
-})
-
-test_that("glm fit fails for non-binary treatment with data.frame", {
-  data <- data.frame(z = testData$z + 1, y = testData$y, x = testData$x)
-  z <- testData$z + 1
-  x <- testData$x
-  y <- testData$y
-
-  expect_error(bartCause:::getBartTreatmentFit(y, z, x, data = data, n.chains = 1L, n.threads = 1L, n.burn = 3L, n.samples = 13L, n.trees = 7L))
+  for (method.trt in c("glm", "bart"))
+    expect_error(do.call(bartCause::bartc, c(list(quote(y), quote(z), quote(x.1 + x.2 + x.3), data = data, method.trt = method.trt), small)),
+                 message, label = method.trt)
 })
 
 test_that("glm and bart treatment fits require treatment and confounders", {
