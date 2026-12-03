@@ -302,7 +302,7 @@ getResponseDataCall <- function(fn, response, treatment, confounders, parametric
   
   ## the response as the model frame reads it: an expression of the columns, as
   ## well as a column
-  responseVar <- as.vector(eval(result[[2L]][[2L]], get(deparse(result$data), envir = evalEnv), evalEnv))
+  responseVar <- as.vector(eval(result[[2L]][[2L]], eval(result$data, evalEnv), evalEnv))
   ## the propensity score's column name is RETURNED rather than re-derived by a
   ## fitter: with a confounder named "psps" no ladder over colnames(data@x) can
   ## tell the score from the confounder, and the bcf fitter has to know which

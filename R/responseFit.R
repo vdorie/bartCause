@@ -209,8 +209,17 @@ getBartResponseFit <- function(response, treatment, confounders, parametric, dat
     missingName <- "missingResponse"
     while (missingName %in% names(missingFrame)) missingName <- paste0(missingName, "_")
     missingFrame[[missingName]] <- ifelse(missingRowsOfData, 0, NA)
-    missingEnv[[deparse(dbartsDataCall$data)]] <- missingFrame
     missingCall <- dbartsDataCall
+    ## a data call written as an expression (d[rows, ]) is rebound under a name
+    ## nothing else in the call uses
+    if (!is.symbol(missingCall$data)) {
+      dataName <- ".missing.data"
+      while (dataName %in% c(names(missingFrame), all.vars(missingCall))) dataName <- paste0(dataName, ".")
+      missingCall$data <- as.symbol(dataName)
+    } else {
+      dataName <- as.character(missingCall$data)
+    }
+    missingEnv[[dataName]] <- missingFrame
     missingCall[[2L]][[2L]] <- as.symbol(missingName)
     missingCall$subset <- callSubset[missingRows]
     missingData <- eval(missingCall, envir = missingEnv)

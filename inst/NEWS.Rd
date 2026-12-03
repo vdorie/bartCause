@@ -360,6 +360,12 @@
             \code{data}, such as \code{subset = x1 > 0}, is read within
             \code{data}, as a model frame reads it. It failed with an error
             that the column was not found with \code{group.by}.
+      \item \code{data} written as an expression, such as \code{d[1:50, ]} or
+            \code{subset(d, x > 0)}, failed with \dQuote{wrong arguments for
+            subsetting an environment} with \code{method.trt = "glm"} or
+            \code{"bart"} and with \dQuote{object 'd[1:50, ]' not found} with
+            \code{method.trt = "none"}; it is read as the data it evaluates to,
+            as a model frame reads it.
       \item \code{subset} with a response that has missing values, fit by
             \pkg{dbarts}, failed with an error; the rows modeled are now those
             of the subset, the missing ones among them being given
