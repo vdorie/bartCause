@@ -103,9 +103,20 @@ resolveForwardedDots <- function(call, env)
   readWithData <- c("data", "response", "treatment", "confounders", "parametric", "subset", "weights", "weights.rsp", "group.by")
   isDots <- vapply(as.list(call)[-1L], function(a) is.name(a) && grepl("^\\.\\.[0-9]+$", as.character(a)), NA) &
             names(call)[-1L] %in% readWithData
-  if (!"data" %in% names(call) || !any(isDots)) return(list(call = call, env = env))
+  if (!any(isDots)) return(list(call = call, env = env))
   given <- tryCatch(as.list(eval(quote(substitute(list(...))), env))[-1L], error = function(e) NULL)
   if (is.null(given)) return(list(call = call, env = env))
+  
+  ## without 'data' the arguments are read as they are, as promises in the
+  ## frame they were written in; only the stored call is given the expressions
+  if (!"data" %in% names(call)) {
+    written <- list()
+    for (i in which(isDots) + 1L) {
+      index <- as.integer(substring(as.character(call[[i]]), 3L))
+      if (index <= length(given)) written[names(call)[i]] <- list(given[[index]])
+    }
+    return(list(call = call, env = env, written = written))
+  }
   
   bound <- new.env(parent = env)
   columns <- names(eval(call[["data"]], env))

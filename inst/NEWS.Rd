@@ -62,7 +62,9 @@
             condition (\code{cut} in \code{subset = x > cut}) in the function
             that called the wrapper, as for a direct call. A call through such a
             function without \code{data} reads its variables where they were
-            written, as before.
+            written, as before, and stores them as written in the fit's call
+            (\code{treatment = z}, not \code{treatment = ..2}), so
+            \code{update} finds them.
       \item \code{group.by} is looked up in \code{data} first and then where
             the call was written, as a model frame reads \code{weights}. Where a
             column and a variable of the calling frame share a name, the

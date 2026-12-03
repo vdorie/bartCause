@@ -210,3 +210,26 @@ test_that("a call through a wrapper without data reads the function's own variab
   expect_equal(summ(fits[[1L]]), summ(fits[[2L]]))
   expect_false(isTRUE(all.equal(summ(fits[[1L]])$est, ref$est)))
 })
+
+test_that("a fit made through a wrapper without data stores the expressions as written, and updates", {
+  yy <- good$y; zz <- good$z; xx <- good$x; pp <- good$x2; ww <- runif(60L, 0.5, 1.5)
+  wn <- function(...) bartc(..., verbose = FALSE, seed = 7L, n.samples = 20L, n.burn = 20L, n.trees = 10L,
+                            n.chains = 1L, n.threads = 1L, method.trt = "none")
+  dn <- function(...) bartc(..., verbose = FALSE, seed = 7L, n.samples = 20L, n.burn = 20L, n.trees = 10L,
+                            n.chains = 1L, n.threads = 1L, method.trt = "none")
+  fit <- wn(yy, zz, xx, parametric = pp, weights = ww)
+  ref <- dn(yy, zz, xx, parametric = pp, weights = ww)
+  for (a in c("response", "treatment", "confounders", "parametric", "weights"))
+    expect_equal(getCall(fit)[[a]], getCall(ref)[[a]], info = a)
+  expect_false(any(grepl("^\\.\\.[0-9]+$", all.names(getCall(fit)))))
+  expect_equal(summ(fit), summ(ref))
+  expect_equal(summ(update(fit, n.samples = 25L)), summ(update(ref, n.samples = 25L)))
+  
+  ## a wrapper deeper still, and one that forwards some of its arguments only
+  wn2 <- function(...) wn(...)
+  expect_equal(getCall(wn2(yy, zz, xx))$treatment, quote(zz))
+  part <- function(resp, ...) bartc(resp, ..., verbose = FALSE, seed = 7L, n.samples = 20L, n.burn = 20L,
+                                    n.trees = 10L, n.chains = 1L, n.threads = 1L, method.trt = "none")
+  expect_equal(getCall(part(yy, zz, xx))$response, quote(resp))
+  expect_equal(getCall(part(yy, zz, xx))$confounders, quote(xx))
+})
