@@ -1,0 +1,115 @@
+context("data and the arguments read with it, forwarded through a wrapper's dots")
+
+## a wrapper that holds its defaults and forwards its dots reads data, a local
+## subset and local weights where they were written, and a name in a condition
+## where the wrapper was called, as a direct call does
+
+mkData <- function(n, effect, seed) {
+  set.seed(seed)
+  x <- rnorm(n); x2 <- runif(n)
+  z <- rbinom(n, 1L, pnorm(0.3 * x))
+  data.frame(x = x, x2 = x2, z = z, y = 1 + x + effect * z + rnorm(n, 0, 0.3))
+}
+good <- mkData(60L, 1, 1)
+other <- mkData(60L, 3, 3)
+
+w1 <- function(...) bartc(..., verbose = FALSE, seed = 7L, n.samples = 20L, n.burn = 20L, n.trees = 10L,
+                          n.chains = 1L, n.threads = 1L, method.trt = "glm")
+w2 <- function(...) w1(...)
+direct <- function(...) bartc(..., verbose = FALSE, seed = 7L, n.samples = 20L, n.burn = 20L, n.trees = 10L,
+                              n.chains = 1L, n.threads = 1L, method.trt = "glm")
+
+## the fit's estimate and the rows it used
+summ <- function(fit) list(est = as.vector(extract(fit, "cate")), trt = fit$trt, n = length(fit$trt))
+
+test_that("data read in the function that wrote it, not the wrapper's frame or the workspace", {
+  ref <- summ(direct(y, z, x, data = good))
+  decoy <- mkData(40L, 50, 9)
+  dat <- decoy
+  
+  expect_equal(summ((function(dat) w1(y, z, x, data = dat))(good)), ref)
+  expect_equal(summ((function(dat) w2(y, z, x, data = dat))(good)), ref)
+  expect_equal(summ((function(d) w1(y, z, x, data = d))(good)), ref)
+  
+  ## no object of that name in the workspace
+  rm(dat)
+  expect_equal(summ((function(dat) w1(y, z, x, data = dat))(good)), ref)
+  
+  ## the wrapper writes a data set of its own under the same name
+  wOwn <- function(...) { dat <- other; bartc(..., verbose = FALSE, seed = 7L, n.samples = 20L, n.burn = 20L,
+                                              n.trees = 10L, n.chains = 1L, n.threads = 1L, method.trt = "glm") }
+  expect_equal(summ((function(dat) wOwn(y, z, x, data = dat))(good)), ref)
+  
+  ## the data is an expression of the caller's variables
+  rows <- 1:40
+  ref40 <- summ(direct(y, z, x, data = good[rows, ]))
+  expect_equal(summ((function(dat) { rows <- 1:40; w1(y, z, x, data = dat[rows, ]) })(good)), ref40)
+  
+  ## over a list of data sets, a Map and a split
+  both <- list(good, other)
+  refs <- lapply(both, function(d) summ(direct(y, z, x, data = d)))
+  expect_equal(lapply(both, function(d) summ(w1(y, z, x, data = d))), refs)
+  expect_equal(unname(Map(function(d) summ(w1(y, z, x, data = d)), both)), refs)
+  stacked <- rbind(good, other)
+  stacked$g <- rep(1:2, each = 60L)
+  expect_equal(unname(lapply(split(stacked[, 1:4], stacked$g), function(d) summ(w1(y, z, x, data = d)))), refs)
+})
+
+test_that("a local subset, local weights and local response are read in the function that wrote them", {
+  keep <- rep(c(TRUE, FALSE), 30L)
+  s <- rep(TRUE, 60L)
+  refSub <- summ(direct(y, z, x, data = good, subset = keep))
+  expect_equal(refSub$n, 30L)
+  expect_equal(summ((function(dat) { s <- keep; w1(y, z, x, data = dat, subset = s) })(good)), refSub)
+  expect_equal(summ((function(dat) { s <- keep; w2(y, z, x, data = dat, subset = s) })(good)), refSub)
+  
+  pw <- runif(60L, 0.5, 2)
+  refW <- summ(direct(y, z, x, data = good, weights = pw))
+  expect_equal(summ((function(dat) { pw <- pw; w1(y, z, x, data = dat, weights = pw) })(good)), refW)
+  expect_equal(summ((function(dat) { pw <- rep(2, 60L); w1(y, z, x, data = dat, weights = pw) })(good)),
+               summ(direct(y, z, x, data = good, weights = rep(2, 60L))))
+  
+  expect_equal(summ((function(dat) { yy <- dat$y; w1(yy, z, x, data = dat) })(good)),
+               summ((function(dat) { yy <- dat$y; direct(yy, z, x, data = dat) })(good)))
+})
+
+test_that("a name in a condition is read where the wrapper was called, at any depth", {
+  cut <- -99
+  ref <- summ(direct(y, z, x, data = good, subset = x > 0))
+  expect_true(ref$n < 60L)
+  expect_equal(summ((function() { cut <- 0; w1(y, z, x, data = good, subset = x > cut) })()), ref)
+  expect_equal(summ((function() { cut <- 0; w2(y, z, x, data = good, subset = x > cut) })()), ref)
+  expect_equal(summ((function(dat) { cut <- 0; w1(y, z, x, data = dat, subset = x > cut) })(good)), ref)
+  expect_equal(summ(lapply(1L, function(i) { cut <- 0; w1(y, z, x, data = good, subset = x > cut) })[[1L]]), ref)
+  ## a name of the workspace is still found
+  cut <- 0
+  expect_equal(summ(w1(y, z, x, data = good, subset = x > cut)), ref)
+  
+  ## and a transformed response with a local constant
+  refLog <- summ(direct(log(y + 10), z, x, data = good))
+  expect_equal(summ((function() { c0 <- 10; w1(log(y + c0), z, x, data = good) })()), refLog)
+})
+
+test_that("a formula with a dot, a transformed confounder and a prior expression reach the fit as in a direct call", {
+  dat <- good[, c("y", "z", "x", "x2")]
+  for (conf in list(quote(.), quote(x + I(x^2)), quote(x + x2))) {
+    ref <- eval(bquote(direct(y, z, .(conf), data = dat)))
+    got <- eval(bquote((function(dd) w1(y, z, .(conf), data = dd))(dat)))
+    expect_equal(as.vector(extract(got, "cate")), as.vector(extract(ref, "cate")))
+    expect_equal(colnames(got$fit.rsp$varcount), colnames(ref$fit.rsp$varcount))
+  }
+  
+  ## a prior expression written in the forwarded dots is read as in the direct call
+  refK <- direct(y, z, x, data = dat, k = 3)
+  gotK <- (function(dd) { kk <- 3; w1(y, z, x, data = dd, k = kk) })(dat)
+  expect_equal(as.vector(extract(gotK, "cate")), as.vector(extract(refK, "cate")))
+})
+
+test_that("a call through a wrapper without data reads the function's own variables, as a direct call does", {
+  yy <- good$y; zz <- good$z; xx <- good$x
+  ref <- summ(direct(yy, zz, xx))
+  local <- function() { yy <- 2 * good$y; zz <- good$z; xx <- good$x; list(w1(yy, zz, xx), direct(yy, zz, xx)) }
+  fits <- local()
+  expect_equal(summ(fits[[1L]]), summ(fits[[2L]]))
+  expect_false(isTRUE(all.equal(summ(fits[[1L]])$est, ref$est)))
+})

@@ -16,7 +16,9 @@ bartc <- function(
   matchedCall <- match.call()
   sysCall     <- sys.call()
   callingEnv  <- parent.frame(1L)
-  matchedCall <- resolveForwardedDots(matchedCall, callingEnv)
+  forwarded   <- resolveForwardedDots(matchedCall, callingEnv)
+  matchedCall <- forwarded$call
+  callingEnv  <- forwarded$env
   
   # some dots arg can get eaten by R's argument matching algorithm, like 'k' for keepCall
   mismatchedArgs.sys <- names(sysCall) %not_in% names(matchedCall) & names(sysCall) != "" &

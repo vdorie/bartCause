@@ -55,9 +55,14 @@
             into the rows kept from its first element with a warning.
       \item \code{bartc} called through a function that forwards its
             \code{...} (\code{function(...) bartc(...)}) with the columns in
-            \code{data} no longer fails with \code{object 'z' not found}. A
-            call through such a function without \code{data} reads its
-            variables where they were written, as before.
+            \code{data} no longer fails with \code{object 'z' not found}.
+            \code{data} itself, a local \code{subset} or \code{weights}, and
+            the other arguments read with \code{data} are read in the function
+            that wrote them, and a variable outside \code{data} in a
+            condition (\code{cut} in \code{subset = x > cut}) in the function
+            that called the wrapper, as for a direct call. A call through such a
+            function without \code{data} reads its variables where they were
+            written, as before.
       \item \code{group.by} is looked up in \code{data} first and then where
             the call was written, as a model frame reads \code{weights}. Where a
             column and a variable of the calling frame share a name, the

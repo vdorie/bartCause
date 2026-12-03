@@ -88,33 +88,59 @@ ifelse_n <- function(n, ...) {
 ## A call matched inside a function that forwards its '...' names those
 ## arguments ..1, ..2, and so on, which read only through the forwarding
 ## function's dots: the columns of 'data' are not found by them. Where 'data'
-## is given, it and the arguments read with it are replaced by the expressions the
-## dots were given as, through as many forwarding functions as there are. The
+## is given, 'data' and the arguments read with it are read where they were
+## written. An argument that names no column of 'data' (data itself, a local
+## subset or weights) is bound to the forwarded promise under the name it was
+## written with; one that names columns stays an expression, read with 'data',
+## and the other variables in it are bound from the function that called the
+## forwarding functions. Returns the call and the environment to read it in. The
 ## other arguments, and every argument of a call without 'data', stay as they
 ## are and are read as promises in the frame they were written in.
 resolveForwardedDots <- function(call, env)
 {
-  if (!"data" %in% names(call)) return(call)
   readWithData <- c("data", "response", "treatment", "confounders", "parametric", "subset", "weights", "weights.rsp", "group.by")
-  isDots <- function(call) vapply(as.list(call)[-1L], function(a) is.name(a) && grepl("^\\.\\.[0-9]+$", as.character(a)), NA) &
-                           names(call)[-1L] %in% readWithData
-  while (any(dotted <- isDots(call))) {
-    given <- tryCatch(as.list(eval(quote(substitute(list(...))), env))[-1L], error = function(e) NULL)
-    if (is.null(given)) break
-    for (i in which(dotted)) {
-      index <- as.integer(substring(as.character(call[[i + 1L]]), 3L))
-      if (index > length(given)) return(call)
-      call[i + 1L] <- list(given[[index]])
+  isDots <- vapply(as.list(call)[-1L], function(a) is.name(a) && grepl("^\\.\\.[0-9]+$", as.character(a)), NA) &
+            names(call)[-1L] %in% readWithData
+  if (!"data" %in% names(call) || !any(isDots)) return(list(call = call, env = env))
+  given <- tryCatch(as.list(eval(quote(substitute(list(...))), env))[-1L], error = function(e) NULL)
+  if (is.null(given)) return(list(call = call, env = env))
+  
+  bound <- new.env(parent = env)
+  columns <- names(eval(call[["data"]], env))
+  writer <- NULL
+  for (i in which(isDots) + 1L) {
+    index <- as.integer(substring(as.character(call[[i]]), 3L))
+    if (index > length(given)) next
+    expr <- given[[index]]
+    vars <- all.vars(expr)
+    if (names(call)[i] != "data" && any(vars %in% columns)) {
+      call[i] <- list(expr)
+      if (is.null(writer)) writer <- forwardingWriter(env)
+      for (v in setdiff(vars, columns)) if (exists(v, writer)) bindLazily(v, get, v, bound, writer)
+    } else {
+      name <- if (is.name(expr)) as.character(expr) else paste0(".", names(call)[i])
+      bindLazily(name, eval, call[[i]], bound, env)
+      call[[i]] <- as.name(name)
     }
-    ## the dots of the next function out are where the expressions were written
-    frames <- sys.frames()
-    here <- which(vapply(frames, identical, NA, env))
-    if (length(here) == 0L) break
-    parent <- sys.parents()[here[1L]]
-    if (parent == 0L) break
-    env <- frames[[parent]]
   }
-  call
+  list(call = call, env = bound)
+}
+
+bindLazily <- function(name, fn, arg, into, ...)
+{
+  force(arg)
+  delayedAssign(name, fn(arg, ...), assign.env = into)
+}
+
+## the frame the outermost of the functions forwarding their '...' was called from
+forwardingWriter <- function(env)
+{
+  frames <- sys.frames()
+  at <- which(vapply(frames, identical, NA, env))[1L]
+  while (!is.na(at) && at > 0L && any(vapply(as.list(sys.call(at)), identical, NA, quote(...))))
+    at <- sys.parents()[at]
+  at <- if (is.na(at) || at == 0L) 0L else sys.parents()[at]
+  if (at == 0L) globalenv() else frames[[at]]
 }
 
 redirectCall <- function(call, fn, ...)
