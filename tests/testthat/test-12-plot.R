@@ -124,3 +124,19 @@ test_that("plot_sigma works on a stan4bart fit that kept no warmup draws", {
                iter = 20, warmup = 10, chains = 1, verbose = FALSE)
   expect_error(plot_sigma(fit), NA)
 })
+
+test_that("the fitted propensity score of an atc fit is the controls' and the common-support plot of it runs", {
+  for (est in c("att", "atc")) {
+    efit <- bartc(y, z, x, estimand = est, n.samples = 20L, n.burn = 10L, n.chains = 1L,
+                  n.threads = 1L, verbose = FALSE, commonSup.rule = "sd")
+    rows <- if (est == "att") efit$trt > 0 else efit$trt <= 0
+    expect_equal(fitted(efit, "p.score"), efit$p.score[rows])
+    expect_equal(fitted(efit, "p.score", sample = "all"), efit$p.score)
+
+    pf <- tempfile(fileext = ".pdf")
+    grDevices::pdf(pf)
+    expect_error(plot_support(efit, xvar = "p.score", yvar = "css"), NA)
+    grDevices::dev.off()
+    unlink(pf)
+  }
+})

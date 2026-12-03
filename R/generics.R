@@ -319,7 +319,7 @@ fitted.bartcFit <-
     subset <- rep_len(TRUE, length(object$trt))
     if (sample == "inferential") {
       if (object$estimand == "att") subset <- object$trt > 0
-      else if (object$estimand == "atc") subset <- !object$trt <= 0
+      else if (object$estimand == "atc") subset <- object$trt <= 0
     }
     return(object$p.score[subset])
   }
