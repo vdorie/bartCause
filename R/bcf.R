@@ -444,7 +444,7 @@ bcf <- function(formula, data, subset, weights, offset,
          "full design and must cover every column, including the treatment column the prognostic ",
          "forest is masked out of. Use 'tau.blocks' to block the treatment forest; blocking the ",
          "prognostic forest against its own column mask is not yet available")
-  for (argName in c("forests", "bases", "test", "offset.test", "x.test"))
+  for (argName in c("forests", "test", "offset.test", "x.test"))
     if (!is.null(matchedCall[[argName]]))
       stop("'", argName, "' is set by bcf() itself and cannot be supplied")
   ## the dots would otherwise take it in silence

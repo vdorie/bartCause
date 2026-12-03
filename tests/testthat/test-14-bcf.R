@@ -401,6 +401,12 @@ test_that("bcf refuses what it cannot express", {
   expect_error(bcf(y ~ x1 + x2 + x3, data = linearFrame, treatment = z,
                    forests = list()),
                "is set by bcf\\(\\) itself")
+  ## 'bases' is no argument of dbarts or its control, so it is named as unused
+  ## like any other, not as one bcf() sets itself
+  expect_warning(bcf(y ~ x1 + x2 + x3, data = linearFrame, treatment = z, bases = 1,
+                     n.trees = 5L, n.samples = 2L, n.burn = 1L, n.chains = 1L, n.threads = 1L,
+                     verbose = FALSE),
+                 "bases")
 })
 
 test_that("moderators restrict the treatment forest and nothing else", {
