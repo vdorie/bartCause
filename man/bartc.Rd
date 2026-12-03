@@ -141,7 +141,9 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     its bare name, as in \code{group.by = country}, or an expression of the
     columns and of variables in the calling frame, such as
     \code{as.factor(country)} or \code{dat[[name]]}, that has one value for each
-    row; a string naming a column is refused.
+    row; a string naming a column is refused. A name is looked up in
+    \code{data} first and then where the call was written, so a column hides a
+    variable of the same name.
   }
   \item{commonSup.rule}{
     Rule for exclusion of observations lacking in common support. Options are

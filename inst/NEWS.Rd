@@ -58,6 +58,11 @@
             \code{data} no longer fails with \code{object 'z' not found}. A
             call through such a function without \code{data} reads its
             variables where they were written, as before.
+      \item \code{group.by} is looked up in \code{data} first and then where
+            the call was written, as a model frame reads \code{weights}. Where a
+            column and a variable of the calling frame share a name, the
+            column's groups are used; 1.0-10 used the variable's, without a
+            message.
       \item A fit made with \code{keepCall = FALSE} stores no call, as
             \pkg{dbarts} does: \code{summary} and \code{print} omit the call
             line, where they printed \code{`NULL`()}, and \code{update} says

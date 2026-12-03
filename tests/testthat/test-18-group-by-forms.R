@@ -108,15 +108,32 @@ test_that("a group.by column of data keeps its name, and a resolved vector takes
   expect_equal(fit$fit.rsp$frame$g, seq_len(n))
   expect_equal(fit$fit.trt$frame$g, seq_len(n))
 
-  ## a column shadowed in the calling frame by a different vector of the same name
+  ## a calling-frame variable of the same name as a column: the column's groups
+  ## are used; a name that is no column is read where the call was written
   shadowed <- function(dat) {
     country <- rev(dat$country)
     bartc(response = y, treatment = z, confounders = x1 + x2, data = dat, group.by = country,
           n.samples = 10L, n.burn = 10L, n.chains = 1L, n.threads = 1L, n.trees = 10L, verbose = FALSE, seed = 18L)
   }
   fit <- shadowed(groupData)
-  expect_equal(fit$group.by, factor(rev(as.character(groupData$country)), levels = levels(groupData$country)))
+  expect_equal(fit$group.by, factor(as.character(groupData$country), levels = levels(groupData$country)))
+  expect_equal(as.character(groupingOf(fit)), as.character(groupData$country))
+
+  held <- function(dat) {
+    grp <- rev(dat$country)
+    bartc(response = y, treatment = z, confounders = x1 + x2, data = dat, group.by = grp,
+          n.samples = 10L, n.burn = 10L, n.chains = 1L, n.threads = 1L, n.trees = 10L, verbose = FALSE, seed = 18L)
+  }
+  fit <- held(groupData)
   expect_equal(as.character(groupingOf(fit)), rev(as.character(groupData$country)))
+
+  mixed <- function(dat) {
+    flip <- rep(c("u", "v"), length.out = nrow(dat))
+    bartc(response = y, treatment = z, confounders = x1 + x2, data = dat, group.by = paste0(country, flip),
+          n.samples = 10L, n.burn = 10L, n.chains = 1L, n.threads = 1L, n.trees = 10L, verbose = FALSE, seed = 18L)
+  }
+  fit <- mixed(groupData)
+  expect_equal(as.character(groupingOf(fit)), paste0(as.character(groupData$country), rep(c("u", "v"), length.out = n)))
 })
 
 test_that("group.by as an expression with a glm treatment model and with a subset", {

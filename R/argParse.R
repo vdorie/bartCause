@@ -15,10 +15,9 @@ addGroupTerm <- function(formula, group.by, use.ranef)
   formula
 }
 
-## What group.by names, by the rule bartCause 1.0-10 used: its value where the
-## caller can see it, else its value within data, which is how a bare column
-## name or a function of columns is read. Whatever the expression needs that is
-## not a column is found from the caller's frame. A grouping factor is one value
+## What group.by names: its value within data first, as the model frame reads
+## a column or a function of columns, then where the call was written for
+## whatever the expression needs that is not a column. A grouping factor is one value
 ## per row of data, so the value is checked against it before any subset is
 ## applied.
 getGroupBy <- function(data, subset, group.by)
@@ -30,9 +29,7 @@ getGroupBy <- function(data, subset, group.by)
   
   if (is.null(matchedCall$group.by)) return(NULL)
   
-  tryResult <- tryCatch(group.by.literal <- group.by, error = function(e) e)
-  
-  if (!dataAreMissing && inherits(tryResult, "error"))
+  if (!dataAreMissing)
     group.by <- eval(matchedCall$group.by, envir = data, enclos = parent.frame())
   
   if (!dataAreMissing && is.data.frame(data))
