@@ -510,10 +510,13 @@ extractBartcFit <-
     result <- with(object,
       getEstimateSamples(samples.indiv.diff, trt > 0, pop, estimand, group.by, group.effects, commonSup.sub))
     
+    ## combined draws run chain by chain, as combineChains() lays out the
+    ## per-observation types and sigma
+    chainMajor <- function(est) if (length(dim(est)) == 2L) as.vector(t(est)) else as.vector(est)
     if (!is.null(object$group.by) && group.effects)
-      return(if (combineChains) lapply(result, as.vector) else result)
+      return(if (combineChains) lapply(result, chainMajor) else result)
     else
-      return(if (combineChains) as.vector(result) else result)
+      return(if (combineChains) chainMajor(result) else result)
   }
   
   result <-

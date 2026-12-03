@@ -378,6 +378,13 @@
             returns the controls'; it now returns the controls', and
             \code{plot_support} of the propensity score on such a fit no longer
             stops with \dQuote{'x' and 'y' lengths differ}.
+      \item \code{extract} of \code{"pate"}, \code{"sate"} and \code{"cate"} with
+            combined chains (more than one chain) returned the draws
+            interleaved across chains, the first draw of each chain in turn;
+            they now run chain by chain, as \code{"icate"}, \code{"ite"} and
+            \code{"sigma"} do, so a draw of \code{"cate"} is the mean of the
+            same draw of \code{"icate"}. The values are the same; only their
+            order changes.
     }
   }
 }

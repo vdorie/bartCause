@@ -898,3 +898,16 @@ test_that("the unweighted p.weight estimate divides by the sum of the scores, fo
   expect_equal(f("ate", icateVec, psVec), mean(icateVec))
   expect_equal(f("ate", icateMat, psMat), colMeans(icateMat))
 })
+
+test_that("combined chains of pate, sate and cate run chain by chain, as icate and ite do", {
+  chainFit <- bartc(y, z, x, data = testData, n.samples = 12L, n.burn = 6L, n.chains = 2L,
+                    n.threads = 1L, verbose = FALSE)
+  for (pair in list(c("cate", "icate"), c("sate", "ite"))) {
+    per.draw <- rowMeans(extract(chainFit, pair[2L], sample = "all"))
+    expect_equal(extract(chainFit, pair[1L], sample = "all"), per.draw)
+    byChain <- extract(chainFit, pair[1L], sample = "all", combineChains = FALSE)
+    expect_equal(extract(chainFit, pair[1L], sample = "all"), as.vector(t(byChain)))
+  }
+  expect_equal(extract(chainFit, "pate", sample = "all"),
+               as.vector(t(extract(chainFit, "pate", sample = "all", combineChains = FALSE))))
+})
