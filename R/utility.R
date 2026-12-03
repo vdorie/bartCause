@@ -120,7 +120,9 @@ resolveForwardedDots <- function(call, env)
   
   bound <- new.env(parent = env)
   columns <- names(eval(call[["data"]], env))
-  taken <- c(columns, unlist(lapply(given, all.vars)))
+  ## the names in the arguments the function wrote itself are the function's, as
+  ## those of the forwarded ones are
+  taken <- c(columns, unlist(lapply(given, all.vars)), all.vars(call))
   written <- generated <- list()
   for (i in which(isDots) + 1L) {
     index <- as.integer(substring(as.character(call[[i]]), 3L))

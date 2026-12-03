@@ -233,3 +233,23 @@ test_that("a fit made through a wrapper without data stores the expressions as w
   expect_equal(getCall(part(yy, zz, xx))$response, quote(resp))
   expect_equal(getCall(part(yy, zz, xx))$confounders, quote(xx))
 })
+
+test_that("a wrapper's own local named like a generated name is read as the wrapper wrote it", {
+  set.seed(33)
+  dd <- data.frame(y = rnorm(60L), z = rbinom(60L, 1L, 0.5), x = rnorm(60L), w = runif(60L, 0.5, 1.5))
+  cut <- 0.2
+  ## weights are shares, so only a power of them moves the average
+  wr <- function(...) {
+    .subset.cut <- 3
+    bartc(..., weights = w ^ .subset.cut, verbose = FALSE, seed = 3L, n.trees = 10L, n.samples = 20L,
+          n.burn = 20L, n.chains = 1L, n.threads = 1L)
+  }
+  fit <- wr(y, z, x, data = dd, subset = x > cut)
+  .subset.cut <- 3
+  ref <- bartc(y, z, x, data = dd, subset = x > cut, weights = w ^ .subset.cut, verbose = FALSE, seed = 3L,
+               n.trees = 10L, n.samples = 20L, n.burn = 20L, n.chains = 1L, n.threads = 1L)
+  expect_equal(extract(fit, "cate"), extract(ref, "cate"))
+  expect_equal(fit$trt, ref$trt)
+  expect_equal(getCall(fit)$subset, quote(x > cut))
+  expect_equal(getCall(fit)$weights, quote(w^.subset.cut))
+})
