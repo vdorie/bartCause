@@ -92,10 +92,10 @@ ifelse_n <- function(n, ...) {
 ## written. An argument that names no column of 'data' (data itself, a local
 ## subset or weights) is bound to the forwarded promise under the name it was
 ## written with; one that names columns stays an expression, read with 'data',
-## and the other variables in it are bound from the function that called the
-## forwarding functions. Returns the call and the environment to read it in. The
-## other arguments, and every argument of a call without 'data', stay as they
-## are and are read as promises in the frame they were written in.
+## and the other variables in it are bound from the function that wrote it.
+## Returns the call and the environment to read it in. The other arguments, and
+## every argument of a call without 'data', stay as they are and are read as
+## promises in the frame they were written in.
 resolveForwardedDots <- function(call, env)
 {
   readWithData <- c("data", "response", "treatment", "confounders", "parametric", "subset", "weights", "weights.rsp", "group.by")
@@ -107,7 +107,6 @@ resolveForwardedDots <- function(call, env)
   
   bound <- new.env(parent = env)
   columns <- names(eval(call[["data"]], env))
-  writer <- NULL
   for (i in which(isDots) + 1L) {
     index <- as.integer(substring(as.character(call[[i]]), 3L))
     if (index > length(given)) next
@@ -115,7 +114,7 @@ resolveForwardedDots <- function(call, env)
     vars <- all.vars(expr)
     if (names(call)[i] != "data" && any(vars %in% columns)) {
       call[i] <- list(expr)
-      if (is.null(writer)) writer <- forwardingWriter(env)
+      writer <- forwardingWriter(env, expr)
       for (v in setdiff(vars, columns)) if (exists(v, writer)) bindLazily(v, get, v, bound, writer)
     } else {
       name <- if (is.name(expr)) as.character(expr) else paste0(".", names(call)[i])
@@ -132,13 +131,18 @@ bindLazily <- function(name, fn, arg, into, ...)
   delayedAssign(name, fn(arg, ...), assign.env = into)
 }
 
-## the frame the outermost of the functions forwarding their '...' was called from
-forwardingWriter <- function(env)
+## the frame 'expr' was written in: that of the caller of the nearest function
+## whose call spells it out, going outward through the functions that forward
+## their '...'
+forwardingWriter <- function(env, expr)
 {
   frames <- sys.frames()
   at <- which(vapply(frames, identical, NA, env))[1L]
-  while (!is.na(at) && at > 0L && any(vapply(as.list(sys.call(at)), identical, NA, quote(...))))
+  while (!is.na(at) && at > 0L) {
+    written <- as.list(sys.call(at))
+    if (any(vapply(written[-1L], identical, NA, expr)) || !any(vapply(written, identical, NA, quote(...)))) break
     at <- sys.parents()[at]
+  }
   at <- if (is.na(at) || at == 0L) 0L else sys.parents()[at]
   if (at == 0L) globalenv() else frames[[at]]
 }

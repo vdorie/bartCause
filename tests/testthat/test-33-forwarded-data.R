@@ -85,6 +85,20 @@ test_that("a name in a condition is read where the wrapper was called, at any de
   cut <- 0
   expect_equal(summ(w1(y, z, x, data = good, subset = x > cut)), ref)
   
+  ## a condition written inside an intermediate wrapper reads its own variables
+  ## there; one the outer caller wrote reads the outer caller's
+  inner <- function(...) { cut <- 0; direct(..., subset = x > cut) }
+  outer <- function(d) { cut <- -5; inner(y, z, x, data = d) }
+  cut <- -5
+  expect_equal(summ(outer(good)), ref)
+  expect_equal(summ(inner(y, z, x, data = good)), ref)
+  inner2 <- function(...) direct(...)
+  outer2 <- function(d) { cut <- 0; inner2(y, z, x, data = d, subset = x > cut) }
+  expect_equal(summ(outer2(good)), ref)
+  cut <- 0
+  outer3 <- function(d) { cut <- -5; inner2(y, z, x, data = d, subset = x > cut) }
+  expect_equal(summ(outer3(good))$n, 60L)
+  
   ## and a transformed response with a local constant
   refLog <- summ(direct(log(y + 10), z, x, data = good))
   expect_equal(summ((function() { c0 <- 10; w1(log(y + c0), z, x, data = good) })()), refLog)
