@@ -93,7 +93,8 @@ ifelse_n <- function(n, ...) {
 ## subset or weights) is bound to the forwarded promise under the name it was
 ## written with; one that names columns stays an expression, read with 'data',
 ## and the other variables in it are bound from the function that wrote it.
-## Returns the call and the environment to read it in. The other arguments, and
+## Returns the call and the environment to read it in, and the expressions
+## as written, which a stored call keeps. The other arguments, and
 ## every argument of a call without 'data', stay as they are and are read as
 ## promises in the frame they were written in.
 resolveForwardedDots <- function(call, env)
@@ -107,6 +108,8 @@ resolveForwardedDots <- function(call, env)
   
   bound <- new.env(parent = env)
   columns <- names(eval(call[["data"]], env))
+  taken <- c(columns, unlist(lapply(given, all.vars)))
+  written <- list()
   for (i in which(isDots) + 1L) {
     index <- as.integer(substring(as.character(call[[i]]), 3L))
     if (index > length(given)) next
@@ -116,8 +119,15 @@ resolveForwardedDots <- function(call, env)
       writer <- forwardingWriter(env, expr)
       outside <- Filter(function(v) exists(v, writer), setdiff(vars, columns))
       ## each argument's variables get names of their own, as two writers can use one name
-      renamed <- stats::setNames(lapply(outside, function(v) as.name(paste0(".", names(call)[i], ".", v))), outside)
-      for (v in outside) bindLazily(as.character(renamed[[v]]), get, v, bound, writer)
+      ## and are kept out of the way of the columns and of every name written
+      renamed <- list()
+      for (v in outside) {
+        name <- paste0(".", names(call)[i], ".", v)
+        while (name %in% c(taken, ls(bound, all.names = TRUE))) name <- paste0(name, ".")
+        bindLazily(name, get, v, bound, writer)
+        renamed[[v]] <- as.name(name)
+      }
+      written[names(call)[i]] <- list(expr)
       call[i] <- list(do.call(substitute, list(expr, renamed)))
     } else {
       name <- if (is.name(expr)) as.character(expr) else paste0(".", names(call)[i])
@@ -125,7 +135,7 @@ resolveForwardedDots <- function(call, env)
       call[[i]] <- as.name(name)
     }
   }
-  list(call = call, env = bound)
+  list(call = call, env = bound, written = written)
 }
 
 bindLazily <- function(name, fn, arg, into, ...)

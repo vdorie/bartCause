@@ -46,6 +46,7 @@ bartc <- function(
   if ("tree.prior" %in% names(matchedCall)) refuseRetiredTreePrior(matchedCall[["tree.prior"]])
   
   givenCall <- if (keepCall) matchedCall else NULL
+  if (keepCall) for (argument in names(forwarded$written)) givenCall[argument] <- forwarded$written[argument]
   ## the calls built below read the head's formals: bartc's own, whatever name
   ## the caller reached it by
   matchedCall[[1L]] <- quoteInNamespace(bartc)

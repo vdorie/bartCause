@@ -124,6 +124,32 @@ test_that("a name in a condition is read where the wrapper was called, at any de
   expect_equal(summ((function() { c0 <- 10; w1(log(y + c0), z, x, data = good) })()), refLog)
 })
 
+test_that("a fit made through a wrapper keeps the expressions as written, and updates as a direct fit does", {
+  cut <- 0.5
+  fit <- w1(y, z, x, data = good, subset = x > cut)
+  ref <- direct(y, z, x, data = good, subset = x > cut)
+  expect_equal(getCall(fit)$subset, quote(x > cut))
+  expect_equal(summ(update(fit, n.samples = 30L)), summ(update(ref, n.samples = 30L)))
+  expect_equal(summ(update(fit, subset = x > 0)), summ(update(ref, subset = x > 0)))
+  
+  ## a function's own variable
+  inFn <- function(d) { cut <- 0.5; w1(y, z, x, data = d, subset = x > cut) }
+  expect_equal(getCall(inFn(good))$subset, quote(x > cut))
+})
+
+test_that("a column or a variable named like a generated binding does not hide it", {
+  cut <- 0
+  ref <- summ(direct(y, z, x, data = good, subset = x > cut))
+  clash <- good
+  clash$.subset.cut <- 100
+  expect_equal(summ(w1(y, z, x, data = clash, subset = x > cut))$n, ref$n)
+  inFn <- function(d) { cut <- 0; .subset.cut <- 100; w1(y, z, x, data = d, subset = x > cut) }
+  expect_equal(summ(inFn(good)), ref)
+  inFn2 <- function(d) { cut <- 0; w1(y, z, x, data = d, subset = x > cut + 0 * .subset.cut) }
+  .subset.cut <- 100
+  expect_equal(summ(inFn2(good)), ref)
+})
+
 test_that("a formula with a dot, a transformed confounder and a prior expression reach the fit as in a direct call", {
   dat <- good[, c("y", "z", "x", "x2")]
   for (conf in list(quote(.), quote(x + I(x^2)), quote(x + x2))) {
