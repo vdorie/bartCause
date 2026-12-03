@@ -99,6 +99,26 @@ test_that("a name in a condition is read where the wrapper was called, at any de
   outer3 <- function(d) { cut <- -5; inner2(y, z, x, data = d, subset = x > cut) }
   expect_equal(summ(outer3(good))$n, 60L)
   
+  ## two functions write a condition and weights that use the same name, in either order
+  set.seed(5)
+  big <- mkData(200L, 1, 5)
+  big$w <- runif(200L, 0.5, 1.5)
+  refTwo <- summ(direct(y, z, x, data = big, subset = x > 0.5, weights = w * 0.2))
+  expect_equal(refTwo$n, sum(big$x > 0.5))
+  innerW <- function(...) { cut <- 0.2; direct(..., weights = w * cut) }
+  callerS <- function(d) { cut <- 0.5; innerW(y, z, x, data = d, subset = x > cut) }
+  expect_equal(summ(callerS(big)), refTwo)
+  innerS <- function(...) { cut <- 0.5; direct(..., subset = x > cut) }
+  callerW <- function(d) { cut <- 0.2; innerS(y, z, x, data = d, weights = w * cut) }
+  expect_equal(summ(callerW(big)), refTwo)
+  
+  ## the same with a cut of 3 in the weights and 0.5 in the condition
+  refThree <- summ(direct(y, z, x, data = big, subset = x > 0.5, weights = w * 3))
+  innerW3 <- function(...) { cut <- 3; direct(..., weights = w * cut) }
+  expect_equal(summ((function(d) { cut <- 0.5; innerW3(y, z, x, data = d, subset = x > cut) })(big)), refThree)
+  innerS5 <- function(...) { cut <- 0.5; direct(..., subset = x > cut) }
+  expect_equal(summ((function(d) { cut <- 3; innerS5(y, z, x, data = d, weights = w * cut) })(big)), refThree)
+  
   ## and a transformed response with a local constant
   refLog <- summ(direct(log(y + 10), z, x, data = good))
   expect_equal(summ((function() { c0 <- 10; w1(log(y + c0), z, x, data = good) })()), refLog)

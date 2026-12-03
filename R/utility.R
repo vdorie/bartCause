@@ -113,9 +113,12 @@ resolveForwardedDots <- function(call, env)
     expr <- given[[index]]
     vars <- all.vars(expr)
     if (names(call)[i] != "data" && any(vars %in% columns)) {
-      call[i] <- list(expr)
       writer <- forwardingWriter(env, expr)
-      for (v in setdiff(vars, columns)) if (exists(v, writer)) bindLazily(v, get, v, bound, writer)
+      outside <- Filter(function(v) exists(v, writer), setdiff(vars, columns))
+      ## each argument's variables get names of their own, as two writers can use one name
+      renamed <- stats::setNames(lapply(outside, function(v) as.name(paste0(".", names(call)[i], ".", v))), outside)
+      for (v in outside) bindLazily(as.character(renamed[[v]]), get, v, bound, writer)
+      call[i] <- list(do.call(substitute, list(expr, renamed)))
     } else {
       name <- if (is.name(expr)) as.character(expr) else paste0(".", names(call)[i])
       bindLazily(name, eval, call[[i]], bound, env)
@@ -128,6 +131,7 @@ resolveForwardedDots <- function(call, env)
 bindLazily <- function(name, fn, arg, into, ...)
 {
   force(arg)
+  list(...)
   delayedAssign(name, fn(arg, ...), assign.env = into)
 }
 
