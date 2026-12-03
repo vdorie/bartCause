@@ -150,6 +150,43 @@ test_that("a column or a variable named like a generated binding does not hide i
   expect_equal(summ(inFn2(good)), ref)
 })
 
+test_that("the stored call keeps the written form of every forwarded argument, so each updates through a wrapper", {
+  keep <- good$x > 0
+  yy <- good$y
+  pw <- rep(1, 60L) * 2
+  goodG <- good
+  goodG$g <- rep(1:2, 30L)
+  off <- 0
+  wg <- function(...) w1(..., use.ranef = FALSE)
+  dg <- function(...) direct(..., use.ranef = FALSE)
+  cases <- list(
+    subset = list(subset = quote(which(keep))),
+    weights = list(weights = quote(rep(1, 60L) * 2)),
+    weights.rsp = list(weights.rsp = quote(rep(1, 60L) * 2)),
+    data = list(data = quote(good[keep, ])),
+    response = list(response = quote(yy + 0)),
+    confounders = list(confounders = quote(x + I(x2^2))),
+    group.by = list(group.by = quote(as.factor(g + off)), data = quote(goodG)),
+    symbols = list(response = quote(yy), weights = quote(pw)))
+  for (name in names(cases)) {
+    args <- cases[[name]]
+    given <- utils::modifyList(list(response = quote(y), treatment = quote(z), confounders = quote(x), data = quote(good)), args)
+    mk <- function(f) as.call(c(list(f), given))
+    fit <- eval(mk(quote(wg))); ref <- eval(mk(quote(dg)))
+    for (a in names(args)) expect_equal(getCall(fit)[[a]], args[[a]], info = name)
+    expect_false(any(grepl("^\\.(subset|weights|weights.rsp|data|response|treatment|group.by)\\.?", all.names(getCall(fit)))), info = name)
+    expect_equal(summ(update(fit, n.samples = 30L)), summ(update(ref, n.samples = 30L)), info = name)
+  }
+})
+
+test_that("no stored call, the glm treatment fit's included, holds a name generated for reading", {
+  cut <- 0
+  fit <- w1(y, z, x, data = good, subset = x > cut, weights = x * cut + 1)
+  expect_equal(fit$fit.trt$call$subset, quote(x > cut))
+  expect_false(any(grepl("^\\.(subset|weights)\\.", all.names(fit$fit.trt$call))))
+  expect_false(any(grepl("^\\.(subset|weights)\\.", all.names(getCall(fit)))))
+})
+
 test_that("a formula with a dot, a transformed confounder and a prior expression reach the fit as in a direct call", {
   dat <- good[, c("y", "z", "x", "x2")]
   for (conf in list(quote(.), quote(x + I(x^2)), quote(x + x2))) {

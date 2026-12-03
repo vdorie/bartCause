@@ -94,7 +94,8 @@ ifelse_n <- function(n, ...) {
 ## written with; one that names columns stays an expression, read with 'data',
 ## and the other variables in it are bound from the function that wrote it.
 ## Returns the call and the environment to read it in, and the expressions
-## as written, which a stored call keeps. The other arguments, and
+## as written: the stored call keeps the written form of every forwarded
+## argument, and the names generated here are only for reading it. The other arguments, and
 ## every argument of a call without 'data', stay as they are and are read as
 ## promises in the frame they were written in.
 resolveForwardedDots <- function(call, env)
@@ -109,7 +110,7 @@ resolveForwardedDots <- function(call, env)
   bound <- new.env(parent = env)
   columns <- names(eval(call[["data"]], env))
   taken <- c(columns, unlist(lapply(given, all.vars)))
-  written <- list()
+  written <- generated <- list()
   for (i in which(isDots) + 1L) {
     index <- as.integer(substring(as.character(call[[i]]), 3L))
     if (index > length(given)) next
@@ -126,16 +127,27 @@ resolveForwardedDots <- function(call, env)
         while (name %in% c(taken, ls(bound, all.names = TRUE))) name <- paste0(name, ".")
         bindLazily(name, get, v, bound, writer)
         renamed[[v]] <- as.name(name)
+        generated[[name]] <- as.name(v)
       }
       written[names(call)[i]] <- list(expr)
       call[i] <- list(do.call(substitute, list(expr, renamed)))
     } else {
+      written[names(call)[i]] <- list(expr)
       name <- if (is.name(expr)) as.character(expr) else paste0(".", names(call)[i])
       bindLazily(name, eval, call[[i]], bound, env)
       call[[i]] <- as.name(name)
     }
   }
-  list(call = call, env = bound, written = written)
+  list(call = call, env = bound, written = written, generated = generated)
+}
+
+## a fit's own stored call, with the names generated for reading it put back
+restoreGeneratedNames <- function(fit, generated)
+{
+  if (length(generated) == 0L || is.null(fit)) return(fit)
+  if (isS4(fit) && .hasSlot(fit, "call") && is.call(fit@call)) fit@call <- do.call(substitute, list(fit@call, generated))
+  else if (is.list(fit) && is.call(fit[["call"]])) fit[["call"]] <- do.call(substitute, list(fit[["call"]], generated))
+  fit
 }
 
 bindLazily <- function(name, fn, arg, into, ...)

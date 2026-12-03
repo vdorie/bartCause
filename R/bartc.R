@@ -326,6 +326,8 @@ bartc <- function(
   if (!is.null(popWeights))
     stopIfNoWeight(popWeights$value[commonSup.sub], trt[commonSup.sub], estimand)
   combineChains <- combineChainsRecord(mu.hat.obs, samples.p.score)
+  fit <- restoreGeneratedNames(fit, forwarded$generated)
+  fit.trt <- restoreGeneratedNames(fit.trt, forwarded$generated)
   result <- namedList(fit.rsp = fit, data.rsp = data, fit.trt, p.score,
                       method.rsp, method.trt, estimand,
                       commonSup.rule, commonSup.cut,
