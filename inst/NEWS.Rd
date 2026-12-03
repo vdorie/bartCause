@@ -387,8 +387,8 @@
             missing values.
       \item \code{bartc} with a \code{confounders} formula whose deparse spans
             more than one line failed with \dQuote{the condition has length > 1}.
-      \item \code{plot_support} on a fit with missing responses stopped with
-            \dQuote{'x' and 'y' lengths differ}; it now plots every row.
+      \item \code{plot_support} on a fit with missing responses stopped with an
+            error; it now plots every row.
       \item \code{fitted(fit, "p.score")} on an \code{atc} fit returned the
             propensity scores of the treated rows, where every other type
             returns the controls'; it now returns the controls', and
