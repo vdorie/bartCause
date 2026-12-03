@@ -460,9 +460,9 @@ getResponseLiteralCall <- function(fn, response, treatment, confounders, paramet
     parametricNames <- colnames(parametric)
     
     if (is.null(confounderNames))
-      confounderNames <- paste0("V", seq_len(ncol(confounders)), "_bart")
+      confounderNames <- paste0("V", seq_len(NCOL(confounders)), "_bart")
     if (is.null(parametricNames))
-      parametricNames <- paste0("V", seq_len(ncol(parametric)))
+      parametricNames <- paste0("V", seq_len(NCOL(parametric)))
     
     nameCollidedConfoundersExpression <- evalx(confounderNames, quote(x[x %in% parametricNames]))
     evalx(nameCollidedConfoundersExpression, x <- paste0(x, "_bart"), forceX = TRUE)
