@@ -432,6 +432,10 @@ bcf <- function(formula, data, subset, weights, offset,
   weightsAreMissing <- missing(weights)
   offsetIsMissing   <- missing(offset)
 
+  ## where the cores cannot be counted the default is NA, which dbarts takes
+  ## as one thread when it is the default and refuses when it is stated
+  if (missing(n.threads) && is.na(n.threads)) n.threads <- 1L
+
   if (missing(formula))   stop("'formula' must be specified")
   if (missing(treatment)) stop("'treatment' variable must be specified")
 

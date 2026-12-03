@@ -583,3 +583,15 @@ test_that("a held prognostic forest's size follows the family, not the response'
     }
   }
 })
+
+test_that("bcf fits on one thread where the cores cannot be counted, and refuses a stated NA", {
+  local_mocked_bindings(guessNumCores = function() NA_integer_, .package = "dbarts")
+  fit <- bcf(y ~ x1 + x2 + x3, data = linearFrame, treatment = z,
+             n.trees = 10L, n.trees.treatment = 5L, n.samples = 3L, n.burn = 2L, n.chains = 2L,
+             verbose = FALSE, seed = 5L)
+  expect_s3_class(fit, "bartBCF")
+  expect_error(bcf(y ~ x1 + x2 + x3, data = linearFrame, treatment = z,
+                   n.trees = 10L, n.trees.treatment = 5L, n.samples = 3L, n.burn = 2L, n.chains = 2L,
+                   n.threads = NA, verbose = FALSE, seed = 5L),
+               "n.threads")
+})
