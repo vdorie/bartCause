@@ -490,9 +490,8 @@ getResponseLiteralCall <- function(fn, response, treatment, confounders, paramet
         pScoreName <- paste0(pScoreName, "ps")
       
       if (!is.null(matchedCall$subset)) {
-        df <- cbind(df, numeric())
-        colnames(df)[ncol(df)] <- pScoreName
-        df[normalizeBCFSubset(subset, nrow(df), NULL), pScoreName] <- p.score
+        df[[pScoreName]] <- numeric(nrow(df))
+        df[[pScoreName]][normalizeBCFSubset(subset, nrow(df), NULL)] <- p.score
       } else {
         df <- cbind(df, p.score)
         colnames(df)[ncol(df)] <- pScoreName

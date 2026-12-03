@@ -366,6 +366,14 @@
             \code{"bart"} and with \dQuote{object 'd[1:50, ]' not found} with
             \code{method.trt = "none"}; it is read as the data it evaluates to,
             as a model frame reads it.
+      \item A \code{subset} holding a missing value, logical or numeric
+            (\code{c(1:5, NA, 7:20)}), drops that row on every route, as
+            \code{lm} does; it failed with \dQuote{missing value where
+            TRUE/FALSE needed} or another error with \code{method.trt =
+            "glm"} or \code{"bart"} and with given propensity scores. Given
+            scores, a \code{subset} and \code{parametric} written as vectors,
+            not columns of \code{data}, failed with \dQuote{arguments imply
+            differing number of rows}.
       \item \code{subset} with a response that has missing values, fit by
             \pkg{dbarts}, failed with an error; the rows modeled are now those
             of the subset, the missing ones among them being given

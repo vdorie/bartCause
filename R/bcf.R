@@ -39,8 +39,10 @@ normalizeBCFSubset <- function(subset, n, rowNames)
     return(matched)
   }
 
+  ## a missing value in a numeric subset drops its row too, as lm's does; mixed
+  ## with negative positions it is left to R's own refusal
   subset <- as.integer(subset)
-  if (any(subset < 0L)) seq_len(n)[subset] else subset
+  if (any(subset < 0L, na.rm = TRUE)) seq_len(n)[subset] else subset[!is.na(subset)]
 }
 
 ## dbarts' run channels are predictor/observation-major with the chain last; the
