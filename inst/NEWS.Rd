@@ -58,6 +58,10 @@
             \code{data} no longer fails with \code{object 'z' not found}. A
             call through such a function without \code{data} reads its
             variables where they were written, as before.
+      \item A fit made with \code{keepCall = FALSE} stores no call, as
+            \pkg{dbarts} does: \code{summary} and \code{print} omit the call
+            line, where they printed \code{`NULL`()}, and \code{update} says
+            the fit has no call.
       \item A \code{bartc} fit stores its posterior draws once, in
             \code{fit.rsp} and \code{fit.trt}, rather than again as
             \code{mu.hat.obs}, \code{mu.hat.cf} and \code{samples.p.score}, so
