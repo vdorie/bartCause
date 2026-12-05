@@ -53,9 +53,9 @@ test_that("group.by and crossvalidate read their arguments under another name", 
   source(system.file("common", "groupedData.R", package = "bartCause"), local = TRUE)
   
   grouped <- bartc(y, z, x, data = testData, method.trt = "none", verbose = FALSE, seed = 7,
-                   group.by = g, chains = 1L, iter = 16L, warmup = 8L, bart_args = list(n.trees = 5L, n.threads = 1L))
+                   group.by = g, chains = 1L, iter = 16L, warmup = 8L, bart_args = list(n.trees = 5L))
   groupedFn <- function(fn) fn(y, z, x, data = testData, method.trt = "none", verbose = FALSE, seed = 7,
-                               group.by = g, chains = 1L, iter = 16L, warmup = 8L, bart_args = list(n.trees = 5L, n.threads = 1L))
+                               group.by = g, chains = 1L, iter = 16L, warmup = 8L, bart_args = list(n.trees = 5L))
   expect_equal(length(extract(groupedFn(bartc), "cate")), length(extract(grouped, "cate")))
   expect_equal(groupedFn(bartc)$est, grouped$est)
   

@@ -11,7 +11,7 @@ stan4bartChecksMixing <- local({
         d$y <- d$x + rnorm(40)
         fit <- stan4bart::stan4bart(y ~ bart(x) + (1 | g), data = d, iter = 10, warmup = 3,
                                     chains = 2, verbose = -1,
-                                    bart_args = list(n.trees = 5, n.threads = 1))
+                                    bart_args = list(n.trees = 5))
         answer <<- !is.null(fit$mixing)
       }
     }
