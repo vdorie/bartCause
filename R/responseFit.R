@@ -255,15 +255,14 @@ getBartResponseFit <- function(response, treatment, confounders, parametric, dat
   callSubset <- if (is.null(dbartsDataCall$subset)) seq_len(n) else
     eval(dbartsDataCall$subset, dataValue, evalEnv)
   missingRowsOfData <- missingRows
-  if (any(missingRows)) {
-    ## the rows modeled are those of the subset, as positions (a logical subset
-    ## is not), and the missing ones are counted among them alone
-    callSubset <- normalizeBCFSubset(callSubset, n, rownames(dataValue))
-    missingRows <- missingRows[callSubset]
-    n <- length(callSubset)
-    if (any(missingRows))
-      dbartsDataCall$subset <- callSubset[!missingRows]
-  }
+  ## the rows modeled are those of the subset, as positions (a logical subset
+  ## is not), and the missing ones are counted among them alone, as the
+  ## treatment and the draws are
+  callSubset <- normalizeBCFSubset(callSubset, n, rownames(dataValue))
+  missingRows <- missingRows[callSubset]
+  n <- length(callSubset)
+  if (any(missingRows))
+    dbartsDataCall$subset <- callSubset[!missingRows]
   dbartsDataCall$keep.data <- FALSE
   responseData <- eval(dbartsDataCall, envir = evalEnv)
   n.obs <- nrow(responseData@x)

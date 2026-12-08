@@ -180,8 +180,12 @@ plot_support <- function(x, main = "Common Support Scatterplot",
     val <- NULL
     if (is.character(var) && startsWith(var, "pca.")) {
       if (is.null(callingEnv$x.rot)) {
-        decomp <- eigen(crossprod(x.matrix))
-        callingEnv$x.rot <- x.matrix %*% decomp$vectors
+        ## a row missing a predictor has no score on the components, which
+        ## are those of the complete rows, and is left out of the plot
+        complete <- stats::complete.cases(x.matrix)
+        decomp <- eigen(crossprod(x.matrix[complete, , drop = FALSE]))
+        callingEnv$x.rot <- matrix(NA_real_, nrow(x.matrix), ncol(decomp$vectors))
+        callingEnv$x.rot[complete, ] <- x.matrix[complete, , drop = FALSE] %*% decomp$vectors
       }
       
       col <- suppressWarnings(as.integer(substr(var, 5L, nchar(var))))

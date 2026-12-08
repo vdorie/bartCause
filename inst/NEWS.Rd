@@ -256,6 +256,20 @@
             missing, with no default}. With \code{use.ranef = FALSE} and the
             grouping factor a column of \code{newdata}, \code{predict} stopped
             with \dQuote{missing value where TRUE/FALSE needed}, as in 1.0-10.
+      \item \code{summary} of a \pkg{dbarts} fit with a \code{subset} and a
+            \code{commonSup.rule} other than \code{"none"} stopped with
+            \dQuote{invalid 'length.out' value}: the rule read the rows of the
+            data rather than those the subset keeps. 1.0-10 gave an estimate
+            of \code{NA} with \code{method.trt = "none"} and otherwise stopped
+            at the fit with \dQuote{replacement has 102 rows, data has 120}
+            for a subset of 102 rows of 120.
+      \item \code{plot_support} with \code{xvar = "pca.1"} or another
+            principal component draws a fit whose confounders hold missing
+            values: the components are those of the complete rows, and a row
+            missing a predictor, which has no score, is left out of the plot.
+            It stopped with \dQuote{infinite or missing values in 'x'}, and
+            1.0-10, which fit such data only with \code{method.trt = "none"},
+            with \dQuote{missing value where TRUE/FALSE needed}.
       \item \code{bartc} called through another name reads its arguments as
             when called by its own. Called under another name, such as
             \code{fn}, \code{args} or \code{t}, \code{bartc} dropped the

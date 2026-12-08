@@ -126,7 +126,8 @@ plot_support(x, main = "Common Support Scatterplot",
   \item \code{"tree.XX"} - Variable number \code{"XX"} as selected by variable importance in predicting
     individual treatment effects using a tree fit by \code{\link[rpart]{rpart}}. \code{"XX"} must be a number
     not exceeding the number of continuous variables used to fit the response model.
-  \item \code{"pca.XX"} - \code{"XX"}th principal component axis.
+  \item \code{"pca.XX"} - \code{"XX"}th principal component axis, of the rows with no missing predictor; a row
+    missing one has no score and is left out of the plot.
   \item \code{"css"} - The common support statistic.
   \item \code{"y"} - Observed response variable.
   \item \code{"y0"} - Predicted values for the response under the control as obtained by \code{\link{fitted}}.

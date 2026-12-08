@@ -142,3 +142,28 @@ test_that("a missing value in a logical subset drops its row on every route, as 
                  info = info)
   }
 })
+
+test_that("a common support rule reads the rows subset keeps on the dbarts route", {
+  kept <- which(mvData$x2 > -1)
+  fit <- mvFit(quote(x1 + x2), data = quote(mvData), subset = quote(x2 > -1), commonSup.rule = "sd")
+  expect_equal(length(fit$missingRows), length(kept))
+  expect_equal(length(fit$commonSup.sub), length(kept))
+  expect_false(anyNA(summary(fit)$estimates))
+  rowsKept <- mvData[kept, ]
+  expect_equal(summary(fit)$estimates,
+               summary(mvFit(quote(x1 + x2), data = quote(rowsKept), commonSup.rule = "sd"))$estimates)
+})
+
+test_that("plot_support's principal components are those of the complete rows, a row missing a predictor left out", {
+  d <- mvWith("x1")
+  fit <- mvFit(quote(x1 + x2), data = quote(d), commonSup.rule = "sd")
+  seen <- new.env()
+  record <- function(x) seen$x <- x
+  trace("plot", print = FALSE, where = asNamespace("bartCause"), tracer = bquote(.(record)(x)))
+  on.exit(untrace("plot", where = asNamespace("bartCause")))
+  pdf(NULL)
+  on.exit(dev.off(), add = TRUE)
+  plot_support(fit, xvar = "pca.1", yvar = "icate")
+  expect_equal(which(is.na(seen$x)), mvMissing)
+  expect_true(all(is.finite(seen$x[-mvMissing])))
+})
