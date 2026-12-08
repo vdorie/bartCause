@@ -7,6 +7,34 @@ refuseFrequencyWeightsForStan4Bart <- function(hasParametric)
        if (hasParametric) ", or drop the parametric part" else
          ", or fit the grouping factor as a fixed effect with use.ranef = FALSE", call. = FALSE)
 
+## stan4bart takes the treatment of the counterfactual rows from a column of
+## data, so a treatment given beside data becomes a column of a copy of it, and
+## one written as an expression of the columns (z > 0) a column of its own,
+## which the formula reads in its place.
+treatmentAsColumn <- function(call, env, treatmentName)
+{
+  dataValue <- eval(call$data, envir = env)
+  if (!is.data.frame(dataValue) || treatmentName %in% names(dataValue)) return(NULL)
+  treatment <- str2lang(treatmentName)
+  columnName <- if (is.symbol(treatment)) treatmentName else make.names(treatmentName)
+  while (!is.symbol(treatment) && columnName %in% c(names(dataValue), all.vars(call))) columnName <- paste0(columnName, "_")
+  replace <- function(e) {
+    if (identical(e, treatment)) return(as.symbol(columnName))
+    if (is.call(e)) for (i in seq_along(e)[-1L]) e[[i]] <- replace(e[[i]])
+    e
+  }
+  formula <- call[[2L]]
+  dataValue[[columnName]] <- eval(treatment, dataValue, environment(formula))
+  formula[[3L]] <- replace(formula[[3L]])
+  call[[2L]] <- formula
+  dataEnv <- new.env(parent = env)
+  dataName <- "data"
+  while (dataName %in% c(names(dataValue), all.vars(call))) dataName <- paste0(dataName, "_")
+  dataEnv[[dataName]] <- dataValue
+  call$data <- as.symbol(dataName)
+  list(call = call, env = dataEnv, name = columnName)
+}
+
 getStan4BartResponseFit <- function(response, treatment, confounders, parametric, data, subset, weights, estimand,
                                     group.by = NULL, use.ranef = TRUE,
                                     commonSup.rule, commonSup.cut, p.score, calculateEstimates = TRUE, ...)
@@ -79,6 +107,12 @@ getStan4BartResponseFit <- function(response, treatment, confounders, parametric
     
     evalEnv <- sys.frame(sys.nframe())
   }
+  asColumn <- treatmentAsColumn(stan4bartCall, evalEnv, treatmentName)
+  if (!is.null(asColumn)) {
+    stan4bartCall <- asColumn$call
+    evalEnv <- asColumn$env
+    treatmentName <- asColumn$name
+  }
   ## the rows modeled are those of the subset, and the missing responses are
   ## counted among them alone
   if (any(missingRows)) {
@@ -94,10 +128,6 @@ getStan4BartResponseFit <- function(response, treatment, confounders, parametric
     ## the counterfactual its 'treatment' argument would give; as on the dbarts
     ## route, the test rows are every row modeled with the treatment flipped,
     ## then the rows with a missing response at the treatment they got
-    if (!is.data.frame(dataValue) || treatmentName %not_in% names(dataValue))
-      stop("semiparametric response models, including a varying intercept from 'group.by' with use.ranef = TRUE, ",
-           "predict a missing response only with the treatment a column of 'data'; give the treatment as a column, ",
-           "or leave the rows missing their response out with subset", call. = FALSE)
     modeled <- dataValue[rows, , drop = FALSE]
     flipped <- modeled
     z <- flipped[[treatmentName]]

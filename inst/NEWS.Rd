@@ -227,6 +227,12 @@
             \code{bart()} term in the formula of the \code{glm} propensity
             model and stopped with an error; the equation's terms enter the
             \code{glm} as terms.
+      \item A treatment written as an expression of the columns of
+            \code{data}, such as \code{z > 0}, fits with \code{group.by}
+            and \code{use.ranef = TRUE} or a \code{parametric} equation, as
+            the column it evaluates to; it failed with \dQuote{object 'z' not
+            found}, which 1.0-10 did with a \code{parametric} equation but
+            not with \code{group.by}.
       \item \code{bartc} called through another name reads its arguments as
             when called by its own. Called under another name, such as
             \code{fn}, \code{args} or \code{t}, \code{bartc} dropped the

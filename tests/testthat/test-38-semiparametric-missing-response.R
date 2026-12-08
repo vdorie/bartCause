@@ -121,10 +121,46 @@ test_that("weights.rsp outside data weight the fit without a warning about the t
   expect_false(anyNA(fitted(fit, "mu.obs")))
 })
 
-test_that("a missing response with the treatment outside data is refused, naming the way out", {
+## a fit with the treatment written as given, on data with the column zPositive
+## holding z > 0
+smFitTreatment <- function(treatment, data, ...)
+  eval(as.call(c(list(quote(bartc), quote(y), treatment, quote(x1), data = data), list(...),
+                 list(n.samples = 20L, n.burn = 10L, n.trees = 10L, n.chains = 1L, n.threads = 1L, seed = 2L,
+                      verbose = FALSE))),
+       parent.frame())
+
+test_that("a treatment given beside data fits as the same column of data does", {
   skip_if_not_installed("stan4bart", "0.0-14")
   trt <- smData$z
-  expect_error(bartc(y, trt, x1 + x2, data = smData, group.by = g, n.samples = 20L, n.burn = 10L, n.trees = 10L,
-                     n.chains = 1L, n.threads = 1L, seed = 2L, verbose = FALSE),
-               "predict a missing response only with the treatment a column of 'data'", fixed = TRUE)
+  for (route in list(list(group.by = quote(g)), list(parametric = quote(x2)))) {
+    info <- names(route)
+    fit <- do.call(smFitTreatment, c(list(quote(trt), quote(smData)), route), quote = TRUE)
+    expect_equal(which(fit$missingRows), smMissing, info = info)
+    expect_equal(length(fitted(fit, "mu.obs")), smN, info = info)
+    expect_true(all(apply(extract(fit, "y.0", sample = "all")[, smMissing], 2L, sd) > 0), info = info)
+    expect_equal(summary(fit)$estimates,
+                 summary(do.call(smFitTreatment, c(list(quote(z), quote(smData)), route), quote = TRUE))$estimates,
+                 info = info)
+  }
+})
+
+test_that("a treatment written as an expression of the columns fits as the column it evaluates to", {
+  skip_if_not_installed("stan4bart", "0.0-14")
+  withMissing <- smData
+  withMissing$zPositive <- withMissing$z > 0
+  complete <- withMissing
+  complete$y[smMissing] <- complete$x1[smMissing]
+  for (route in list(list(group.by = quote(g)), list(parametric = quote(x2)))) for (data in c("complete", "withMissing")) {
+    info <- paste(names(route), data)
+    fit <- do.call(smFitTreatment, c(list(quote(z > 0), as.symbol(data), commonSup.rule = "sd"), route), quote = TRUE)
+    expect_equal(length(fitted(fit, "mu.obs")), smN, info = info)
+    expect_false(anyNA(summary(fit)$estimates), info = info)
+    expect_equal(summary(fit)$estimates,
+                 summary(do.call(smFitTreatment, c(list(quote(zPositive), as.symbol(data), commonSup.rule = "sd"), route),
+                                 quote = TRUE))$estimates,
+                 info = info)
+    ## plot_support reads the treatment's column by the name the fit gave it
+    points <- plottedPoints(fit, fit$name.trt, "y")
+    expect_equal(as.numeric(points$x), as.numeric(withMissing$zPositive), info = info)
+  }
 })
