@@ -242,14 +242,15 @@
             it \code{z} and read a column \code{z} of \code{newdata} as the
             treatment itself, not the expression of it.
       \item A treatment wrapped in \code{I()}, such as \code{I(z > 0)}, fits
-            as the treatment it wraps, with the same draws; it was refused as
-            not binary. With \code{data}, 1.0-10 stopped with
+            as the treatment it wraps, a factor of two levels too, with the
+            same draws and \code{name.trt}; it was refused as not binary. With \code{data}, 1.0-10 stopped with
             \dQuote{wrong arguments for subsetting an environment} at top
             level and \dQuote{invalid subscript type 'language'} inside a
             function.
       \item \code{predict} on a \code{group.by} or \code{parametric} fit made
-            without \code{data} names the columns of the response model
-            \code{newdata} lacks, and where the fit's column names are shown;
+            without \code{data} names the columns of the response or, for
+            \code{type = "p.score"}, treatment model \code{newdata} lacks, and
+            where the fit's column names are shown;
             1.0-10 stopped with \dQuote{object 'V1_bart' not found}.
       \item \code{predict} with \code{type = "mu.0"}, \code{"mu.1"},
             \code{"icate"} or \code{"ite"} on a fit whose treatment is an

@@ -120,7 +120,7 @@ test_that("a treatment wrapped in I() fits as the treatment it wraps, with the s
   for (route in names(routes)) {
     plain <- do.call(ptFit, c(list(quote(z > 0)), routes[[route]]), quote = TRUE)
     wrapped <- do.call(ptFit, c(list(quote(I(z > 0))), routes[[route]]), quote = TRUE)
-    expect_equal(wrapped$name.trt, "I.z...0.", info = route)
+    expect_equal(wrapped$name.trt, plain$name.trt, info = route)
     expect_identical(unname(wrapped$mu.hat.obs), unname(plain$mu.hat.obs), info = route)
     expect_identical(unname(wrapped$mu.hat.cf), unname(plain$mu.hat.cf), info = route)
     expect_identical(summary(wrapped)$estimates, summary(plain)$estimates, info = route)
@@ -128,6 +128,55 @@ test_that("a treatment wrapped in I() fits as the treatment it wraps, with the s
   }
   ## an I() of a treatment that is not binary is still refused
   expect_error(ptFit(quote(I(x1))), "treatment must be binary")
+  expect_error(ptFit(quote(I(z + 1))), "treatment must be binary")
+})
+
+test_that("I() around a two-level factor treatment is the factor, its draws and its refusals the same", {
+  ptData$zf <- factor(ptData$z, labels = c("a", "b"))
+  for (route in list(list(), list(method.trt = "glm"), list(method.trt = "none"),
+                     list(group.by = quote(g), use.ranef = FALSE))) {
+    plain <- do.call(ptFit, c(list(quote(zf)), route), quote = TRUE)
+    wrapped <- do.call(ptFit, c(list(quote(I(zf))), route), quote = TRUE)
+    info <- paste(names(route), collapse = ",")
+    expect_identical(wrapped$p.score, plain$p.score, info = info)
+    expect_identical(unname(wrapped$mu.hat.obs), unname(plain$mu.hat.obs), info = info)
+    expect_identical(summary(wrapped)$estimates, summary(plain)$estimates, info = info)
+    expect_equal(wrapped$name.trt, "zf", info = info)
+  }
+  ## the propensity scores are probabilities, as the factor's are
+  expect_true(all(wrapped$p.score > 0 & wrapped$p.score < 1))
+  if (requireNamespace("stan4bart", quietly = TRUE) && packageVersion("stan4bart") >= "0.0-14") {
+    refusal <- function(treatment)
+      tryCatch(ptFit(treatment, parametric = quote(x2)), error = conditionMessage)
+    expect_identical(refusal(quote(I(zf))), refusal(quote(zf)))
+  }
+})
+
+test_that("predict on a fit made without data gives the treatment the class the fit stored it as", {
+  skip_if_not_installed("stan4bart", "0.0-14")
+  x1 <- ptData$x1
+  x2 <- ptData$x2
+  z <- ptData$z
+  y <- ptData$y
+  fit <- bartc(y, z > 0, x1, parametric = x2, n.samples = 20L, n.burn = 10L, n.trees = 10L, n.chains = 1L,
+               n.threads = 1L, seed = 3L, verbose = FALSE, bart_args = list(keepTrees = TRUE))
+  expect_true(is.numeric(fit$fit.rsp$frame[[fit$name.trt]]))
+  rows <- c(which(z == 1)[1:3], which(z == 0)[1:3])
+  fromExpression <- data.frame(z = z[rows], V1 = x2[rows], V1_bart = x1[rows])
+  asColumn <- data.frame(z...0 = as.numeric(z[rows] > 0), V1 = x2[rows], V1_bart = x1[rows])
+  for (type in c("mu", "y")) {
+    set.seed(1)
+    expected <- predict(fit, asColumn, type = type)
+    set.seed(1)
+    expect_equal(predict(fit, fromExpression, type = type), expected, info = type)
+    asColumn$z...0 <- z[rows] > 0
+    set.seed(1)
+    expect_equal(predict(fit, asColumn, type = type), expected, info = type)
+    asColumn$z...0 <- as.numeric(z[rows] > 0)
+  }
+  ## the treatment model's columns are named in its refusal
+  expect_error(predict(fit, data.frame(x1 = x1[1:4]), type = "p.score"),
+               "newdata lacks the columns 'V1', 'V1_bart' of the treatment model", fixed = TRUE)
 })
 
 test_that("predict on a stan4bart fit made without data names the columns newdata lacks", {

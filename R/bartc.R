@@ -51,6 +51,11 @@ bartc <- function(
   ## the caller reached it by
   matchedCall[[1L]] <- quoteInNamespace(bartc)
   matchedCall$verbose <- NULL
+  ## I() keeps a value as it is, which a treatment always is: I(zf) is fit as
+  ## zf, read once here so the checks, the fits and the names agree
+  while (is.call(matchedCall[["treatment"]]) && identical(matchedCall[["treatment"]][[1L]], as.name("I")) &&
+         length(matchedCall[["treatment"]]) == 2L)
+    matchedCall[["treatment"]] <- matchedCall[["treatment"]][[2L]]
   ## a missing value in subset drops its row, as in lm; read once here, so the
   ## fits and every count over the rows kept agree
   if (subsetHasMissing(matchedCall, callingEnv))

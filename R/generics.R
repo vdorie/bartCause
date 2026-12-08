@@ -160,20 +160,37 @@ predict.bartcFit <-
   treatmentExpr <- if (!is.null(object$call)) object$call$treatment
   if (type %in% c("mu", "y") && is.call(treatmentExpr) && is.null(x.new[[object$name.trt]])) {
     z <- tryCatch(eval(treatmentExpr, x.new, parent.frame()), error = function(e) NULL)
+    if (inherits(z, "AsIs")) class(z) <- setdiff(class(z), "AsIs")
     if (length(z) == nrow(x.new)) x.new[[object$name.trt]] <- z
+  }
+  ## stan4bart reads the treatment column as its class in the fit: a logical
+  ## column of data stays logical, and the numeric matrix a fit made without
+  ## data binds makes it numeric; the one newdata gives takes that class
+  stored <- if (inherits(object$fit.rsp, "stan4bartFit")) object$fit.rsp$frame[[object$name.trt]]
+  given <- x.new[[object$name.trt]]
+  if (is.numeric(stored) && is.logical(given)) {
+    x.new[[object$name.trt]] <- as.numeric(given)
+  } else if (is.logical(stored) && is.numeric(given) && all(given %in% c(0, 1))) {
+    x.new[[object$name.trt]] <- as.logical(given)
   }
 
   ## a stan4bart fit made without data names its columns itself, and its model
   ## frame would look a column newdata lacks up outside newdata: refuse it,
-  ## naming the columns, as dbarts does for its own fits
-  terms.rsp <- attr(object$data.rsp, "terms")
-  if (type != "p.score" && !is.null(object$call) && is.null(object$call$data) && !is.null(terms.rsp)) {
-    lacking <- setdiff(c(attr(terms.rsp, "varnames.fixed"), attr(terms.rsp, "varnames.bart")),
-                       c(names(x.new), object$name.trt, p.scoreName))
+  ## naming the columns, as dbarts does for its own fits. The treatment model
+  ## is read for p.score, and for the response model's score column.
+  if (!is.null(object$call) && is.null(object$call$data)) {
+    columnsOf <- function(terms, drop)
+      if (!is.null(terms)) setdiff(c(attr(terms, "varnames.fixed"), attr(terms, "varnames.bart")), drop)
+    terms.trt <- if (inherits(object$fit.trt, "stan4bartFit")) attr(object$fit.trt$frame, "terms")
+    lacking <- c(if (type != "p.score")
+                   columnsOf(attr(object$data.rsp, "terms"), c(object$name.trt, p.scoreName)),
+                 if (type == "p.score" || p.scoreAsCovariate)
+                   columnsOf(terms.trt, deparse(attr(terms.trt, "variables")[[2L]])))
+    lacking <- setdiff(unique(lacking), names(x.new))
     if (length(lacking) > 0L)
       stop("newdata lacks the column", if (length(lacking) > 1L) "s " else " ", paste0("'", lacking, "'", collapse = ", "),
-           " of the response model; a fit made without data names its columns as names(fit$data.rsp) shows",
-           call. = FALSE)
+           " of the ", if (type == "p.score") "treatment" else "response", " model",
+           "; a fit made without data names its columns as names(fit$data.rsp) shows", call. = FALSE)
   }
 
   ## the new rows' groups are read as bartc reads them, within newdata first,
