@@ -40,6 +40,9 @@ test_that("method.trt = \"glm\" refuses a missing value before any fit, naming t
   fit <- mvFit(quote(x1 + x2), data = quote(d))
   expect_equal(length(fitted(fit, "p.score")), mvN)
   expect_false(anyNA(fitted(fit, "p.score")))
+  ## a term is named by its variables
+  expect_error(mvFit(quote(log(abs(x1)) + x2), data = quote(d), method.trt = "glm"),
+               "and 'x1' has missing values in 3 rows", fixed = TRUE)
 })
 
 test_that("method.trt = \"glm\" fits a parametric equation as glm terms", {
@@ -122,4 +125,20 @@ test_that("a row whose group stan4bart fits is missing is refused before any fit
   fit <- mvFit(quote(x1 + x2), data = quote(dg), group.by = quote(g), use.ranef = FALSE)
   expect_equal(length(fitted(fit, "mu.obs")), mvN)
   expect_false(anyNA(summary(fit)$estimates))
+})
+
+test_that("a missing value in a logical subset drops its row on every route, as in lm", {
+  skip_if_not_installed("stan4bart", "0.0-14")
+  withMissing <- rep_len(TRUE, mvN)
+  withMissing[c(5L, 9L)] <- NA
+  withMissing[20L] <- FALSE
+  kept <- withMissing %in% TRUE
+  for (route in list(list(), list(group.by = quote(g)), list(parametric = quote(x2)))) {
+    info <- paste(names(route), collapse = "")
+    fit <- do.call(mvFit, c(list(quote(x1), data = quote(mvData), subset = quote(withMissing)), route), quote = TRUE)
+    expect_equal(length(fit$trt), sum(kept), info = info)
+    expect_equal(summary(fit)$estimates,
+                 summary(do.call(mvFit, c(list(quote(x1), data = quote(mvData), subset = quote(kept)), route), quote = TRUE))$estimates,
+                 info = info)
+  }
 })

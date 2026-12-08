@@ -105,6 +105,7 @@ refuseMissingInGLMFrame <- function(glmCall, evalEnv)
     mfCall$formula <- formula
     if (!is.null(glmCall[["data"]])) mfCall$data <- glmCall[["data"]]
     frame <- eval(mfCall, envir = evalEnv, enclos = fitEnv)
+    terms <- as.list(attr(attr(frame, "terms"), "variables"))[-1L]
     if (!is.null(glmCall[["subset"]])) {
       data <- if (!is.null(glmCall[["data"]])) eval(glmCall[["data"]], envir = evalEnv, enclos = fitEnv)
       subset <- eval(glmCall[["subset"]], data, environment(formula))
@@ -115,7 +116,8 @@ refuseMissingInGLMFrame <- function(glmCall, evalEnv)
   if (is.null(frame)) return(invisible(NULL))
   incomplete <- !stats::complete.cases(frame)
   if (!any(incomplete)) return(invisible(NULL))
-  columns <- names(frame)[vapply(frame, function(column) anyNA(column), NA)]
+  ## a term is named by its variables, so log(x1) names x1
+  columns <- unique(unlist(lapply(terms[vapply(frame, anyNA, NA)], all.vars)))
   stop("method.trt = \"glm\" needs complete values, and ", paste0("'", columns, "'", collapse = ", "),
        if (length(columns) == 1L) " has" else " have", " missing values in ", sum(incomplete),
        if (sum(incomplete) == 1L) " row" else " rows",
