@@ -164,3 +164,30 @@ test_that("a treatment written as an expression of the columns fits as the colum
     expect_equal(as.numeric(points$x), as.numeric(withMissing$zPositive), info = info)
   }
 })
+
+test_that("a missing value in a numeric subset drops its row on the stan4bart routes", {
+  skip_if_not_installed("stan4bart", "0.0-14")
+  withNA <- c(1:10, NA, 12:100)
+  for (route in list(list(group.by = quote(g)), list(parametric = quote(x2)))) {
+    info <- names(route)
+    fit <- do.call(smFitTreatment, c(list(quote(z), quote(smData), subset = quote(withNA)), route), quote = TRUE)
+    expect_equal(length(fit$trt), 99L, info = info)
+    expect_false(anyNA(summary(fit)$estimates), info = info)
+  }
+})
+
+test_that("predict reads a treatment written as an expression from the columns of newdata on every route", {
+  skip_if_not_installed("stan4bart", "0.0-14")
+  withColumn <- smData
+  withColumn$zPositive <- withColumn$z > 0
+  newdata <- smData[1:10, c("x1", "x2", "z", "g")]
+  for (route in list(list(), list(group.by = quote(g)), list(parametric = quote(x2)))) {
+    info <- paste(names(route), collapse = "")
+    groups <- if (length(route) && names(route) == "group.by") list(group.by = newdata$g) else list()
+    fit <- do.call(smFitTreatment, c(list(quote(z > 0), quote(withColumn), keepTrees = TRUE), route), quote = TRUE)
+    columnFit <- do.call(smFitTreatment, c(list(quote(zPositive), quote(withColumn), keepTrees = TRUE), route), quote = TRUE)
+    expect_equal(do.call(predict, c(list(fit, newdata, type = "mu"), groups)),
+                 do.call(predict, c(list(columnFit, cbind(newdata, zPositive = newdata$z > 0), type = "mu"), groups)),
+                 info = info)
+  }
+})

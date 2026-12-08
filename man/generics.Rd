@@ -67,7 +67,9 @@ refit(object, newresp, \dots)
     Not presently used, but provided for compatibility with other definitions of the \code{refit} generic.
   }
   \item{newdata}{
-    Data corresponding to the confounders in a \code{\link{bartc}} fit.
+    Data corresponding to the confounders in a \code{\link{bartc}} fit, and for \code{type = "mu"} or
+    \code{"y"} the treatment; a treatment written as an expression of the columns, such as \code{z > 0}, is
+    evaluated in \code{newdata}.
   }
   \item{group.by}{
     Optional grouping variable. See definition of \code{group.by} in \code{\link{bartc}}.

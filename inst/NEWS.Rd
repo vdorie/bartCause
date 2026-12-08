@@ -232,7 +232,10 @@
             and \code{use.ranef = TRUE} or a \code{parametric} equation, as
             the column it evaluates to; it failed with \dQuote{object 'z' not
             found}, which 1.0-10 did with a \code{parametric} equation but
-            not with \code{group.by}.
+            not with \code{group.by}. \code{predict} with \code{type = "mu"}
+            or \code{"y"} reads such a treatment from the columns of
+            \code{newdata} on every route, where it asked for a column named
+            for the treatment.
       \item \code{bartc} called through another name reads its arguments as
             when called by its own. Called under another name, such as
             \code{fn}, \code{args} or \code{t}, \code{bartc} dropped the

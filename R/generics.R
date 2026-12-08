@@ -154,7 +154,16 @@ predict.bartcFit <-
                            matrix(newdata, ncol = length(newdata))
                          else
                            newdata)
-  
+
+  ## a treatment written as an expression of the columns (z > 0) is read from
+  ## newdata where it does not hold the fit's column for it, whose name differs
+  ## by route
+  treatmentExpr <- if (!is.null(object$call)) object$call$treatment
+  if (type %in% c("mu", "y") && is.call(treatmentExpr) && is.null(x.new[[object$name.trt]])) {
+    z <- tryCatch(eval(treatmentExpr, x.new, parent.frame()), error = function(e) NULL)
+    if (length(z) == nrow(x.new)) x.new[[object$name.trt]] <- z
+  }
+
   if (!is.null(object[["group.by"]]))
     use.ranef <- !is.null(object[["use.ranef"]]) && object[["use.ranef"]]
   
