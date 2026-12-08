@@ -41,7 +41,8 @@ getGLMTreatmentFit <- function(response, treatment, confounders, parametric, dat
     evalEnv <- NULL
     dataCall <- addCallArgument(redirectCall(matchedCall, quoteInNamespace(getTreatmentDataCall)), "fn", fn)
     dataCall <- addCallDefaults(dataCall, eval(quoteInNamespace(getGLMTreatmentFit)))
-    dataCall[["use.lmer"]] <- useLmer
+    ## a glm or glmer formula takes every term as it is, with no bart() term
+    dataCall[["use.lmer"]] <- TRUE
     
     grouped <- resolveGroupColumn(matchedCall, dataCall, data, callingEnv, use.ranef)
     dataCall <- grouped$call
@@ -57,7 +58,7 @@ getGLMTreatmentFit <- function(response, treatment, confounders, parametric, dat
     literalCall <- addCallDefaults(literalCall, eval(quoteInNamespace(getGLMTreatmentFit)))
     
     dataEnv <- if (dataAreMissing) callingEnv else list2env(data, parent = callingEnv)
-    literalCall[["use.lmer"]] <- useLmer
+    literalCall[["use.lmer"]] <- TRUE
     
     massign[glmCall, df] <- eval(literalCall, envir = dataEnv)
     
@@ -70,6 +71,8 @@ getGLMTreatmentFit <- function(response, treatment, confounders, parametric, dat
   glmCall <- addCallArguments(glmCall, extraArgs)
   if (is.null(glmCall[["family"]])) glmCall[["family"]] <- quote(stats::binomial)
   
+  refuseMissingInGLMFrame(glmCall, evalEnv)
+  
   ## weights that are not counts are a binomial glm's pseudo-likelihood, as a
   ## survey's are, and glm's complaint of non-integer successes does not apply
   glmFit <- withCallingHandlers(eval(glmCall, envir = evalEnv), warning = function(w) {
@@ -78,6 +81,46 @@ getGLMTreatmentFit <- function(response, treatment, confounders, parametric, dat
   })
   
   list(fit = glmFit, p.score = fitted(glmFit), samples = NULL)
+}
+
+## glm and glmer leave out a row with a missing value and score the rest, so
+## the scores would not line up with the rows; the variables are named before
+## the fit. The model frame is read as the fit's, evaluated where the fit is,
+## a random-effect term by its variables; a row a missing value in 'subset'
+## drops is dropped, as the fit's frame drops it.
+refuseMissingInGLMFrame <- function(glmCall, evalEnv)
+{
+  fitEnv <- parent.frame()
+  noBars <- function(e) {
+    if (!is.call(e)) return(e)
+    if (identical(e[[1L]], as.name("|")) || identical(e[[1L]], as.name("||"))) e[[1L]] <- as.name("+")
+    for (i in seq_along(e)[-1L]) e[[i]] <- noBars(e[[i]])
+    e
+  }
+  ## a frame that cannot be read is the fit's to report
+  frame <- tryCatch({
+    formula <- glmCall[[2L]]
+    formula[[3L]] <- noBars(formula[[3L]])
+    mfCall <- quote(stats::model.frame(formula = formula, na.action = stats::na.pass))
+    mfCall$formula <- formula
+    if (!is.null(glmCall[["data"]])) mfCall$data <- glmCall[["data"]]
+    frame <- eval(mfCall, envir = evalEnv, enclos = fitEnv)
+    if (!is.null(glmCall[["subset"]])) {
+      data <- if (!is.null(glmCall[["data"]])) eval(glmCall[["data"]], envir = evalEnv, enclos = fitEnv)
+      subset <- eval(glmCall[["subset"]], data, environment(formula))
+      frame <- frame[normalizeBCFSubset(subset, nrow(frame), rownames(frame)), , drop = FALSE]
+    }
+    frame
+  }, error = function(e) NULL)
+  if (is.null(frame)) return(invisible(NULL))
+  incomplete <- !stats::complete.cases(frame)
+  if (!any(incomplete)) return(invisible(NULL))
+  columns <- names(frame)[vapply(frame, function(column) anyNA(column), NA)]
+  stop("method.trt = \"glm\" needs complete values, and ", paste0("'", columns, "'", collapse = ", "),
+       if (length(columns) == 1L) " has" else " have", " missing values in ", sum(incomplete),
+       if (sum(incomplete) == 1L) " row" else " rows",
+       "; leave them out with subset, or use method.trt = \"bart\", whose model keeps a row missing a confounder",
+       call. = FALSE)
 }
 
 getBartTreatmentFit <- function(response, treatment, confounders, parametric, data, subset, weights, group.by = NULL, use.ranef = TRUE,

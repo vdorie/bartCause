@@ -282,6 +282,67 @@ stopIfTreatmentNotBinary <- function(matchedCall, env)
     stop(treatmentMessage(z, matchedCall[["treatment"]]), call. = FALSE)
 }
 
+## The variables of a 'parametric' equation: those of its random-effect
+## grouping factors, right of a '|', and those of the rest.
+parametricVariables <- function(expr)
+{
+  groups <- character()
+  strip <- function(e) {
+    if (!is.call(e)) return(e)
+    if (identical(e[[1L]], as.name("|")) || identical(e[[1L]], as.name("||"))) {
+      groups <<- c(groups, all.vars(e[[3L]]))
+      return(strip(e[[2L]]))
+    }
+    for (i in seq_along(e)[-1L]) e[[i]] <- strip(e[[i]])
+    e
+  }
+  rest <- strip(expr)
+  list(covariates = all.vars(rest), groups = unique(groups))
+}
+
+## For each of 'names', variables read within data first, the number of rows
+## 'subset' keeps where it is missing, those with none left out. A variable
+## that cannot be read as one value for each row of the data is left to the
+## fits.
+missingCounts <- function(names, matchedCall, env)
+{
+  counts <- integer()
+  if (length(names) == 0L) return(counts)
+  read <- treatmentAndRows(matchedCall, env)
+  if (is.null(read)) return(counts)
+  data <- tryCatch(if (!is.null(matchedCall[["data"]])) eval(matchedCall[["data"]], env), error = function(e) NULL)
+  for (name in names) {
+    value <- tryCatch(eval(as.name(name), data, env), error = function(e) NULL)
+    if (is.null(value) || is.function(value) || NROW(value) != read$n) next
+    missing <- if (is.null(dim(value))) is.na(value) else rowSums(is.na(as.matrix(value))) > 0
+    if (any(missing[read$rows])) counts[name] <- sum(missing[read$rows])
+  }
+  counts
+}
+
+## Refuses a row 'subset' keeps that is missing a covariate of a 'parametric'
+## equation, before any fit: stan4bart fits the equation and leaves such a row
+## out, so it has no estimate to average.
+stopIfParametricMissing <- function(matchedCall, env)
+{
+  expr <- matchedCall[["parametric"]]
+  if (is.null(expr)) return(invisible(NULL))
+  ## an equation held in a variable or written as a string, as the call
+  ## builders read it
+  value <- tryCatch(eval(expr, env), error = function(e) NULL)
+  if (is.language(value)) expr <- value
+  else if (is.character(value) && length(value) == 1L) expr <- tryCatch(str2lang(value), error = function(e) expr)
+  variables <- tryCatch(parametricVariables(expr), error = function(e) NULL)
+  counts <- missingCounts(variables$covariates, matchedCall, env)
+  if (length(counts) == 0L) return(invisible(NULL))
+  stop("a 'parametric' equation is fit by stan4bart, which leaves out a row with a missing value in it, ",
+       "and that row has no estimate to average: ",
+       paste0("'", names(counts), "' is missing in ", counts, ifelse(counts == 1L, " row", " rows"),
+              collapse = ", "),
+       "; leave those rows out with subset, or move the variable to the confounders, where the BART ",
+       "model keeps a row missing it", call. = FALSE)
+}
+
 ## The treatment on the rows modeled, read from its expression as written
 ## before any fit as 0/1 (a factor treatment as treatmentIsBinary reads it), or NULL where it cannot be read as a vector with one value for
 ## each row of data; the fits then find any problem with it.

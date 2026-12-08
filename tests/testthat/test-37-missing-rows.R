@@ -1,0 +1,99 @@
+context("rows with missing values on each route")
+
+set.seed(37)
+mvN <- 60L
+mvData <- data.frame(x1 = rnorm(mvN), x2 = rnorm(mvN), g = factor(rep_len(letters[1:4], mvN)))
+mvData$z <- rbinom(mvN, 1L, pnorm(0.5 * mvData$x1))
+mvData$y <- mvData$x1 + mvData$z + as.integer(mvData$g) / 4 + rnorm(mvN, 0, 0.5)
+mvMissing <- c(2L, 9L, 31L)
+mvWith <- function(column) {
+  d <- mvData
+  d[[column]][mvMissing] <- NA
+  d
+}
+mvSmall <- list(n.samples = 10L, n.burn = 5L, n.trees = 8L, n.chains = 1L, n.threads = 1L, seed = 1L, verbose = FALSE)
+## the call is evaluated where mvFit is called, so its quoted arguments name
+## that frame's variables
+mvFit <- function(...) eval(as.call(c(list(quote(bartc), quote(y), quote(z)), list(...), mvSmall)), parent.frame())
+
+test_that("method.trt = \"glm\" refuses a missing value before any fit, naming the variable", {
+  d <- mvWith("x1"); dg <- mvWith("g")
+  expect_error(mvFit(quote(x1 + x2), data = quote(d), method.trt = "glm"),
+               "method.trt = \"glm\" needs complete values, and 'x1' has missing values in 3 rows; leave them out with subset",
+               fixed = TRUE)
+  ## a grouping factor entered as a fixed effect is a variable of the glm
+  expect_error(mvFit(quote(x1 + x2), data = quote(dg), group.by = quote(g), use.ranef = FALSE, method.trt = "glm"),
+               "'g' has missing values in 3 rows", fixed = TRUE)
+  ## counted over the rows subset keeps; a missing value in subset drops its
+  ## row, as the fit's frame does
+  expect_error(mvFit(quote(x1 + x2), data = quote(d), subset = quote(c(1:4, NA, 6:60)), method.trt = "glm"),
+               "'x1' has missing values in 3 rows", fixed = TRUE)
+  expect_error(mvFit(quote(x1 + x2), data = quote(d), subset = quote(c(1:8, NA, 10:60)), method.trt = "glm"),
+               "'x1' has missing values in 2 rows", fixed = TRUE)
+  ## the rows left out with subset fit, on the rows kept
+  fit <- mvFit(quote(x1 + x2), data = quote(d), subset = quote(-mvMissing), method.trt = "glm")
+  expect_equal(length(fitted(fit, "p.score")), mvN - length(mvMissing))
+  fit <- mvFit(quote(x1 + x2), data = quote(d), subset = quote(!is.na(x1)), method.trt = "glm")
+  expect_equal(length(fitted(fit, "p.score")), mvN - length(mvMissing))
+  expect_false(anyNA(summary(fit)$estimates))
+  ## method.trt = "bart" keeps the rows
+  fit <- mvFit(quote(x1 + x2), data = quote(d))
+  expect_equal(length(fitted(fit, "p.score")), mvN)
+  expect_false(anyNA(fitted(fit, "p.score")))
+})
+
+test_that("method.trt = \"glm\" fits a parametric equation as glm terms", {
+  fit <- bartCause:::getGLMTreatmentFit(treatment = z, confounders = x1, parametric = x2, data = mvData)
+  expect_is(fit$fit, "glm")
+  expect_equal(names(coef(fit$fit)), c("(Intercept)", "x2", "x1"))
+  expect_equal(length(fit$p.score), mvN)
+  ## the literal route
+  x1 <- mvData$x1; x2 <- mvData$x2; z <- mvData$z
+  fit <- bartCause:::getGLMTreatmentFit(treatment = z, confounders = x1, parametric = x2)
+  expect_is(fit$fit, "glm")
+  expect_equal(length(coef(fit$fit)), 3L)
+})
+
+test_that("a missing covariate of a parametric equation is refused before any fit, naming it", {
+  d <- mvWith("x2")
+  message <- "a 'parametric' equation is fit by stan4bart, which leaves out a row with a missing value in it"
+  expect_error(mvFit(quote(x1), parametric = quote(x2), data = quote(d)), message, fixed = TRUE)
+  expect_error(mvFit(quote(x1), parametric = quote(x2), data = quote(d)), "'x2' is missing in 3 rows", fixed = TRUE)
+  expect_error(mvFit(quote(x1), parametric = quote(x2), data = quote(d), method.trt = "none"), message, fixed = TRUE)
+  expect_error(mvFit(quote(x1), parametric = quote(x2), data = quote(d), method.trt = "glm"), message, fixed = TRUE)
+  ## a string, and a vector outside data
+  expect_error(mvFit(quote(x1), parametric = "x2", data = quote(d)), "'x2' is missing in 3 rows", fixed = TRUE)
+  x1 <- mvData$x1; x2 <- d$x2; y <- mvData$y; z <- mvData$z
+  expect_error(mvFit(quote(x1), parametric = quote(x2)), "'x2' is missing in 3 rows", fixed = TRUE)
+  ## a row subset leaves out is not counted
+  expect_error(mvFit(quote(x1), parametric = quote(x2), data = quote(d), subset = quote(-2L)),
+               "'x2' is missing in 2 rows", fixed = TRUE)
+})
+
+test_that("the variables of a parametric equation are its covariates and its grouping factors", {
+  expect_equal(bartCause:::parametricVariables(quote(x2 + (1 | g))), list(covariates = "x2", groups = "g"))
+  expect_equal(bartCause:::parametricVariables(quote((w | g) + log(v))), list(covariates = c("w", "v"), groups = "g"))
+  expect_equal(bartCause:::parametricVariables(quote(x2)), list(covariates = "x2", groups = character()))
+})
+
+test_that("the stan4bart routes keep a row missing a confounder, its estimates on every row", {
+  skip_if_not_installed("stan4bart", "0.0-14")
+  d <- mvWith("x1")
+  for (route in list(list(group.by = quote(g)), list(parametric = quote(x2)),
+                     list(group.by = quote(g), method.trt = "none"))) {
+    info <- paste(names(route), collapse = ", ")
+    fit <- do.call(mvFit, c(list(quote(x1 + x2), data = quote(d)), route), quote = TRUE)
+    expect_equal(length(fitted(fit, "mu.obs")), mvN, info = info)
+    expect_false(anyNA(fitted(fit, "mu.obs")), info = info)
+    expect_false(anyNA(summary(fit)$estimates), info = info)
+    if (!identical(route$method.trt, "none")) expect_false(anyNA(fitted(fit, "p.score")), info = info)
+  }
+})
+
+test_that("a parametric equation with method.trt = \"glm\" fits", {
+  skip_if_not_installed("stan4bart")
+  fit <- mvFit(quote(x1), parametric = quote(x2), data = quote(mvData), method.trt = "glm")
+  expect_is(fit$fit.trt, "glm")
+  expect_equal(length(fitted(fit, "p.score")), mvN)
+  expect_false(anyNA(summary(fit)$estimates))
+})
