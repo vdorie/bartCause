@@ -393,7 +393,9 @@
             (\code{c(1:5, NA, 7:20)}), drops that row on every route, as
             \code{lm} does; it failed with \dQuote{missing value where
             TRUE/FALSE needed} or another error with \code{method.trt =
-            "glm"} or \code{"bart"} and with given propensity scores. Given
+            "glm"} or \code{"bart"}, with given propensity scores, and, in
+            \code{summary}, with \code{group.by} or a \code{parametric}
+            equation. Given
             scores, a \code{subset} and \code{parametric} written as vectors,
             not columns of \code{data}, failed with \dQuote{arguments imply
             differing number of rows}.

@@ -50,7 +50,11 @@ bartc <- function(
   ## the calls built below read the head's formals: bartc's own, whatever name
   ## the caller reached it by
   matchedCall[[1L]] <- quoteInNamespace(bartc)
-  matchedCall$verbose <- NULL  
+  matchedCall$verbose <- NULL
+  ## a missing value in subset drops its row, as in lm; read once here, so the
+  ## fits and every count over the rows kept agree
+  if (subsetHasMissing(matchedCall, callingEnv))
+    matchedCall[["subset"]] <- as.call(list(quoteInNamespace(subsetDroppingMissing), matchedCall[["subset"]]))
   
   ## check validity of character vector arguments by comparing to function prototype
   for (argName in c("method.rsp", "estimand", "commonSup.rule")) {

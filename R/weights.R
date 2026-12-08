@@ -226,6 +226,25 @@ treatmentMessage <- function(z, expr)
   base
 }
 
+## Whether 'subset', read within data first, holds a missing value.
+subsetHasMissing <- function(matchedCall, env)
+{
+  if (is.null(matchedCall[["subset"]])) return(FALSE)
+  tryCatch({
+    data <- if (!is.null(matchedCall[["data"]])) eval(matchedCall[["data"]], env) else NULL
+    anyNA(eval(matchedCall[["subset"]], data, env))
+  }, error = function(e) FALSE)
+}
+
+## A subset without its missing values: a logical one keeps its length, with
+## FALSE where it was missing, and a numeric one loses those positions.
+subsetDroppingMissing <- function(subset)
+{
+  if (is.logical(subset)) return(subset & !is.na(subset))
+  if (is.numeric(subset)) return(subset[!is.na(subset)])
+  subset
+}
+
 ## The treatment as written, with the number of rows of the data and the
 ## positions 'subset' keeps (every row without one), or NULL where it cannot be
 ## read as one value for each row (the fits then find any problem with it).
