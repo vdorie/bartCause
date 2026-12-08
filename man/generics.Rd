@@ -72,7 +72,9 @@ refit(object, newresp, \dots)
     evaluated in \code{newdata}.
   }
   \item{group.by}{
-    Optional grouping variable. See definition of \code{group.by} in \code{\link{bartc}}.
+    The groups of the rows of \code{newdata}, for a fit with \code{group.by}; see \code{\link{bartc}}. When not
+    given, they are read as \code{bartc} reads \code{group.by}: its expression in the fit's call, evaluated within
+    \code{newdata} first, then where \code{predict} is called.
   }
   \item{commonSup.rule, commonSup.cut}{As in \code{\link{bartc}}.}
   \item{\dots}{

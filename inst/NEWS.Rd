@@ -236,6 +236,24 @@
             or \code{"y"} reads such a treatment from the columns of
             \code{newdata} on every route, where it asked for a column named
             for the treatment.
+      \item \code{predict} with \code{type = "mu.0"}, \code{"mu.1"},
+            \code{"icate"} or \code{"ite"} on a fit whose treatment is an
+            expression, such as \code{z > 0}, sets the treatment in the design
+            built for \code{newdata}, so the columns it names are not needed.
+            1.0-10 could not fit such a treatment with \code{keepTrees = TRUE},
+            stopping with \dQuote{invalid subscript type 'language'}.
+      \item \code{predict} at a treatment, the same four types, on a fit with a
+            \code{parametric} equation and a logical treatment gives it
+            \code{FALSE} and \code{TRUE}; it stopped with \dQuote{contrasts
+            apply only to factors}, and 1.0-10 with \dQuote{newdata missing old
+            fixef names}.
+      \item \code{predict} on a fit with \code{group.by} reads the new rows'
+            groups from \code{newdata} when \code{group.by} is not given, as
+            \code{bartc} reads it, and otherwise says that \code{newdata} does
+            not hold it; 1.0-10 stopped with \dQuote{argument "group.by" is
+            missing, with no default}. With \code{use.ranef = FALSE} and the
+            grouping factor a column of \code{newdata}, \code{predict} stopped
+            with \dQuote{missing value where TRUE/FALSE needed}, as in 1.0-10.
       \item \code{bartc} called through another name reads its arguments as
             when called by its own. Called under another name, such as
             \code{fn}, \code{args} or \code{t}, \code{bartc} dropped the

@@ -164,6 +164,39 @@ predict.bartcFit <-
     if (length(z) == nrow(x.new)) x.new[[object$name.trt]] <- z
   }
 
+  ## the new rows' groups are read as bartc reads them, within newdata first,
+  ## then where predict was called
+  groupExpr <- if (!is.null(object$call)) object$call$group.by
+  if (!is.null(object[["group.by"]]) && missing(group.by)) {
+    group.by <- if (!is.null(groupExpr)) tryCatch(eval(groupExpr, x.new, parent.frame()), error = function(e) NULL)
+    if (length(group.by) != nrow(x.new))
+      stop("the fit is grouped by group.by", if (!is.null(groupExpr)) paste0(" = ", deparse(groupExpr)),
+           ", which newdata does not hold; add it to newdata, or pass the new rows' groups as group.by", call. = FALSE)
+  }
+  ## the grouping factor's column where it is a fixed effect: its term as
+  ## written, or the one design column newdata does not hold
+  groupTerm <- function(varNames) {
+    written <- if (!is.null(groupExpr)) deparse(groupExpr)
+    if (length(written) == 1L && written %in% varNames) written
+    else varNames[varNames %not_in% c(names(x.new), object$name.trt)][1L]
+  }
+  ## the response model's predictions with every row given one treatment: as
+  ## FALSE or TRUE where the treatment was fit as a logical, and in the design
+  ## itself where dbarts would otherwise read an expression (z > 0) again from
+  ## the columns it names
+  predictAtTreatment <- function(predictArgs, value) {
+    written <- tryCatch(str2lang(object$name.trt), error = function(e) NULL)
+    if (!inherits(object$fit.rsp, "stan4bartFit") && is.call(written)) {
+      rows <- predictArgs[[2L]]
+      for (name in all.vars(written)) if (is.null(rows[[name]])) rows[[name]] <- rep_len(0, nrow(rows))
+      predictArgs[[2L]] <- as.matrix(dbarts::makeTestModelMatrix(object$fit.rsp$fit$data, rows))
+      predictArgs[[2L]][, object$name.trt] <- value
+    } else {
+      predictArgs[[2L]][[object$name.trt]] <- if (is.logical(object$trt)) as.logical(value) else value
+    }
+    do.call("predict", predictArgs)
+  }
+
   if (!is.null(object[["group.by"]]))
     use.ranef <- !is.null(object[["use.ranef"]]) && object[["use.ranef"]]
   
@@ -182,7 +215,7 @@ predict.bartcFit <-
         } else {
           # uses lm
           varNames <- attr(object$fit.trt$terms, "term.labels")
-          x.new.g[[varNames[varNames %not_in% names(x.new)][1L]]] <- group.by
+          x.new.g[[groupTerm(varNames)]] <- group.by
           p.score <- predict(object$fit.trt, x.new.g, type = "response", ...)
         }
       } else {
@@ -201,7 +234,7 @@ predict.bartcFit <-
           x.new.trt[[names(object$fit.trt$reTrms$flist)[1L]]] <- group.by
         } else {
           varNames <- attr(object$fit.trt$fit$data@x, "term.labels")
-          x.new.trt[[varNames[varNames %not_in% names(x.new)][1L]]] <- group.by
+          x.new.trt[[groupTerm(varNames)]] <- group.by
         }
       }
       if (inherits(object$fit.trt, "stan4bartFit")) {
@@ -235,7 +268,7 @@ predict.bartcFit <-
       x.new.g[[names(object$fit.rsp$reTrms$flist)[1L]]] <- group.by
     } else {
       varNames <- attr(object$fit.rsp$fit$data@x, "term.labels")
-      x.new.g[[varNames[varNames %not_in% c(names(x.new), object$name.trt)][1L]]] <- group.by
+      x.new.g[[groupTerm(varNames)]] <- group.by
     }
     predictArgs <- list(object$fit.rsp, x.new.g, combineChains = FALSE, ...)
   } else {
@@ -263,8 +296,7 @@ predict.bartcFit <-
   }
 
   if (type %in% c("mu.0", "y.0", "icate", "ite")) {
-    predictArgs[[2L]][[object$name.trt]] <- 0
-    mu.0 <- do.call("predict", predictArgs)
+    mu.0 <- predictAtTreatment(predictArgs, 0)
 
     if (inherits(predictArgs[[1L]], "stan4bartFit")) {
       mu.0 <- aperm(mu.0, c(3L, 2L, 1L))
@@ -273,8 +305,7 @@ predict.bartcFit <-
     }
   }
   if (type %in% c("mu.1", "y.1", "icate", "ite")) {
-    predictArgs[[2L]][[object$name.trt]] <- 1
-    mu.1 <- do.call("predict", predictArgs)
+    mu.1 <- predictAtTreatment(predictArgs, 1)
 
     if (inherits(predictArgs[[1L]], "stan4bartFit")) {
       mu.1 <- aperm(mu.1, c(3L, 2L, 1L))
