@@ -156,8 +156,7 @@ predict.bartcFit <-
                            newdata)
 
   ## a treatment written as an expression of the columns (z > 0) is read from
-  ## newdata where it does not hold the fit's column for it, whose name differs
-  ## by route
+  ## newdata where it does not hold the column the fit made of it (z...0)
   treatmentExpr <- if (!is.null(object$call)) object$call$treatment
   if (type %in% c("mu", "y") && is.call(treatmentExpr) && is.null(x.new[[object$name.trt]])) {
     z <- tryCatch(eval(treatmentExpr, x.new, parent.frame()), error = function(e) NULL)
@@ -186,29 +185,10 @@ predict.bartcFit <-
            "FALSE); leave the grouping column out of newdata and pass the new rows' groups as group.by", call. = FALSE)
     unheld[1L]
   }
-  ## the response model's predictions with every row given one treatment: as
-  ## FALSE or TRUE where the treatment was fit as a logical, and in the design
-  ## itself where dbarts would otherwise read an expression (z > 0) again from
-  ## the columns it names
+  ## the response model's predictions with every row given one treatment, set
+  ## in its column: FALSE or TRUE where the treatment was fit as a logical
   predictAtTreatment <- function(predictArgs, value) {
-    written <- tryCatch(str2lang(object$name.trt), error = function(e) NULL)
-    if (!inherits(object$fit.rsp, "stan4bartFit") && is.call(written)) {
-      ## dbarts takes a factor from a data frame only, where the expression is
-      ## read again, so a design with one cannot be given here
-      x.train <- object$fit.rsp$fit$data@x
-      factors <- colnames(x.train)[!vapply(attr(x.train, "factor.levels"), is.null, NA)]
-      if (length(factors) > 0L)
-        stop("predict at a treatment written as an expression ('", object$name.trt, "') cannot set it beside the ",
-             "factor ", paste0("'", factors, "'", collapse = ", "), ": dbarts reads a factor from a data frame only, ",
-             "where the expression is computed again from the columns it names; fit with the treatment computed as ",
-             "a 0/1 column of data", call. = FALSE)
-      rows <- predictArgs[[2L]]
-      for (name in all.vars(written)) if (is.null(rows[[name]])) rows[[name]] <- rep_len(0, nrow(rows))
-      predictArgs[[2L]] <- as.matrix(dbarts::makeTestModelMatrix(object$fit.rsp$fit$data, rows))
-      predictArgs[[2L]][, object$name.trt] <- value
-    } else {
-      predictArgs[[2L]][[object$name.trt]] <- if (is.logical(object$trt)) as.logical(value) else value
-    }
+    predictArgs[[2L]][[object$name.trt]] <- if (is.logical(object$trt)) as.logical(value) else value
     do.call("predict", predictArgs)
   }
 

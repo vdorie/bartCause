@@ -232,18 +232,18 @@
             and \code{use.ranef = TRUE} or a \code{parametric} equation, as
             the column it evaluates to; it failed with \dQuote{object 'z' not
             found}. Called at top level, 1.0-10 stopped on every route with
-            \dQuote{invalid subscript type 'language'}. \code{predict} with
+            \dQuote{invalid subscript type 'language'}. On every route the
+            fit makes such a treatment a column of its own, named by
+            \code{make.names} (\code{z...0} for \code{z > 0}), which is the
+            fit's \code{name.trt}. \code{predict} with
             \code{type = "mu"} or \code{"y"} reads such a treatment from the
             columns of \code{newdata} on every route, where it asked for a
             column named for the treatment.
       \item \code{predict} with \code{type = "mu.0"}, \code{"mu.1"},
             \code{"icate"} or \code{"ite"} on a fit whose treatment is an
-            expression, such as \code{z > 0}, sets the treatment in the design
-            built for \code{newdata}, so the columns it names are not needed.
-            On a \pkg{dbarts} fit with a factor among the confounders this is
-            refused, naming the fix, a 0/1 column of \code{data}:
-            \pkg{dbarts} reads a factor from a data frame only, where the
-            expression is computed again from the columns it names.
+            expression, such as \code{z > 0}, sets the column the fit made of
+            it, so the columns the expression names are not needed, beside a
+            factor confounder too.
       \item \code{predict} at a treatment, the same four types, on a fit with a
             \code{parametric} equation and a logical treatment gives it
             \code{FALSE} and \code{TRUE}; it stopped with \dQuote{contrasts

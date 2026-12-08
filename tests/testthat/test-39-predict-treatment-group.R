@@ -52,16 +52,19 @@ test_that("predict reads the groups of the new rows from newdata, or refuses nam
   }
 })
 
-test_that("predict at a treatment written as an expression beside a factor confounder is refused, naming the fix", {
+test_that("a treatment written as an expression is a column of its own beside a factor confounder, on the dbarts route", {
   fit <- eval(quote(bartc(y, z > 0, x1 + g, data = ptData, n.samples = 20L, n.burn = 10L, n.trees = 10L, n.chains = 1L,
                           n.threads = 1L, seed = 3L, verbose = FALSE, keepTrees = TRUE)))
   columnFit <- eval(quote(bartc(y, zPositive, x1 + g, data = ptData, n.samples = 20L, n.burn = 10L, n.trees = 10L,
                                 n.chains = 1L, n.threads = 1L, seed = 3L, verbose = FALSE, keepTrees = TRUE)))
+  expect_equal(fit$name.trt, "z...0")
+  expect_equal(fit$mu.hat.obs, columnFit$mu.hat.obs)
   expect_equal(unname(predict(fit, ptNew, type = "mu")), unname(predict(columnFit, cbind(ptNew, zPositive = ptNew$z > 0))))
   for (type in c("mu.0", "mu.1", "icate", "ite", "y.0", "y.1")) {
-    expect_error(predict(fit, ptNew, type = type),
-                 "cannot set it beside the factor 'g'.*fit with the treatment computed as a 0/1 column of data", info = type)
-    expect_equal(dim(predict(columnFit, ptNew, type = type)), c(20L, nrow(ptNew)), info = type)
+    set.seed(1)
+    prediction <- predict(fit, ptNew, type = type)
+    set.seed(1)
+    expect_equal(unname(prediction), unname(predict(columnFit, ptNew, type = type)), info = type)
   }
 })
 

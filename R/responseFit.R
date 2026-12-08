@@ -7,10 +7,11 @@ refuseFrequencyWeightsForStan4Bart <- function(hasParametric)
        if (hasParametric) ", or drop the parametric part" else
          ", or fit the grouping factor as a fixed effect with use.ranef = FALSE", call. = FALSE)
 
-## stan4bart takes the treatment of the counterfactual rows from a column of
-## data, so a treatment given beside data becomes a column of a copy of it, and
-## one written as an expression of the columns (z > 0) a column of its own,
-## which the formula reads in its place.
+## A treatment is set by its column of data: stan4bart takes the counterfactual
+## rows' treatment from one, and predict sets it in newdata. A treatment given
+## beside data becomes a column of a copy of it, and one written as an
+## expression of the columns (z > 0) a column of its own, which the formula
+## reads in its place.
 treatmentAsColumn <- function(call, env, treatmentName)
 {
   dataValue <- eval(call$data, envir = env)
@@ -233,8 +234,16 @@ getBartResponseFit <- function(response, treatment, confounders, parametric, dat
     dataEnv <- if (dataAreMissing) callingEnv else list2env(data, parent = callingEnv)
     
     massign[dbartsDataCall, df, treatmentName, missingRows, p.scoreName] <- eval(literalCall, envir = dataEnv)
-    
+
     evalEnv <- sys.frame(sys.nframe())
+  }
+  ## as on the stan4bart routes, so the design's treatment column can be set
+  ## at prediction beside a factor, which dbarts reads from a data frame only
+  asColumn <- treatmentAsColumn(dbartsDataCall, evalEnv, treatmentName)
+  if (!is.null(asColumn)) {
+    dbartsDataCall <- asColumn$call
+    evalEnv <- asColumn$env
+    treatmentName <- asColumn$name
   }
   
   ## dbarts >= 1.0-0 no longer silently drops rows with a missing response, so

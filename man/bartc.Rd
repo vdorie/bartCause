@@ -523,7 +523,10 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
                           individual responses under the counterfactual
                           treatment; computed when read, see below}
   \item{\code{name.trt}}{character string giving the name of the treatment
-                         variable in the data of \code{fit.rsp}}
+                         variable in the data of \code{fit.rsp}; a treatment
+                         written as an expression of the columns is fit as a
+                         column of its own, named by \code{make.names}
+                         (\code{z...0} for \code{z > 0}), on every route}
   \item{\code{name.p.score}}{character string giving the name of the propensity
                              score variable in the data of \code{fit.rsp}, or
                              \code{NULL} when the response model has no
