@@ -111,3 +111,39 @@ test_that("a treatment written as an expression is named for it without data too
                                           type = "mu"))))
   }
 })
+
+test_that("a treatment wrapped in I() fits as the treatment it wraps, with the same draws, on every route", {
+  routes <- list(bart = list(), glm = list(method.trt = "glm"), none = list(method.trt = "none"))
+  if (requireNamespace("stan4bart", quietly = TRUE) && packageVersion("stan4bart") >= "0.0-14")
+    routes <- c(routes, list(parametric = list(parametric = quote(x2)),
+                             ranef = list(group.by = quote(g), use.ranef = TRUE)))
+  for (route in names(routes)) {
+    plain <- do.call(ptFit, c(list(quote(z > 0)), routes[[route]]), quote = TRUE)
+    wrapped <- do.call(ptFit, c(list(quote(I(z > 0))), routes[[route]]), quote = TRUE)
+    expect_equal(wrapped$name.trt, "I.z...0.", info = route)
+    expect_identical(unname(wrapped$mu.hat.obs), unname(plain$mu.hat.obs), info = route)
+    expect_identical(unname(wrapped$mu.hat.cf), unname(plain$mu.hat.cf), info = route)
+    expect_identical(summary(wrapped)$estimates, summary(plain)$estimates, info = route)
+    expect_equal(unname(predict(wrapped, ptNew, type = "mu")), unname(predict(plain, ptNew, type = "mu")), info = route)
+  }
+  ## an I() of a treatment that is not binary is still refused
+  expect_error(ptFit(quote(I(x1))), "treatment must be binary")
+})
+
+test_that("predict on a stan4bart fit made without data names the columns newdata lacks", {
+  skip_if_not_installed("stan4bart", "0.0-14")
+  x1 <- ptData$x1
+  x2 <- ptData$x2
+  z <- ptData$z
+  y <- ptData$y
+  fit <- bartc(y, z, x1, parametric = x2, n.samples = 20L, n.burn = 10L, n.trees = 10L, n.chains = 1L,
+               n.threads = 1L, seed = 3L, verbose = FALSE, bart_args = list(keepTrees = TRUE))
+  expect_equal(names(fit$data.rsp), c("y", "z", "ps", "V1", "V1_bart"))
+  expect_error(predict(fit, data.frame(V1 = x1[1:4], x2 = x2[1:4], z = z[1:4])),
+               "newdata lacks the column 'V1_bart' of the response model", fixed = TRUE)
+  ## named as the fit names them, the rows predict
+  expect_equal(dim(predict(fit, data.frame(V1 = x2[1:4], V1_bart = x1[1:4], z = z[1:4]))), c(20L, 4L))
+  ## a variable of the lacking name outside newdata is not read
+  V1_bart <- x1[1:4]
+  expect_error(predict(fit, data.frame(V1 = x2[1:4], z = z[1:4])), "lacks the column 'V1_bart'", fixed = TRUE)
+})

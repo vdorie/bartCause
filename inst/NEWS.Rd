@@ -232,13 +232,25 @@
             and \code{use.ranef = TRUE} or a \code{parametric} equation, as
             the column it evaluates to; it failed with \dQuote{object 'z' not
             found}. Called at top level, 1.0-10 stopped on every route with
-            \dQuote{invalid subscript type 'language'}. On every route the
-            fit makes such a treatment a column of its own, named by
-            \code{make.names} (\code{z...0} for \code{z > 0}), which is the
-            fit's \code{name.trt}. \code{predict} with
-            \code{type = "mu"} or \code{"y"} reads such a treatment from the
-            columns of \code{newdata} on every route, where it asked for a
-            column named for the treatment.
+            \dQuote{invalid subscript type 'language'}. On every route,
+            with or without \code{data}, the fit makes such a treatment a
+            column of its own, named by \code{make.names} (\code{z...0} for
+            \code{z > 0}), which is the fit's \code{name.trt}. \code{predict}
+            with \code{type = "mu"} or \code{"y"} reads such a treatment from
+            the columns of \code{newdata} on every route, where it asked for a
+            column named for the treatment; without \code{data}, 1.0-10 named
+            it \code{z} and read a column \code{z} of \code{newdata} as the
+            treatment itself, not the expression of it.
+      \item A treatment wrapped in \code{I()}, such as \code{I(z > 0)}, fits
+            as the treatment it wraps, with the same draws; it was refused as
+            not binary. With \code{data}, 1.0-10 stopped with
+            \dQuote{wrong arguments for subsetting an environment} at top
+            level and \dQuote{invalid subscript type 'language'} inside a
+            function.
+      \item \code{predict} on a \code{group.by} or \code{parametric} fit made
+            without \code{data} names the columns of the response model
+            \code{newdata} lacks, and where the fit's column names are shown;
+            1.0-10 stopped with \dQuote{object 'V1_bart' not found}.
       \item \code{predict} with \code{type = "mu.0"}, \code{"mu.1"},
             \code{"icate"} or \code{"ite"} on a fit whose treatment is an
             expression, such as \code{z > 0}, sets the column the fit made of

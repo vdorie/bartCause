@@ -69,7 +69,9 @@ refit(object, newresp, \dots)
   \item{newdata}{
     Data corresponding to the confounders in a \code{\link{bartc}} fit, and for \code{type = "mu"} or
     \code{"y"} the treatment; a treatment written as an expression of the columns, such as \code{z > 0}, is
-    evaluated in \code{newdata}.
+    evaluated in \code{newdata}. A fit made without \code{data} names its columns from its arguments' column
+    names, or numbers them (\code{V1}, \code{V2}, \ldots, and for confounders beside a \code{parametric}
+    equation \code{V1_bart}, \ldots); \code{newdata} uses those names, which the fit's \code{data.rsp} shows.
   }
   \item{group.by}{
     The groups of the rows of \code{newdata}, for a fit with \code{group.by}; see \code{\link{bartc}}. When not

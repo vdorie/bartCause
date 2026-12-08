@@ -194,6 +194,9 @@ groupHasNoWeight <- function(weights, trt, estimand)
 ## Nothing read is vacuously binary; a missing value is not binary.
 treatmentIsBinary <- function(z)
 {
+  ## I() states the value is used as is: its class would turn a logical into
+  ## the strings match() compares
+  if (inherits(z, "AsIs")) class(z) <- setdiff(class(z), "AsIs")
   if (anyNA(z)) return(FALSE)
   if (is.factor(z)) return(nlevels(z) == 2L)
   if (is.character(z)) return(FALSE)

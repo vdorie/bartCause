@@ -163,6 +163,19 @@ predict.bartcFit <-
     if (length(z) == nrow(x.new)) x.new[[object$name.trt]] <- z
   }
 
+  ## a stan4bart fit made without data names its columns itself, and its model
+  ## frame would look a column newdata lacks up outside newdata: refuse it,
+  ## naming the columns, as dbarts does for its own fits
+  terms.rsp <- attr(object$data.rsp, "terms")
+  if (type != "p.score" && !is.null(object$call) && is.null(object$call$data) && !is.null(terms.rsp)) {
+    lacking <- setdiff(c(attr(terms.rsp, "varnames.fixed"), attr(terms.rsp, "varnames.bart")),
+                       c(names(x.new), object$name.trt, p.scoreName))
+    if (length(lacking) > 0L)
+      stop("newdata lacks the column", if (length(lacking) > 1L) "s " else " ", paste0("'", lacking, "'", collapse = ", "),
+           " of the response model; a fit made without data names its columns as names(fit$data.rsp) shows",
+           call. = FALSE)
+  }
+
   ## the new rows' groups are read as bartc reads them, within newdata first,
   ## then where predict was called
   groupExpr <- if (!is.null(object$call)) object$call$group.by
