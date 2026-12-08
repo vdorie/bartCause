@@ -237,11 +237,12 @@ subsetHasMissing <- function(matchedCall, env)
 }
 
 ## A subset without its missing values: a logical one keeps its length, with
-## FALSE where it was missing, and a numeric one loses those positions.
+## FALSE where it was missing, and a numeric one loses those positions; mixed
+## with negative positions it is left to R's own refusal.
 subsetDroppingMissing <- function(subset)
 {
   if (is.logical(subset)) return(subset & !is.na(subset))
-  if (is.numeric(subset)) return(subset[!is.na(subset)])
+  if (is.numeric(subset) && !any(subset < 0, na.rm = TRUE)) return(subset[!is.na(subset)])
   subset
 }
 
