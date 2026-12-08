@@ -189,16 +189,17 @@ test_that("getBartResponseFit rejects crossvalidate with a varying-intercept mod
   )
 })
 
-test_that("getBartResponseFit rejects a missing response with a varying-intercept model", {
-  skip_if_not_installed("stan4bart")
+test_that("getBartResponseFit predicts a missing response with a varying-intercept model", {
+  skip_if_not_installed("stan4bart", "0.0-14")
   missData <- testData
   missData$y[seq_len(5L)] <- NA
-  expect_error(
-    bartCause:::getBartResponseFit(y, z, x, data = missData, estimand = "ate", group.by = g,
-                                   commonSup.rule = "none", commonSup.cut = NA,
-                                   chains = 1L, iter = 16L, warmup = 8L, bart_args = list(n.trees = 7L)),
-    "cannot fit with missing response values"
-  )
+  fit <- bartCause:::getBartResponseFit(y, z, x, data = missData, estimand = "ate", group.by = g,
+                                        commonSup.rule = "none", commonSup.cut = NA,
+                                        chains = 1L, iter = 16L, warmup = 8L, bart_args = list(n.trees = 7L))
+  expect_equal(which(fit$missingRows), seq_len(5L))
+  expect_equal(dim(fit$mu.hat.obs)[length(dim(fit$mu.hat.obs))], length(missData$y))
+  expect_false(anyNA(fit$mu.hat.obs))
+  expect_false(anyNA(fit$mu.hat.cf))
 })
 
 test_that("getBartResponseFit defaults n.chains to 10 when unspecified", {

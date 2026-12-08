@@ -57,11 +57,25 @@ bartResponseDraws <- function(bartFit, combineChains, missingRows)
 }
 
 ## stan4bart has n.obs x n.samples x n.chains or n.obs x (n.samples * n.chains);
-## bart has n.chains x n.samples x n.obs or (n.chains * n.samples) x n.obs
-stan4bartResponseDraws <- function(bartFit, combineChains)
+## bart has n.chains x n.samples x n.obs or (n.chains * n.samples) x n.obs. A
+## row with a missing response is missing among the training draws, and rides
+## the test rows after the counterfactual rows, as on the dbarts route.
+stan4bartResponseDraws <- function(bartFit, combineChains, missingRows = NULL)
 {
   mu.hat.train <- extract(bartFit, sample = "train", combine_chains = combineChains)
   mu.hat.test  <- extract(bartFit, sample = "test",  combine_chains = combineChains)
+  
+  if (any(missingRows)) {
+    n <- length(missingRows)
+    trailing <- seq.int(n + 1L, n + sum(missingRows))
+    if (combineChains) {
+      mu.hat.train[missingRows, ] <- mu.hat.test[trailing, , drop = FALSE]
+      mu.hat.test <- mu.hat.test[seq_len(n), , drop = FALSE]
+    } else {
+      mu.hat.train[missingRows, , ] <- mu.hat.test[trailing, , , drop = FALSE]
+      mu.hat.test <- mu.hat.test[seq_len(n), , , drop = FALSE]
+    }
+  }
   
   if (combineChains) {
     mu.hat.train <- t(mu.hat.train)
@@ -119,7 +133,7 @@ bartcDraws <- function(object, which = c("mu", "p.score"))
       combine <- .subset2(object, "combineChains")[["rsp"]]
       draws <-
         if (inherits(fit, "bartBCF")) list(mu.hat.obs = fit[["mu.hat.obs"]], mu.hat.cf = fit[["mu.hat.cf"]])
-        else if (inherits(fit, "stan4bartFit")) stan4bartResponseDraws(fit, combine)
+        else if (inherits(fit, "stan4bartFit")) stan4bartResponseDraws(fit, combine, .subset2(object, "missingRows"))
         else bartResponseDraws(fit, combine, .subset2(object, "missingRows"))
       result$mu.hat.obs <- draws$mu.hat.obs
       result$mu.hat.cf  <- draws$mu.hat.cf

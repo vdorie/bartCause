@@ -96,13 +96,6 @@
             \code{k}, \code{power}, \code{base}) are translated to their
             \pkg{stan4bart} equivalents rather than left at
             \pkg{stan4bart}'s defaults. \code{use.ranef = FALSE} is unchanged.
-      \item Semiparametric response models, those with \code{parametric} or
-            with \code{group.by} and \code{use.ranef = TRUE}, now refuse a
-            response with missing values. In 1.0-10, \code{group.by} with
-            \code{use.ranef = TRUE} fit such data and estimated counterfactuals
-            for the missing rows; drop the incomplete rows, or use
-            \code{use.ranef = FALSE}, which enters the grouping factor as a
-            fixed effect in a \pkg{dbarts} fit and still accepts them.
       \item With \code{weights}, \code{method.rsp = "tmle"} now uses the
             \pkg{tmle} package, version 2.0.0 or later, which is required for
             this; a built-in estimator was used in 1.0-10. Weighted TMLE
@@ -225,6 +218,11 @@
   }
   \subsection{BUG-FIXES}{
     \itemize{
+      \item A \code{parametric} equation with missing responses fit, and
+            \code{summary} then stopped with \dQuote{non-conformable
+            arrays}; the rows are predicted at both treatments, as without a
+            \code{parametric} equation and as \code{group.by} with
+            \code{use.ranef = TRUE} predicts them.
       \item A \code{parametric} equation with \code{method.trt = "glm"} put a
             \code{bart()} term in the formula of the \code{glm} propensity
             model and stopped with an error; the equation's terms enter the

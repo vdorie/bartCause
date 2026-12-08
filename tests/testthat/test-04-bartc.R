@@ -250,8 +250,8 @@ test_that("bartc runs with all response settings and group.by set for method tml
 
 test_that("bartc runs with missing data", {
   testData$y[seq_len(10L)] <- NA
-  ## a varying intercept is fit by stan4bart, whose counterfactual test surface
-  ## comes from the fitted rows, so the grouping factor enters as a fixed effect
+  ## the grouping factor as a fixed effect of a dbarts fit, and as a varying
+  ## intercept of a stan4bart fit, both predict the missing responses
   expect_is(bartc(y, z, x, data = testData, method.trt = "bart", method.rsp = "bart", verbose = FALSE,
                   group.by = g, group.effects = TRUE, use.ranef = FALSE,
                   n.burn = 3L, n.samples = 13L, n.trees = 7L, n.chains = 2L, n.threads = 1L),
@@ -260,11 +260,13 @@ test_that("bartc runs with missing data", {
                   group.by = g, group.effects = TRUE, use.ranef = FALSE,
                   n.burn = 3L, n.samples = 13L, n.trees = 7L, n.chains = 2L, n.threads = 1L),
             "bartcFit")
-  skip_if_not_installed("stan4bart")
-  expect_error(bartc(y, z, x, data = testData, method.trt = "bart", method.rsp = "bart", verbose = FALSE,
-                     group.by = g, group.effects = TRUE,
-                     chains = 2L, iter = 26L, warmup = 13L, bart_args = list(n.trees = 7L)),
-               "cannot fit with missing response values")
+  skip_if_not_installed("stan4bart", "0.0-14")
+  fit <- bartc(y, z, x, data = testData, method.trt = "bart", method.rsp = "bart", verbose = FALSE,
+               group.by = g, group.effects = TRUE,
+               chains = 2L, iter = 26L, warmup = 13L, bart_args = list(n.trees = 7L))
+  expect_is(fit, "bartcFit")
+  expect_equal(sum(fit$missingRows), 10L)
+  expect_false(anyNA(fitted(fit, "mu.obs")))
 })
 
 test_that("bartc model argument overrides work correctly", {

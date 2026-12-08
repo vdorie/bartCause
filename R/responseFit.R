@@ -79,29 +79,60 @@ getStan4BartResponseFit <- function(response, treatment, confounders, parametric
     
     evalEnv <- sys.frame(sys.nframe())
   }
-  ## the counterfactual test surface is built by flipping the treatment in the
-  ## fitted model frame, which holds only the complete cases, so a row whose
-  ## response is missing has no counterfactual to recover
-  if (any(missingRows))
-    stop("semiparametric response models, including a varying intercept from 'group.by' with use.ranef = TRUE, cannot fit with missing response values; drop the incomplete rows, or pass use.ranef = FALSE to enter the grouping factor as a fixed effect in a dbarts fit")
-  
-  stan4bartCall$treatment <- str2lang(treatmentName)
+  ## the rows modeled are those of the subset, and the missing responses are
+  ## counted among them alone
+  if (any(missingRows)) {
+    dataValue <- eval(stan4bartCall$data, envir = evalEnv)
+    rows <- if (is.null(stan4bartCall$subset)) seq_along(missingRows) else
+      normalizeBCFSubset(eval(stan4bartCall$subset, dataValue, evalEnv), length(missingRows), rownames(dataValue))
+    missingRows <- missingRows[rows]
+  }
+  if (!any(missingRows)) {
+    stan4bartCall$treatment <- str2lang(treatmentName)
+  } else {
+    ## stan4bart drops a row with a missing response from the fit, and with it
+    ## the counterfactual its 'treatment' argument would give; as on the dbarts
+    ## route, the test rows are every row modeled with the treatment flipped,
+    ## then the rows with a missing response at the treatment they got
+    if (!is.data.frame(dataValue) || treatmentName %not_in% names(dataValue))
+      stop("semiparametric response models, including a varying intercept from 'group.by' with use.ranef = TRUE, ",
+           "predict a missing response only with the treatment a column of 'data'; drop the incomplete rows, or ",
+           "give the treatment as a column")
+    modeled <- dataValue[rows, , drop = FALSE]
+    flipped <- modeled
+    z <- flipped[[treatmentName]]
+    flipped[[treatmentName]] <-
+      if (is.logical(z)) !z else if (is.factor(z)) factor(levels(z)[3L - as.integer(z)], levels = levels(z)) else 1 - z
+    testEnv <- new.env(parent = evalEnv)
+    testName <- "test"
+    while (testName %in% c(names(dataValue), all.vars(stan4bartCall))) testName <- paste0(testName, "_")
+    testEnv[[testName]] <- rbind(flipped, modeled[missingRows, , drop = FALSE])
+    stan4bartCall$test <- as.symbol(testName)
+    evalEnv <- testEnv
+  }
   
   extraArgs <- matchedCall[names(matchedCall) %not_in% names(stan4bartCall) | names(matchedCall) == ""]
   
   stan4bartCall$verbose <- -1L
   stan4bartCall <- addCallArguments(stan4bartCall, extraArgs)
+  ## stan4bart takes the counterfactual rows from 'treatment' or 'test', not both
+  if (!is.null(stan4bartCall$test)) stan4bartCall$treatment <- NULL
 
   stan4bartCall <- addStan4BartSamplingArguments(stan4bartCall, matchedCall, callingEnv, ownFormals = responseMethodArguments())
 
-  bartFit <- eval(stan4bartCall, envir = evalEnv)
+  ## the test rows' expected values do not read the weights, which stan4bart
+  ## looks for in a test frame only to draw their predictive values
+  bartFit <- withCallingHandlers(eval(stan4bartCall, envir = evalEnv), warning = function(w) {
+    if (!is.null(stan4bartCall$test) && grepl("weights specified but not found in test data", conditionMessage(w), fixed = TRUE))
+      invokeRestart("muffleWarning")
+  })
   
   trt <- bartFit$frame[[treatmentName]]
   treatmentRows <- trt > 0
   
   combineChains <- getDotsArgument(matchedCall, "combineChains", callingEnv, FALSE)
   
-  draws <- stan4bartResponseDraws(bartFit, combineChains)
+  draws <- stan4bartResponseDraws(bartFit, combineChains, missingRows)
   mu.hat.obs <- draws$mu.hat.obs
   mu.hat.cf  <- draws$mu.hat.cf
   
