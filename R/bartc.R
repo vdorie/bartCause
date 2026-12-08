@@ -160,8 +160,11 @@ bartc <- function(
   ## propensity fits would read it, and with none or given scores the response
   ## fit would read any numbers as a treatment
   stopIfTreatmentNotBinary(matchedCall, callingEnv)
-  ## bcf refuses a parametric equation itself
-  if (method.rsp != "bcf") stopIfParametricMissing(matchedCall, callingEnv)
+  ## bcf refuses a parametric equation and a modeled group itself
+  if (method.rsp != "bcf") {
+    stopIfParametricMissing(matchedCall, callingEnv)
+    stopIfGroupMissing(matchedCall, callingEnv, use.ranef)
+  }
   
   fit.trt <- p.score <- samples.p.score <- NULL
   if (is.numeric(method.trt)) {

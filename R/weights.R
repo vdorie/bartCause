@@ -300,19 +300,19 @@ parametricVariables <- function(expr)
   list(covariates = all.vars(rest), groups = unique(groups))
 }
 
-## For each of 'names', variables read within data first, the number of rows
-## 'subset' keeps where it is missing, those with none left out. A variable
-## that cannot be read as one value for each row of the data is left to the
-## fits.
-missingCounts <- function(names, matchedCall, env)
+## For each of 'exprs', a named list of expressions read within data first,
+## the number of rows 'subset' keeps where its value is missing, those with
+## none left out. A value that cannot be read as one for each row of the data
+## is left to the fits.
+missingCounts <- function(exprs, matchedCall, env)
 {
   counts <- integer()
-  if (length(names) == 0L) return(counts)
+  if (length(exprs) == 0L) return(counts)
   read <- treatmentAndRows(matchedCall, env)
   if (is.null(read)) return(counts)
   data <- tryCatch(if (!is.null(matchedCall[["data"]])) eval(matchedCall[["data"]], env), error = function(e) NULL)
-  for (name in names) {
-    value <- tryCatch(eval(as.name(name), data, env), error = function(e) NULL)
+  for (name in names(exprs)) {
+    value <- tryCatch(eval(exprs[[name]], data, env), error = function(e) NULL)
     if (is.null(value) || is.function(value) || NROW(value) != read$n) next
     missing <- if (is.null(dim(value))) is.na(value) else rowSums(is.na(as.matrix(value))) > 0
     if (any(missing[read$rows])) counts[name] <- sum(missing[read$rows])
@@ -320,27 +320,58 @@ missingCounts <- function(names, matchedCall, env)
   counts
 }
 
+## The variables of a 'parametric' equation as expressions named by them,
+## those of its grouping factors or of the rest, or none where the equation
+## cannot be read. An equation held in a variable or written as a string is
+## read as the call builders read it.
+parametricExpressions <- function(matchedCall, env, part = c("covariates", "groups"))
+{
+  part <- match.arg(part)
+  expr <- matchedCall[["parametric"]]
+  if (is.null(expr)) return(list())
+  value <- tryCatch(eval(expr, env), error = function(e) NULL)
+  if (is.language(value)) expr <- value
+  else if (is.character(value) && length(value) == 1L) expr <- tryCatch(str2lang(value), error = function(e) expr)
+  names <- tryCatch(parametricVariables(expr)[[part]], error = function(e) character())
+  if (length(names) == 0L) return(list())
+  structure(lapply(names, as.name), names = paste0("'", names, "'"))
+}
+
+## How many rows each of 'counts' is missing in, as a message reads it.
+missingCountsText <- function(counts)
+  paste0(names(counts), " is missing in ", counts, ifelse(counts == 1L, " row", " rows"), collapse = ", ")
+
 ## Refuses a row 'subset' keeps that is missing a covariate of a 'parametric'
 ## equation, before any fit: stan4bart fits the equation and leaves such a row
 ## out, so it has no estimate to average.
 stopIfParametricMissing <- function(matchedCall, env)
 {
-  expr <- matchedCall[["parametric"]]
-  if (is.null(expr)) return(invisible(NULL))
-  ## an equation held in a variable or written as a string, as the call
-  ## builders read it
-  value <- tryCatch(eval(expr, env), error = function(e) NULL)
-  if (is.language(value)) expr <- value
-  else if (is.character(value) && length(value) == 1L) expr <- tryCatch(str2lang(value), error = function(e) expr)
-  variables <- tryCatch(parametricVariables(expr), error = function(e) NULL)
-  counts <- missingCounts(variables$covariates, matchedCall, env)
+  counts <- missingCounts(parametricExpressions(matchedCall, env, "covariates"), matchedCall, env)
   if (length(counts) == 0L) return(invisible(NULL))
   stop("a 'parametric' equation is fit by stan4bart, which leaves out a row with a missing value in it, ",
-       "and that row has no estimate to average: ",
-       paste0("'", names(counts), "' is missing in ", counts, ifelse(counts == 1L, " row", " rows"),
-              collapse = ", "),
+       "and that row has no estimate to average: ", missingCountsText(counts),
        "; leave those rows out with subset, or move the variable to the confounders, where the BART ",
        "model keeps a row missing it", call. = FALSE)
+}
+
+## Refuses a row 'subset' keeps whose group is missing where stan4bart fits the
+## group, before any fit: 'group.by' with use.ranef = TRUE, any 'group.by'
+## beside a 'parametric' equation, and a grouping factor of the equation's own
+## terms. stan4bart leaves such a row out, so it has no estimate to average.
+stopIfGroupMissing <- function(matchedCall, env, use.ranef)
+{
+  hasParametric <- !is.null(matchedCall[["parametric"]])
+  exprs <- parametricExpressions(matchedCall, env, "groups")
+  modeled <- !is.null(matchedCall[["group.by"]]) && (isTRUE(use.ranef) || hasParametric)
+  if (modeled) exprs <- c(list(group.by = matchedCall[["group.by"]]), exprs)
+  counts <- missingCounts(exprs, matchedCall, env)
+  if (length(counts) == 0L) return(invisible(NULL))
+  stop("stan4bart fits the group where group.by has use.ranef = TRUE or a 'parametric' equation is given, ",
+       "and leaves out a row whose group is missing, so that row has no estimate to average: ",
+       missingCountsText(counts), "; leave those rows out with subset",
+       if ("group.by" %in% names(counts) && !hasParametric)
+         ", or pass use.ranef = FALSE to enter the grouping factor as a fixed effect in a dbarts fit, which keeps them",
+       call. = FALSE)
 }
 
 ## The treatment on the rows modeled, read from its expression as written
