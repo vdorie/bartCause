@@ -83,3 +83,48 @@ test_that("plot_support reads every row of a stan4bart fit with missing response
   expect_error(plot_support(fit, xvar = "x1", yvar = "y"), NA)
   expect_error(plot_support(fit, xvar = "pca.1", yvar = "icate"), NA)
 })
+
+## the points plot_support draws, as plot is given them
+plottedPoints <- function(fit, xvar, yvar) {
+  seen <- new.env()
+  record <- function(x, y) {
+    seen$x <- x
+    seen$y <- y
+  }
+  trace("plot", print = FALSE, where = asNamespace("bartCause"), tracer = bquote(.(record)(x, y)))
+  on.exit(untrace("plot", where = asNamespace("bartCause")))
+  pdf(NULL)
+  on.exit(dev.off(), add = TRUE)
+  plot_support(fit, xvar = xvar, yvar = yvar)
+  list(x = seen$x, y = seen$y)
+}
+
+test_that("plot_support draws each row at its own values, the response missing where it is", {
+  skip_if_not_installed("stan4bart", "0.0-14")
+  points <- plottedPoints(smFit(group.by = quote(g), commonSup.rule = "sd"), "x1", "y")
+  expect_equal(unname(points$x), smData$x1)
+  expect_equal(unname(points$y), smData$y)
+
+  ## a variable of the parametric equation alone is read from its design
+  fit <- eval(quote(bartc(y, z, x1, parametric = x2, data = smData, commonSup.rule = "sd", n.samples = 20L, n.burn = 10L, n.trees = 10L,
+                          n.chains = 1L, n.threads = 1L, seed = 2L, verbose = FALSE)))
+  points <- plottedPoints(fit, "x2", "y")
+  expect_equal(unname(points$x), smData$x2)
+  expect_equal(unname(points$y), smData$y)
+})
+
+test_that("weights.rsp outside data weight the fit without a warning about the test rows", {
+  skip_if_not_installed("stan4bart", "0.0-14")
+  w <- rep_len(c(1, 2), smN)
+  expect_warning(fit <- smFit(group.by = quote(g), weights.rsp = quote(w)), NA)
+  expect_false(anyNA(summary(fit)$estimates))
+  expect_false(anyNA(fitted(fit, "mu.obs")))
+})
+
+test_that("a missing response with the treatment outside data is refused, naming the way out", {
+  skip_if_not_installed("stan4bart", "0.0-14")
+  trt <- smData$z
+  expect_error(bartc(y, trt, x1 + x2, data = smData, group.by = g, n.samples = 20L, n.burn = 10L, n.trees = 10L,
+                     n.chains = 1L, n.threads = 1L, seed = 2L, verbose = FALSE),
+               "predict a missing response only with the treatment a column of 'data'", fixed = TRUE)
+})

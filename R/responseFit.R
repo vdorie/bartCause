@@ -96,8 +96,8 @@ getStan4BartResponseFit <- function(response, treatment, confounders, parametric
     ## then the rows with a missing response at the treatment they got
     if (!is.data.frame(dataValue) || treatmentName %not_in% names(dataValue))
       stop("semiparametric response models, including a varying intercept from 'group.by' with use.ranef = TRUE, ",
-           "predict a missing response only with the treatment a column of 'data'; drop the incomplete rows, or ",
-           "give the treatment as a column")
+           "predict a missing response only with the treatment a column of 'data'; give the treatment as a column, ",
+           "or leave the rows missing their response out with subset", call. = FALSE)
     modeled <- dataValue[rows, , drop = FALSE]
     flipped <- modeled
     z <- flipped[[treatmentName]]
