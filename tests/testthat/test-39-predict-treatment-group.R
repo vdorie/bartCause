@@ -85,3 +85,29 @@ test_that("predict on a grouped fit that keeps no call names keepCall where it n
   expect_equal(predict(fit, ptNew[, c("x1", "x2", "z")], group.by = ptNew$g),
                predict(ptFit(quote(z), group.by = quote(g), use.ranef = FALSE), ptNew))
 })
+
+test_that("a treatment written as an expression is named for it without data too, so predict evaluates it", {
+  set.seed(7)
+  x1 <- rnorm(ptN)
+  z <- rbinom(ptN, 3L, pnorm(0.3 * x1))
+  y <- x1 + (z > 1) + rnorm(ptN, 0, 0.5)
+  noData <- bartc(y, z > 1, x1, n.samples = 20L, n.burn = 10L, n.trees = 10L, n.chains = 1L, n.threads = 1L,
+                  seed = 3L, verbose = FALSE, keepTrees = TRUE)
+  withData <- bartc(y, z > 1, x1, data = data.frame(x1, z, y), n.samples = 20L, n.burn = 10L, n.trees = 10L,
+                    n.chains = 1L, n.threads = 1L, seed = 3L, verbose = FALSE, keepTrees = TRUE)
+  expect_equal(noData$name.trt, "z...1")
+  expect_equal(withData$name.trt, "z...1")
+  ## newdata gives the variable z, here not 0/1, and predict computes z > 1
+  ## from it: the same as the fit's own column given directly. The two fits
+  ## differ in their design's column order, so their draws are not compared
+  newZ <- c(0, 1, 2, 3, 2, 0)
+  for (fit in list(noData, withData)) {
+    confounder <- setdiff(colnames(fit$data.rsp@x), c(fit$name.trt, fit$name.p.score))
+    rows <- setNames(data.frame(x1[1:6], newZ), c(confounder, "z"))
+    columns <- setNames(data.frame(x1[1:6], newZ > 1), c(confounder, fit$name.trt))
+    expect_equal(predict(fit, rows, type = "mu"), predict(fit, columns, type = "mu"))
+    expect_false(isTRUE(all.equal(predict(fit, rows, type = "mu"),
+                                  predict(fit, setNames(data.frame(x1[1:6], newZ), c(confounder, fit$name.trt)),
+                                          type = "mu"))))
+  }
+})

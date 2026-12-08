@@ -408,7 +408,9 @@ getResponseLiteralCall <- function(fn, response, treatment, confounders, paramet
   x <- NULL # R CMD check
   
   responseName <- "y"
-  treatmentName <- "z"
+  ## a treatment written as an expression is named for it, so predict reads the
+  ## expression from newdata rather than a column of the variable it names
+  treatmentName <- if (is.call(matchedCall$treatment)) make.names(paste0(deparse(matchedCall$treatment), collapse = "")) else "z"
   
   if (is.null(matchedCall[["parametric"]])) {
     confounderNames <- colnames(confounders)
