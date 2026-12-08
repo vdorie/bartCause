@@ -231,17 +231,19 @@
             \code{data}, such as \code{z > 0}, fits with \code{group.by}
             and \code{use.ranef = TRUE} or a \code{parametric} equation, as
             the column it evaluates to; it failed with \dQuote{object 'z' not
-            found}, which 1.0-10 did with a \code{parametric} equation but
-            not with \code{group.by}. \code{predict} with \code{type = "mu"}
-            or \code{"y"} reads such a treatment from the columns of
-            \code{newdata} on every route, where it asked for a column named
-            for the treatment.
+            found}. Called at top level, 1.0-10 stopped on every route with
+            \dQuote{invalid subscript type 'language'}. \code{predict} with
+            \code{type = "mu"} or \code{"y"} reads such a treatment from the
+            columns of \code{newdata} on every route, where it asked for a
+            column named for the treatment.
       \item \code{predict} with \code{type = "mu.0"}, \code{"mu.1"},
             \code{"icate"} or \code{"ite"} on a fit whose treatment is an
             expression, such as \code{z > 0}, sets the treatment in the design
             built for \code{newdata}, so the columns it names are not needed.
-            1.0-10 could not fit such a treatment with \code{keepTrees = TRUE},
-            stopping with \dQuote{invalid subscript type 'language'}.
+            On a \pkg{dbarts} fit with a factor among the confounders this is
+            refused, naming the fix, a 0/1 column of \code{data}:
+            \pkg{dbarts} reads a factor from a data frame only, where the
+            expression is computed again from the columns it names.
       \item \code{predict} at a treatment, the same four types, on a fit with a
             \code{parametric} equation and a logical treatment gives it
             \code{FALSE} and \code{TRUE}; it stopped with \dQuote{contrasts

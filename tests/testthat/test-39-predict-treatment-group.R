@@ -51,3 +51,34 @@ test_that("predict reads the groups of the new rows from newdata, or refuses nam
                  "the fit is grouped by group.by = g, which newdata does not hold", fixed = TRUE, info = info)
   }
 })
+
+test_that("predict at a treatment written as an expression beside a factor confounder is refused, naming the fix", {
+  fit <- eval(quote(bartc(y, z > 0, x1 + g, data = ptData, n.samples = 20L, n.burn = 10L, n.trees = 10L, n.chains = 1L,
+                          n.threads = 1L, seed = 3L, verbose = FALSE, keepTrees = TRUE)))
+  columnFit <- eval(quote(bartc(y, zPositive, x1 + g, data = ptData, n.samples = 20L, n.burn = 10L, n.trees = 10L,
+                                n.chains = 1L, n.threads = 1L, seed = 3L, verbose = FALSE, keepTrees = TRUE)))
+  expect_equal(unname(predict(fit, ptNew, type = "mu")), unname(predict(columnFit, cbind(ptNew, zPositive = ptNew$z > 0))))
+  for (type in c("mu.0", "mu.1", "icate", "ite", "y.0", "y.1")) {
+    expect_error(predict(fit, ptNew, type = type),
+                 "cannot set it beside the factor 'g'.*fit with the treatment computed as a 0/1 column of data", info = type)
+    expect_equal(dim(predict(columnFit, ptNew, type = type)), c(20L, nrow(ptNew)), info = type)
+  }
+})
+
+test_that("predict finds the new rows' groups where it is called when newdata does not hold them", {
+  fit <- ptFit(quote(z), group.by = quote(g), use.ranef = FALSE)
+  rows <- ptNew[, c("x1", "x2", "z")]
+  predictWithGroups <- function(groups) {
+    g <- groups
+    predict(fit, rows)
+  }
+  expect_equal(predictWithGroups(ptNew$g), predict(fit, rows, group.by = ptNew$g))
+})
+
+test_that("predict on a grouped fit that keeps no call names keepCall where it needs the call", {
+  fit <- ptFit(quote(z), group.by = quote(g), use.ranef = FALSE, keepCall = FALSE)
+  expect_error(predict(fit, ptNew), "the fit keeps no call (keepCall = FALSE)", fixed = TRUE)
+  expect_error(predict(fit, ptNew, group.by = ptNew$g), "which it does not keep (keepCall = FALSE)", fixed = TRUE)
+  expect_equal(predict(fit, ptNew[, c("x1", "x2", "z")], group.by = ptNew$g),
+               predict(ptFit(quote(z), group.by = quote(g), use.ranef = FALSE), ptNew))
+})

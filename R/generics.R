@@ -170,15 +170,21 @@ predict.bartcFit <-
   if (!is.null(object[["group.by"]]) && missing(group.by)) {
     group.by <- if (!is.null(groupExpr)) tryCatch(eval(groupExpr, x.new, parent.frame()), error = function(e) NULL)
     if (length(group.by) != nrow(x.new))
-      stop("the fit is grouped by group.by", if (!is.null(groupExpr)) paste0(" = ", deparse(groupExpr)),
-           ", which newdata does not hold; add it to newdata, or pass the new rows' groups as group.by", call. = FALSE)
+      stop(if (is.null(groupExpr))
+             "the fit keeps no call (keepCall = FALSE) to read the new rows' groups from newdata by; pass them as group.by"
+           else paste0("the fit is grouped by group.by = ", deparse(groupExpr), ", which newdata does not hold; add it ",
+                       "to newdata, or pass the new rows' groups as group.by"), call. = FALSE)
   }
   ## the grouping factor's column where it is a fixed effect: its term as
   ## written, or the one design column newdata does not hold
   groupTerm <- function(varNames) {
     written <- if (!is.null(groupExpr)) deparse(groupExpr)
-    if (length(written) == 1L && written %in% varNames) written
-    else varNames[varNames %not_in% c(names(x.new), object$name.trt)][1L]
+    if (length(written) == 1L && written %in% varNames) return(written)
+    unheld <- varNames[varNames %not_in% c(names(x.new), object$name.trt)]
+    if (is.null(groupExpr) && length(unheld) != 1L)
+      stop("the grouping factor's column in the fit is found by the fit's call, which it does not keep (keepCall = ",
+           "FALSE); leave the grouping column out of newdata and pass the new rows' groups as group.by", call. = FALSE)
+    unheld[1L]
   }
   ## the response model's predictions with every row given one treatment: as
   ## FALSE or TRUE where the treatment was fit as a logical, and in the design
@@ -187,6 +193,15 @@ predict.bartcFit <-
   predictAtTreatment <- function(predictArgs, value) {
     written <- tryCatch(str2lang(object$name.trt), error = function(e) NULL)
     if (!inherits(object$fit.rsp, "stan4bartFit") && is.call(written)) {
+      ## dbarts takes a factor from a data frame only, where the expression is
+      ## read again, so a design with one cannot be given here
+      x.train <- object$fit.rsp$fit$data@x
+      factors <- colnames(x.train)[!vapply(attr(x.train, "factor.levels"), is.null, NA)]
+      if (length(factors) > 0L)
+        stop("predict at a treatment written as an expression ('", object$name.trt, "') cannot set it beside the ",
+             "factor ", paste0("'", factors, "'", collapse = ", "), ": dbarts reads a factor from a data frame only, ",
+             "where the expression is computed again from the columns it names; fit with the treatment computed as ",
+             "a 0/1 column of data", call. = FALSE)
       rows <- predictArgs[[2L]]
       for (name in all.vars(written)) if (is.null(rows[[name]])) rows[[name]] <- rep_len(0, nrow(rows))
       predictArgs[[2L]] <- as.matrix(dbarts::makeTestModelMatrix(object$fit.rsp$fit$data, rows))
