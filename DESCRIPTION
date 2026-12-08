@@ -20,7 +20,7 @@ Suggests:
   lme4,
   rpart,
   tmle,
-  stan4bart
+  stan4bart (>= 0.0-14)
 Description: Contains a variety of methods to generate typical causal inference estimates using Bayesian Additive Regression Trees (BART) as the underlying regression model (Hill (2012) <doi:10.1198/jcgs.2010.08162>).
 License: GPL (>= 2)
 NeedsCompilation: no
