@@ -527,6 +527,10 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
                          written as an expression of the columns is fit as a
                          column of its own, named by \code{make.names}
                          (\code{z...0} for \code{z > 0}), on every route}
+  \item{\code{levels.trt}}{for a treatment that is a factor of two levels, its
+                           levels: it is fit as 0 for the first and 1 for the
+                           second, and \code{predict} codes the treatment of
+                           \code{newdata} by them. Absent for any other treatment}
   \item{\code{name.p.score}}{character string giving the name of the propensity
                              score variable in the data of \code{fit.rsp}, or
                              \code{NULL} when the response model has no

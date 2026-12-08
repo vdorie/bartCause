@@ -145,11 +145,6 @@ test_that("I() around a two-level factor treatment is the factor, its draws and 
   }
   ## the propensity scores are probabilities, as the factor's are
   expect_true(all(wrapped$p.score > 0 & wrapped$p.score < 1))
-  if (requireNamespace("stan4bart", quietly = TRUE) && packageVersion("stan4bart") >= "0.0-14") {
-    refusal <- function(treatment)
-      tryCatch(ptFit(treatment, parametric = quote(x2)), error = conditionMessage)
-    expect_identical(refusal(quote(I(zf))), refusal(quote(zf)))
-  }
 })
 
 test_that("predict on a fit made without data gives the treatment the class the fit stored it as", {
@@ -195,4 +190,41 @@ test_that("predict on a stan4bart fit made without data names the columns newdat
   ## a variable of the lacking name outside newdata is not read
   V1_bart <- x1[1:4]
   expect_error(predict(fit, data.frame(V1 = x2[1:4], z = z[1:4])), "lacks the column 'V1_bart'", fixed = TRUE)
+})
+
+test_that("a two-level factor treatment fits as its 0/1 coding on every route, and predict codes newdata's by its levels", {
+  ptData$zf <- factor(ptData$z, labels = c("control", "treated"))
+  outside <- I(ptData$zf)
+  routes <- list(list(), list(method.trt = "glm"), list(group.by = quote(g), use.ranef = FALSE))
+  if (requireNamespace("stan4bart", quietly = TRUE) && packageVersion("stan4bart") >= "0.0-14")
+    routes <- c(routes, list(list(group.by = quote(g)), list(parametric = quote(x2)),
+                             list(parametric = quote(x2), method.trt = "none")))
+  newFactor <- ptNew
+  newFactor$zf <- ptData$zf[1:12]
+  newLabels <- newFactor
+  newLabels$zf <- as.character(newLabels$zf)
+  for (route in routes) {
+    info <- paste(names(route), collapse = ",")
+    numeric <- do.call(ptFit, c(list(quote(z)), route), quote = TRUE)
+    for (treatment in list(quote(zf), quote(I(zf)), quote(outside))) {
+      fit <- do.call(ptFit, c(list(treatment), route), quote = TRUE)
+      expect_identical(fit$p.score, numeric$p.score, info = info)
+      expect_identical(unname(fit$mu.hat.obs), unname(numeric$mu.hat.obs), info = info)
+      expect_identical(unname(fit$mu.hat.cf), unname(numeric$mu.hat.cf), info = info)
+      expect_identical(summary(fit)$estimates, summary(numeric)$estimates, info = info)
+    }
+    fit <- do.call(ptFit, c(list(quote(zf)), route), quote = TRUE)
+    expect_equal(fit$name.trt, "zf", info = info)
+    expect_equal(fit$levels.trt, c("control", "treated"), info = info)
+    for (type in c("mu", "y", "icate")) {
+      set.seed(1)
+      expected <- predict(numeric, ptNew, type = type)
+      set.seed(1)
+      expect_equal(unname(predict(fit, newFactor, type = type)), unname(expected), info = paste(info, type))
+      set.seed(1)
+      expect_equal(unname(predict(fit, newLabels, type = type)), unname(expected), info = paste(info, type))
+    }
+  }
+  newLabels$zf[1L] <- "placebo"
+  expect_error(predict(fit, newLabels), "other than the levels it was fit with, 'control' and 'treated'", fixed = TRUE)
 })

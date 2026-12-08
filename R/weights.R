@@ -203,6 +203,42 @@ treatmentIsBinary <- function(z)
   all(z %in% c(0, 1))
 }
 
+## A two-level factor treatment coded as every fit reads it: 0 for its first
+## level, 1 for its second (the treated one), missing values kept; any other
+## treatment as given, without the AsIs class of I().
+treatmentCoded <- function(z)
+{
+  if (inherits(z, "AsIs")) class(z) <- setdiff(class(z), "AsIs")
+  if (is.factor(z) && nlevels(z) == 2L) as.numeric(z) - 1 else z
+}
+
+## The column of data holding a two-level factor treatment coded 0/1, a copy of
+## data in a new frame, where the treatment is one: a variable keeps its name,
+## and an expression of the columns is named by make.names as the response fits
+## name it. NULL for any other treatment.
+treatmentCodedInData <- function(matchedCall, env)
+{
+  z <- tryCatch({
+    data <- if (!is.null(matchedCall[["data"]])) eval(matchedCall[["data"]], env) else NULL
+    eval(matchedCall[["treatment"]], data, env)
+  }, error = function(e) NULL)
+  if (inherits(z, "AsIs")) class(z) <- setdiff(class(z), "AsIs")
+  if (!is.factor(z) || nlevels(z) != 2L) return(NULL)
+  result <- list(call = matchedCall, env = env, levels = levels(z))
+  if (is.null(data) || !is.list(data) || NROW(z) != NROW(data)) return(result)
+  treatment <- matchedCall[["treatment"]]
+  name <- if (is.symbol(treatment)) as.character(treatment) else make.names(paste0(deparse(treatment), collapse = ""))
+  while (!is.symbol(treatment) && name %in% c(names(data), all.vars(matchedCall))) name <- paste0(name, "_")
+  data[[name]] <- treatmentCoded(z)
+  dataName <- "data"
+  while (dataName %in% c(names(data), all.vars(matchedCall))) dataName <- paste0(dataName, "_")
+  result$env <- new.env(parent = env)
+  result$env[[dataName]] <- data
+  result$call[["data"]] <- as.symbol(dataName)
+  result$call[["treatment"]] <- as.symbol(name)
+  result
+}
+
 ## The refusal of a treatment that is not binary, written from its values: a
 ## character treatment is shown the factor() call that states its treated
 ## value, and a missing value the way to leave its rows out.

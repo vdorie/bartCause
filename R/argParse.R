@@ -316,6 +316,7 @@ getResponseDataCall <- function(fn, response, treatment, confounders, parametric
 getTreatmentLiteralCall <- function(fn, treatment, confounders, parametric, subset, weights, group.by, use.ranef, use.lmer)
 {
   matchedCall <- match.call()
+  treatment <- treatmentCoded(treatment)
   if (is.null(matchedCall[["group.by"]])) group.by <- NULL
 
   x <- NULL # R CMD check
@@ -403,6 +404,7 @@ getTreatmentLiteralCall <- function(fn, treatment, confounders, parametric, subs
 getResponseLiteralCall <- function(fn, response, treatment, confounders, parametric, subset, weights, p.score, group.by, use.ranef)
 {
   matchedCall <- match.call()
+  treatment <- treatmentCoded(treatment)
   if (is.null(matchedCall[["group.by"]])) group.by <- NULL
   
   x <- NULL # R CMD check

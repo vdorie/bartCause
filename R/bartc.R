@@ -56,6 +56,14 @@ bartc <- function(
   while (is.call(matchedCall[["treatment"]]) && identical(matchedCall[["treatment"]][[1L]], as.name("I")) &&
          length(matchedCall[["treatment"]]) == 2L)
     matchedCall[["treatment"]] <- matchedCall[["treatment"]][[2L]]
+  ## a two-level factor treatment is fit as 0/1, its second level treated, so
+  ## every route and sampler reads the same numbers; its levels are kept for
+  ## predict to code newdata by
+  codedTreatment <- treatmentCodedInData(matchedCall, callingEnv)
+  if (!is.null(codedTreatment)) {
+    matchedCall <- codedTreatment$call
+    callingEnv  <- codedTreatment$env
+  }
   ## a missing value in subset drops its row, as in lm; read once here, so the
   ## fits and every count over the rows kept agree
   if (subsetHasMissing(matchedCall, callingEnv))
@@ -355,6 +363,7 @@ bartc <- function(
   if (is.null(result[["call"]])) result[["call"]] <- NULL
   if (method.trt == "given" && !is.null(samples.p.score))
     result[["samples.p.score"]] <- samples.p.score
+  if (!is.null(codedTreatment)) result[["levels.trt"]] <- codedTreatment$levels
   
   ## a row out of a continuous response fit has no noise scale for its
   ## counterfactual, so it cannot be in an average; with a family given, the

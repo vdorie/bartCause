@@ -163,6 +163,15 @@ predict.bartcFit <-
     if (inherits(z, "AsIs")) class(z) <- setdiff(class(z), "AsIs")
     if (length(z) == nrow(x.new)) x.new[[object$name.trt]] <- z
   }
+  ## a two-level factor treatment was fit as 0/1 by its levels, second treated;
+  ## newdata's, a factor or its labels, is coded by the fit's levels
+  if (!is.null(object$levels.trt) && (is.factor(x.new[[object$name.trt]]) || is.character(x.new[[object$name.trt]]))) {
+    given <- as.character(x.new[[object$name.trt]])
+    if (!all(given %in% c(object$levels.trt, NA)))
+      stop("newdata's treatment holds values other than the levels it was fit with, ",
+           paste0("'", object$levels.trt, "'", collapse = " and "), call. = FALSE)
+    x.new[[object$name.trt]] <- as.numeric(given == object$levels.trt[2L])
+  }
   ## stan4bart reads the treatment column as its class in the fit: a logical
   ## column of data stays logical, and the numeric matrix a fit made without
   ## data binds makes it numeric; the one newdata gives takes that class

@@ -32,9 +32,17 @@
       \item A treatment that is a factor of two levels, the second being
             treated, or logical, is read as binary by every route
             (\code{method.trt} \code{"bart"}, \code{"glm"}, \code{"none"} and
-            given propensity scores). A character treatment is refused, with
-            an error that writes the \code{factor} call both ways from its
-            values, \code{factor(arm, levels = c("placebo", "drug"))} if
+            given propensity scores, with or without \code{group.by} or a
+            \code{parametric} equation, with or without \code{data}). A factor
+            is fit as 0 for its first level and 1 for its second, with the
+            draws of that 0/1 column, and its levels are kept in
+            \code{levels.trt}; \code{predict} codes the treatment of
+            \code{newdata}, a factor or its labels, by them. 1.0-10 stopped on a
+            factor treatment on every route, with \dQuote{y must be of type
+            real} or \dQuote{subscript out of bounds}. A character treatment
+            is refused, with an error that writes the \code{factor} call both
+            ways from its values, \code{factor(arm, levels = c("placebo",
+            "drug"))} if
             \code{"drug"} is the treated one and \code{factor(arm, levels =
             c("drug", "placebo"))} if \code{"placebo"} is, or 0/1, as 1.0-10
             refused it on every route.
@@ -241,9 +249,11 @@
             column named for the treatment; without \code{data}, 1.0-10 named
             it \code{z} and read a column \code{z} of \code{newdata} as the
             treatment itself, not the expression of it.
-      \item A treatment wrapped in \code{I()}, such as \code{I(z > 0)}, fits
-            as the treatment it wraps, a factor of two levels too, with the
-            same draws and \code{name.trt}; it was refused as not binary. With \code{data}, 1.0-10 stopped with
+      \item A treatment wrapped in \code{I()}, such as \code{I(z > 0)}, or a
+            value of class \code{AsIs}, fits as the treatment it wraps, a
+            factor of two levels too, with the same draws and
+            \code{name.trt}; it was refused as not binary. With \code{data},
+            1.0-10 stopped with
             \dQuote{wrong arguments for subsetting an environment} at top
             level and \dQuote{invalid subscript type 'language'} inside a
             function.
