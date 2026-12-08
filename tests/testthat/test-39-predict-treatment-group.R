@@ -228,3 +228,26 @@ test_that("a two-level factor treatment fits as its 0/1 coding on every route, a
   newLabels$zf[1L] <- "placebo"
   expect_error(predict(fit, newLabels), "other than the levels it was fit with, 'control' and 'treated'", fixed = TRUE)
 })
+
+test_that("without data a two-level factor treatment fits as its 0/1 coding too", {
+  y <- ptData$y
+  x1 <- ptData$x1
+  x2 <- ptData$x2
+  z <- ptData$z
+  zf <- factor(z, labels = c("control", "treated"))
+  noData <- function(treatment, ...)
+    eval(as.call(c(list(quote(bartc), quote(y), treatment, quote(x1)), list(...),
+                   list(n.samples = 20L, n.burn = 10L, n.trees = 10L, n.chains = 1L, n.threads = 1L, seed = 3L,
+                        verbose = FALSE))))
+  routes <- list(list())
+  if (requireNamespace("stan4bart", quietly = TRUE) && packageVersion("stan4bart") >= "0.0-14")
+    routes <- c(routes, list(list(parametric = quote(x2))))
+  for (route in routes) {
+    numeric <- do.call(noData, c(list(quote(z)), route), quote = TRUE)
+    fit <- do.call(noData, c(list(quote(zf)), route), quote = TRUE)
+    info <- paste(names(route), collapse = ",")
+    expect_identical(fit$p.score, numeric$p.score, info = info)
+    expect_identical(unname(fit$mu.hat.obs), unname(numeric$mu.hat.obs), info = info)
+    expect_equal(fit$levels.trt, c("control", "treated"), info = info)
+  }
+})
