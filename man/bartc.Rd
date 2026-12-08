@@ -316,9 +316,10 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   \code{group.by} with \code{use.ranef} equal to \code{TRUE} is fit the same
   way: the grouping factor becomes a \code{(1 | group.by)} term added to
   whatever \code{parametric} equation is supplied, so the two can be given
-  together. Crossvalidation and missing responses are not available for these
-  models, and the sampling arguments are translated onto \code{stan4bart}'s -
-  see \sQuote{Special Arguments}.
+  together. Crossvalidation, missing responses, and missing values in the
+  \code{parametric} equation or the group are not available for these models
+  (see \sQuote{Missing Data}), and the sampling arguments are translated onto
+  \code{stan4bart}'s - see \sQuote{Special Arguments}.
   
   \strong{Generics}
   
@@ -457,21 +458,32 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
 
   \strong{Missing Data}
   
-  Missingness is allowed only in the response; a row with a missing treatment
-  is left out with \code{subset}. If some response values are
-  \code{NA}, the BART models will be trained just for where data are available
-  and those values will be used to make predictions for the missing
-  observations. Missing observations are not used when calculating statistics
-  for assessing common support, although they may still be excluded on those
-  grounds. Further, missing observations may not be compatible with response
-  method \code{"tmle"}.
+  A row missing a confounder is kept: the BART models route its missing value
+  down a learned side of each split rule, in the \pkg{dbarts} fits and in the
+  \code{bart()} part of the \pkg{stan4bart} fits alike, and its effects are
+  estimated as any other row's. A propensity score model fit by
+  \code{method.trt = "glm"} needs complete values, and a missing one is refused
+  with the name of its variable; leave those rows out with \code{subset}, or
+  fit the score with \code{method.trt = "bart"}. A row with a missing
+  treatment is left out with \code{subset}.
+  
+  If some response values are \code{NA}, the BART models will be trained just
+  for where data are available and those values will be used to make
+  predictions for the missing observations. Missing observations are not used
+  when calculating statistics for assessing common support, although they may
+  still be excluded on those grounds. Further, missing observations may not be
+  compatible with response method \code{"tmle"}.
 
-  Semiparametric response surfaces - a \code{parametric} equation, or
-  \code{group.by} with \code{use.ranef} equal to \code{TRUE} - recover the
-  counterfactual by flipping the treatment in the fitted model frame, which
-  holds only the complete cases, so a missing response has no counterfactual to
-  recover and is refused. Drop the incomplete rows, or pass
-  \code{use.ranef = FALSE}.
+  Semiparametric fits - a \code{parametric} equation, or \code{group.by} with
+  \code{use.ranef} equal to \code{TRUE} - are made by \pkg{stan4bart}, which
+  leaves out a row missing its response, a variable of the \code{parametric}
+  equation or its group. The counterfactual is recovered by flipping the
+  treatment in the fitted model frame, so such a row has no estimate and is
+  refused, before any fit for a missing variable or group. Leave the
+  incomplete rows out with \code{subset}, or move a variable of the
+  \code{parametric} equation to the confounders. Without a \code{parametric}
+  equation, \code{use.ranef = FALSE} enters the grouping factor as a fixed
+  effect in a \pkg{dbarts} fit, which keeps rows missing it or the response.
 }
 \value{
   \code{bartc} returns an object of class \code{bartcFit}. Information about the

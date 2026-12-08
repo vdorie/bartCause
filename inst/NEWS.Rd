@@ -202,10 +202,33 @@
             estimates, when the treatment model has a varying intercept. The
             \code{p.weights} returned now sum to one in each draw, where
             1.0-10 returned values that averaged about one.
+      \item A row missing a confounder is kept: the BART models route its
+            missing value, in the \pkg{dbarts} fits and, with \code{group.by}
+            and \code{use.ranef = TRUE} or a \code{parametric} equation, in
+            \pkg{stan4bart} 0.0-14 or later, and its effects are estimated as
+            any other row's. 1.0-10 stopped with an error, such as
+            \dQuote{replacement has 114 rows, data has 120} for 6 incomplete
+            rows of 120, except with \code{method.trt = "none"} and neither
+            \code{group.by} nor \code{parametric}, where it left the rows out
+            of the estimate. \code{method.trt = "glm"} still needs complete
+            values: a missing one is now refused before the fit, with the name
+            of its variable.
+      \item A row missing a variable of a \code{parametric} equation, or its
+            group where \pkg{stan4bart} fits the group (\code{group.by} with
+            \code{use.ranef = TRUE}, any \code{group.by} beside a
+            \code{parametric} equation, or a grouping factor of the equation),
+            is refused before any fit, with the name of the variable; leave
+            those rows out with \code{subset}. 1.0-10 stopped with an error
+            such as \dQuote{non-conformable arrays} or \dQuote{missing value
+            where TRUE/FALSE needed}.
     }
   }
   \subsection{BUG-FIXES}{
     \itemize{
+      \item A \code{parametric} equation with \code{method.trt = "glm"} put a
+            \code{bart()} term in the formula of the \code{glm} propensity
+            model and stopped with an error; the equation's terms enter the
+            \code{glm} as terms.
       \item \code{bartc} called through another name reads its arguments as
             when called by its own. Called under another name, such as
             \code{fn}, \code{args} or \code{t}, \code{bartc} dropped the
