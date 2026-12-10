@@ -81,6 +81,35 @@ test_that("a row missing its group is drawn at a new group, the same draw under 
   }
 })
 
+test_that("each row missing its group is given the draws of its own test rows", {
+  skip_if_not_installed("stan4bart", "0.0-14")
+  k <- length(mgMissing)
+  ## draws by row, a column a draw, the chains laid end to end: from
+  ## stan4bart's rows first, and from bartc's rows last
+  byRow <- function(x) if (length(dim(x)) > 2L) matrix(x, dim(x)[1L]) else x
+  byColumn <- function(x) if (length(dim(x)) > 2L) byRow(aperm(x, c(3L, 2L, 1L))) else t(x)
+  for (combineChains in c(FALSE, TRUE)) {
+    fit <- mgFit("y", group.by = quote(g), combineChains = combineChains)
+    info <- paste("combineChains", combineChains)
+    ## the response's test rows: every row with the treatment flipped, then the
+    ## rows missing their group at the treatment they got. A continuous
+    ## response's group effect is added to the population level, so a row's
+    ## change from it is the same at both treatments and is the row's own.
+    pop <- byRow(extract(fit$fit.rsp, sample = "test", sample_new_levels = FALSE, combine_chains = combineChains))
+    obs <- byColumn(extract(fit, "mu.obs", combineChains = combineChains))
+    cf <- byColumn(extract(fit, "mu.cf", combineChains = combineChains))
+    change <- obs[mgMissing, ] - pop[mgN + seq_len(k), ]
+    expect_equal(unname(change), unname(cf[mgMissing, ] - pop[mgMissing, ]), info = info)
+    expect_true(all(change != 0), info = info)
+    expect_true(all(apply(change, 2L, function(x) length(unique(x))) == k), info = info)
+    ## the propensity model's test rows are the rows missing their group, in
+    ## order, and their draws are those rows' scores
+    expect_equal(unname(fit$fit.trt$bartData@x.test[, "x1"]), mgData$x1[mgMissing], info = info)
+    expect_identical(unname(byColumn(fit$samples.p.score)[mgMissing, ]), unname(byRow(fit$newGroup.trt$draws)),
+                     info = info)
+  }
+})
+
 test_that("a row missing its group and its response is predicted at a new group", {
   skip_if_not_installed("stan4bart", "0.0-14")
   d <- mgData
