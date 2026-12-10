@@ -60,7 +60,7 @@ bartc <- function(
   ## every route and sampler reads the same numbers; its levels are kept for
   ## predict to code newdata by
   treatmentVars <- treatmentVariables(matchedCall[["treatment"]])
-  codedTreatment <- treatmentCodedInData(matchedCall, callingEnv)
+  codedTreatment <- treatmentCodedInData(matchedCall, callingEnv, forwarded$written)
   if (!is.null(codedTreatment)) {
     matchedCall <- codedTreatment$call
     callingEnv  <- codedTreatment$env

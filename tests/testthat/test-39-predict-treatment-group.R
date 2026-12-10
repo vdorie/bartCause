@@ -289,7 +289,9 @@ test_that("a subset of a three-arm trial fits, on the bart, bcf and stan4bart ro
   expect_error(predict(fit, newArms, type = "mu"), "other than the levels it was fit with, 'control' and 'treated'",
                fixed = TRUE)
   expect_error(predict(fit, newArms, type = "y"), "other than the levels it was fit with", fixed = TRUE)
-  ## without data
+  ## without data, and through a wrapper's dots
+  wrapper <- function(...)
+    bartc(..., n.samples = 20L, n.burn = 10L, n.trees = 10L, n.chains = 1L, n.threads = 1L, seed = 3L, verbose = FALSE)
   y <- ptData$y
   x1 <- ptData$x1
   arm <- ptData$arm
@@ -302,6 +304,11 @@ test_that("a subset of a three-arm trial fits, on the bart, bcf and stan4bart ro
   expect_identical(fitNoData$levels.trt, c("control", "treated"))
   expect_identical(fitNoData$p.score, expected$p.score)
   expect_identical(unname(fitNoData$mu.hat.obs), unname(expected$mu.hat.obs))
+  fitDots <- wrapper(y, arm, x1, subset = arm != "low")
+  expect_identical(fitDots$levels.trt, c("control", "treated"))
+  expect_identical(fitDots$name.trt, fitNoData$name.trt)
+  expect_identical(fitDots$p.score, fitNoData$p.score)
+  expect_identical(unname(fitDots$mu.hat.obs), unname(fitNoData$mu.hat.obs))
 })
 
 test_that("a subset that reads the treatment's labels is read before the treatment is coded", {

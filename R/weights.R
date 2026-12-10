@@ -222,7 +222,7 @@ treatmentCoded <- function(z, used = levels(z))
 ## environment, and only where a level is dropped. A 'subset' that reads a
 ## variable the coding replaces is read first, on the treatment as given. NULL
 ## for any other treatment. The call's levels are the two in use.
-treatmentCodedInData <- function(matchedCall, env)
+treatmentCodedInData <- function(matchedCall, env, written = list())
 {
   z <- tryCatch({
     data <- if (!is.null(matchedCall[["data"]])) eval(matchedCall[["data"]], env) else NULL
@@ -240,8 +240,14 @@ treatmentCodedInData <- function(matchedCall, env)
   treatment <- matchedCall[["treatment"]]
   taken <- all.vars(matchedCall)
   if (byRow) taken <- c(names(data), taken)
-  name <- if (is.symbol(treatment)) as.character(treatment) else make.names(paste0(deparse(treatment), collapse = ""))
-  while (!is.symbol(treatment) && name %in% taken) name <- paste0(name, "_")
+  ## a treatment forwarded through dots is read as ..2, which no binding of
+  ## that name can replace: it is named as it was written
+  isDots <- function(e) is.symbol(e) && grepl("^\\.\\.[0-9]+$", as.character(e))
+  label <- if (isDots(treatment) && !is.null(written[["treatment"]])) written[["treatment"]] else treatment
+  name <- if (isDots(label)) "treatment"
+          else if (is.symbol(label)) as.character(label)
+          else make.names(paste0(deparse(label), collapse = ""))
+  while (!is.symbol(label) && name %in% taken) name <- paste0(name, "_")
   taken <- c(taken, name)
   freeName <- function(name) {
     while (name %in% taken) name <- paste0(name, "_")
@@ -250,7 +256,7 @@ treatmentCodedInData <- function(matchedCall, env)
   }
   result$env <- new.env(parent = env)
   ## the subset as the treatment was given, held under a name of its own
-  if (is.symbol(treatment) && !is.null(matchedCall[["subset"]]) &&
+  if (is.symbol(label) && !is.null(matchedCall[["subset"]]) &&
       name %in% all.vars(matchedCall[["subset"]])) {
     subsetName <- freeName("subset")
     result$env[[subsetName]] <- eval(matchedCall[["subset"]], data, env)
