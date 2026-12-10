@@ -220,8 +220,9 @@
             in each posterior draw its group's effects are drawn from the
             fitted distribution of the groups, as for a new group, the same
             draw at both treatments, and kept with the fit so that every read
-            agrees. A continuous effect is then that of the population level;
-            a binary one is not, as the group's effect does not cancel.
+            agrees. With a varying intercept alone, a continuous effect is then
+            that of the population level; a binary one is not, as the group's
+            effect does not cancel.
             \code{predict} draws a missing group in \code{newdata} the same
             way, anew at each call. A row missing its \code{group.by}, on any
             route, is in no group's estimate of \code{group.effects}, and in
