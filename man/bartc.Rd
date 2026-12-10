@@ -43,7 +43,10 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     A matrix or data frame of covariates to be used in estimating the treatment
     and response model. Can also be the right-hand-side of a formula (e.g.
     \code{x1 + x2 + ...}). The \code{data} argument will be searched if
-    supplied.
+    supplied. As in \code{\link{lm}}, \code{.} reads every column of
+    \code{data} but the response and the treatment, so a column of
+    \code{data} named in \code{weights}, \code{subset} or \code{group.by} is
+    read as a confounder; write the confounders out to leave one out.
   }
   \item{parametric}{
     The right-hand-side of a formula (e.g. \code{x1 + x2 + (1 | g) ...}) giving the
