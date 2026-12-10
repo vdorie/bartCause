@@ -274,6 +274,25 @@ test_that("a grouping variable that is also a confounder keeps its missing value
                "'g' is missing in 4 rows", fixed = TRUE)
 })
 
+test_that("the copy of a grouping variable takes a name no column of data holds", {
+  skip_if_not_installed("stan4bart", "0.0-14")
+  d <- mgData
+  d$g.group <- rnorm(mgN)
+  fit <- bartc(y, z, x1 + x2 + g.group, data = d, group.by = g, n.samples = 20L, n.burn = 10L, n.trees = 10L,
+               n.chains = 2L, n.threads = 1L, seed = 4L, verbose = FALSE, keepTrees = TRUE)
+  expect_equal(fit$groupColumns, c(g.group_ = "g"))
+  expect_equal(names(fit$fit.rsp$reTrms$flist), "g.group_")
+  expect_equal(levels(fit$fit.rsp$reTrms$flist[["g.group_"]]), c(letters[1:5], mgOwnLevels))
+  expect_equal(levels(fit$fit.trt$reTrms$flist[["g.group_"]]), c(letters[1:5], mgOwnLevels))
+  ## the BART parts read the column of data
+  expect_equal(unname(as.matrix(fit$fit.rsp$bartData@x)[, "g.group"]), d$g.group)
+  expect_equal(unname(as.matrix(fit$fit.trt$bartData@x)[, "g.group"]), d$g.group)
+  newdata <- d[1:4, ]
+  newdata$g[2L] <- NA
+  expect_false(anyNA(predict(fit, newdata, type = "icate")))
+  expect_false(anyNA(predict(fit, newdata, type = "p.score")))
+})
+
 test_that("the propensity model's parametric equation leaves out the terms that read the treatment", {
   skip_if_not_installed("stan4bart", "0.0-14")
   fitWith <- function(parametric, frame = quote(mgData), ...)
