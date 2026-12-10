@@ -490,8 +490,9 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   treatment. A row missing both its group and its response has nothing to
   inform its group: in each posterior draw its group's effects are drawn from
   the fitted distribution of the groups. Either way the row's group effect is
-  the same at both treatments, so on a continuous response it cancels from the
-  row's treatment effect, and on a binary one it does not. The draws at a new
+  the same at both treatments, so with a varying intercept alone it cancels
+  from the row's treatment effect on a continuous response, and on a binary
+  one it does not. The draws at a new
   group are made once, when the fit is made, and kept in it, so every read of
   the fit agrees. The models in \code{fit.rsp} and \code{fit.trt} read the
   groups from a copy of the grouping variable, \code{<variable>.group}
