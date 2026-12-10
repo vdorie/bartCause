@@ -59,6 +59,7 @@ bartc <- function(
   ## a two-level factor treatment is fit as 0/1, its second level treated, so
   ## every route and sampler reads the same numbers; its levels are kept for
   ## predict to code newdata by
+  treatmentVars <- treatmentVariables(matchedCall[["treatment"]])
   codedTreatment <- treatmentCodedInData(matchedCall, callingEnv)
   if (!is.null(codedTreatment)) {
     matchedCall <- codedTreatment$call
@@ -202,6 +203,10 @@ bartc <- function(
     
     trtEnv <- callingEnv
     if (!is.null(treatmentCall)) {
+      ## the treatment is the propensity model's response, not a term of its
+      ## equation
+      treatmentCall <- withPropensityEquation(treatmentCall, callingEnv,
+                                              union(treatmentVars, treatmentVariables(matchedCall[["treatment"]])))
       ## weights.type says how the response fit reads its weights; the
       ## propensity fit is not given them
       if (!is.null(treatmentCall[["weights.type"]])) treatmentCall[["weights.type"]] <- NULL

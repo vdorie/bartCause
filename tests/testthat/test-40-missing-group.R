@@ -189,6 +189,45 @@ test_that("a missing group that is also a confounder is refused before any fit, 
                  info = type)
 })
 
+test_that("the propensity model's parametric equation leaves out the terms that read the treatment", {
+  skip_if_not_installed("stan4bart", "0.0-14")
+  fitWith <- function(parametric, frame = quote(mgData), ...)
+    eval(as.call(c(list(quote(bartc), quote(y), quote(z), quote(x1 + x2), data = frame, parametric = parametric),
+                   list(...), list(n.samples = 20L, n.burn = 10L, n.trees = 10L, n.chains = 2L, n.threads = 1L,
+                                   seed = 4L, verbose = FALSE))))
+  ## with a row missing its group
+  for (parametric in list(quote(z + (1 | g)), quote((1 + z | g)))) {
+    fit <- do.call(fitWith, list(parametric), quote = TRUE)
+    info <- deparse(parametric)
+    expect_equal(deparse(formula(fit$fit.trt)), "z ~ (1 | g) + bart(x1 + x2)", info = info)
+    expect_identical(which(fit$newGroup.trt$missing), mgMissing, info = info)
+    expect_false(anyNA(summary(fit)$estimates), info = info)
+  }
+  ## and on complete data, where the treatment had been a term of its own
+  ## model; the scores are those of the equation without it
+  complete <- mgData[-mgMissing, ]
+  intercept <- fitWith(quote((1 | g)), quote(complete))
+  for (parametric in list(quote(z + (1 | g)), quote((1 + z | g)))) {
+    fit <- do.call(fitWith, list(parametric, quote(complete)), quote = TRUE)
+    expect_identical(fit$p.score, intercept$p.score, info = deparse(parametric))
+  }
+  ## an equation of the treatment alone leaves the propensity model none
+  fit <- fitWith(quote(z), quote(complete))
+  expect_true(inherits(fit$fit.trt, "bart"))
+  expect_identical(fit$p.score, bartc(y, z, x1 + x2, data = complete, n.samples = 20L, n.burn = 10L, n.trees = 10L,
+                                      n.chains = 2L, n.threads = 1L, seed = 4L, verbose = FALSE)$p.score)
+  fit <- fitWith(quote(z + (1 | g)), quote(complete), method.trt = "glm")
+  expect_false("z" %in% all.vars(formula(fit$fit.trt)[[3L]]))
+  ## the unit
+  without <- function(e) bartCause:::withoutTreatmentTerms(str2lang(e), "z")
+  expect_identical(without("z * x2 + (1 + x1 | g)"), quote(x2 + (1 + x1 | g)))
+  expect_identical(without("0 + z + x2 + (0 + z | g) + (1 | z)"), quote(0 + x2))
+  expect_identical(without("(1 + z || g) + (1 | h)"), quote((1 || g) + (1 | h)))
+  expect_null(without("z"))
+  e <- quote(x2 + (1 | g))
+  expect_identical(without("x2 + (1 | g)"), e)
+})
+
 test_that("a row missing a grouping variable is given a level no row holds", {
   frame <- data.frame(g = factor(c("a", NA, "new.g.2")), h = c("x", "y", NA), k = c(1, NA, 3), x = c(NA, 1, 2))
   formula <- y ~ x + (1 | g) + (1 | h:k)

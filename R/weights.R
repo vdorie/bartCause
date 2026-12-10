@@ -433,6 +433,86 @@ withNewGroups <- function(frame, formula, held = character())
 fittedGroupLevels <- function(fit)
   unlist(lapply(fit$reTrms$flist, levels), use.names = FALSE)
 
+## The parametric equation 'expr' as the fits read it: a value it evaluates to
+## outside data, an expression or a string of one, else the expression itself.
+parametricEquation <- function(expr, env)
+{
+  if (is.null(expr)) return(NULL)
+  value <- tryCatch(eval(expr, env), error = function(e) NULL, warning = function(w) NULL)
+  if (is.language(value)) return(value)
+  if (is.character(value) && length(value) == 1L) return(tryCatch(str2lang(value), error = function(e) expr))
+  expr
+}
+
+## The variables of a treatment expression that a parametric equation would
+## name: those of the expression, or the column it takes out of a list.
+treatmentVariables <- function(expr)
+  if (is.call(expr) && identical(expr[[1L]], as.name("$"))) as.character(expr[[3L]]) else all.vars(expr)
+
+## The parametric equation 'expr' without its terms that read any of the
+## variables 'treatment': its fixed terms, by their expansion, and the varying
+## terms of each group, a group left with no varying term or itself read from
+## the treatment dropped. NULL where no term remains.
+withoutTreatmentTerms <- function(expr, treatment)
+{
+  reads <- function(e) any(all.vars(e) %in% treatment)
+  if (is.null(expr) || !reads(expr)) return(expr)
+  sum <- function(terms) Reduce(function(a, b) call("+", a, b), terms)
+  ## the terms of a sum that do not read the treatment, with its intercept:
+  ## NULL where none remains but an intercept that 'implied' adds by itself
+  keptTerms <- function(e, implied) {
+    expanded <- terms(eval(call("~", e), baseenv()))
+    labels <- attr(expanded, "term.labels")
+    kept <- lapply(labels[!vapply(labels, function(label) reads(str2lang(label)), FALSE)], str2lang)
+    intercept <- attr(expanded, "intercept") == 1L
+    if (length(kept) == 0L) return(if (intercept && !implied) quote(1) else if (!intercept && implied) quote(0))
+    sum(c(if (!intercept) list(quote(0)), kept))
+  }
+  unparen <- function(e) {
+    while (is.call(e) && identical(e[[1L]], as.name("("))) e <- e[[2L]]
+    e
+  }
+  isGroup <- function(e) {
+    e <- unparen(e)
+    is.call(e) && (identical(e[[1L]], as.name("|")) || identical(e[[1L]], as.name("||")))
+  }
+  terms <- list()
+  split <- function(e) {
+    if (is.call(e) && identical(e[[1L]], as.name("+")) && length(e) == 3L) {
+      split(e[[2L]])
+      split(e[[3L]])
+    } else terms[[length(terms) + 1L]] <<- e
+  }
+  split(expr)
+  groups <- vapply(terms, isGroup, FALSE)
+  kept <- if (any(!groups)) list(keptTerms(sum(terms[!groups]), TRUE))
+  for (term in terms[groups]) {
+    group <- unparen(term)
+    if (reads(group[[3L]])) next
+    if (reads(group[[2L]])) {
+      varying <- keptTerms(group[[2L]], FALSE)
+      if (is.null(varying)) next
+      group[[2L]] <- varying
+      term <- call("(", group)
+    }
+    kept[[length(kept) + 1L]] <- term
+  }
+  kept <- kept[!vapply(kept, is.null, FALSE)]
+  if (length(kept) == 0L) NULL else sum(kept)
+}
+
+## The propensity model's call, whose parametric equation is the response
+## model's without the terms that read the treatment, the model's response;
+## the call as it is where the equation reads no treatment.
+withPropensityEquation <- function(call, env, treatment)
+{
+  expr <- parametricEquation(call[["parametric"]], env)
+  kept <- withoutTreatmentTerms(expr, treatment)
+  if (identical(kept, expr)) return(call)
+  call[["parametric"]] <- kept
+  call
+}
+
 ## For each of 'exprs', a named list of expressions read within data first,
 ## the number of rows 'subset' keeps where its value is missing, those with
 ## none left out. A value that cannot be read as one for each row of the data
@@ -459,11 +539,8 @@ missingCounts <- function(exprs, matchedCall, env)
 ## call builders read it.
 parametricCovariates <- function(matchedCall, env)
 {
-  expr <- matchedCall[["parametric"]]
+  expr <- parametricEquation(matchedCall[["parametric"]], env)
   if (is.null(expr)) return(list())
-  value <- tryCatch(eval(expr, env), error = function(e) NULL)
-  if (is.language(value)) expr <- value
-  else if (is.character(value) && length(value) == 1L) expr <- tryCatch(str2lang(value), error = function(e) expr)
   names <- tryCatch(parametricVariables(expr)$covariates, error = function(e) character())
   if (length(names) == 0L) return(list())
   structure(lapply(names, as.name), names = paste0("'", names, "'"))

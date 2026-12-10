@@ -312,6 +312,8 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   \code{bartc} uses the \code{stan4bart} package, when available, to fit semi-
   parametric surfaces. Equations can be given as to \code{\link{lm}}. Grouping
   structures are also permitted, and use the syntax of \code{\link[lme4]{lmer}}.
+  The equation enters the response model as written and the propensity score
+  model without the terms that read the treatment, its response.
 
   \code{group.by} with \code{use.ranef} equal to \code{TRUE} is fit the same
   way: the grouping factor becomes a \code{(1 | group.by)} term added to

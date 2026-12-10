@@ -236,6 +236,13 @@
   }
   \subsection{BUG-FIXES}{
     \itemize{
+      \item A \code{parametric} equation that reads the treatment, such as
+            \code{z + (1 | g)}, \code{(1 + z | g)} or \code{x2 + z:x2},
+            stopped with \dQuote{model frame and formula mismatch in
+            model.matrix()} in 1.0-10 with \code{method.trt = "bart"}. It
+            fits, and the propensity score model, whose response is the
+            treatment, leaves out the terms of the equation that read it, so
+            that an equation of the treatment alone gives that model none.
       \item A \code{parametric} equation with missing responses fit, and
             \code{summary} then stopped with \dQuote{non-conformable
             arrays}; the rows are predicted at both treatments, as without a
