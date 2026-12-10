@@ -37,7 +37,11 @@
             is fit as 0 for its first level and 1 for its second, with the
             draws of that 0/1 column, and its levels are kept in
             \code{levels.trt}; \code{predict} codes the treatment of
-            \code{newdata}, a factor or its labels, by them. 1.0-10 stopped on a
+            \code{newdata}, a factor or its labels, by them. A level no row
+            modeled holds, after \code{subset}, is dropped without a message,
+            as \code{glm} drops it, and the second level in use is the treated
+            one, so a subset of a three-arm trial, \code{subset = arm !=
+            "low"}, fits. 1.0-10 stopped on a
             factor treatment on every route, with \dQuote{y must be of type
             real} or \dQuote{subscript out of bounds}. A character treatment
             is refused, with an error that writes the \code{factor} call both

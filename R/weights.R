@@ -203,19 +203,25 @@ treatmentIsBinary <- function(z)
   all(z %in% c(0, 1))
 }
 
-## A two-level factor treatment coded as every fit reads it: 0 for its first
-## level, 1 for its second (the treated one), missing values kept; any other
-## treatment as given, without the AsIs class of I().
-treatmentCoded <- function(z)
+## A factor treatment coded as every fit reads it: 0 for the first of its
+## levels in use, 1 for the second (the treated one), missing values kept, and
+## a row at a level not in use missing; any other treatment as given, without
+## the AsIs class of I(). 'used' defaults to the levels of a two-level factor.
+treatmentCoded <- function(z, used = levels(z))
 {
   if (inherits(z, "AsIs")) class(z) <- setdiff(class(z), "AsIs")
-  if (is.factor(z) && nlevels(z) == 2L) as.numeric(z) - 1 else z
+  if (is.factor(z) && length(used) == 2L && nlevels(z) >= 2L) as.numeric(factor(z, levels = used)) - 1 else z
 }
 
-## The column of data holding a two-level factor treatment coded 0/1, a copy of
-## data in a new frame, where the treatment is one: a variable keeps its name,
-## and an expression of the columns is named by make.names as the response fits
-## name it. NULL for any other treatment.
+## The column of data holding a factor treatment coded 0/1, a copy of data in
+## a new frame, where the treatment is a factor with two levels in use among
+## the rows 'subset' keeps: a variable keeps its name, and an expression of
+## the columns is named by make.names as the response fits name it. A level no
+## row modeled holds is dropped, as glm and lm drop it. Without data, or where
+## data cannot be read by row, the coding is bound in a new frame of the
+## environment, and only where a level is dropped. A 'subset' that reads a
+## variable the coding replaces is read first, on the treatment as given. NULL
+## for any other treatment. The call's levels are the two in use.
 treatmentCodedInData <- function(matchedCall, env)
 {
   z <- tryCatch({
@@ -223,18 +229,42 @@ treatmentCodedInData <- function(matchedCall, env)
     eval(matchedCall[["treatment"]], data, env)
   }, error = function(e) NULL)
   if (inherits(z, "AsIs")) class(z) <- setdiff(class(z), "AsIs")
-  if (!is.factor(z) || nlevels(z) != 2L) return(NULL)
-  result <- list(call = matchedCall, env = env, levels = levels(z))
-  if (is.null(data) || !is.list(data) || NROW(z) != NROW(data)) return(result)
+  if (!is.factor(z) || !is.null(dim(z))) return(NULL)
+  read <- treatmentAndRows(matchedCall, env)
+  modeled <- if (!is.null(read) && length(z) == read$n) z[read$rows] else z
+  used <- levels(droplevels(modeled))
+  if (length(used) != 2L) return(NULL)
+  result <- list(call = matchedCall, env = env, levels = used)
+  byRow <- !is.null(data) && is.list(data) && NROW(z) == NROW(data)
+  if (!byRow && nlevels(z) == 2L) return(result)
   treatment <- matchedCall[["treatment"]]
+  taken <- all.vars(matchedCall)
+  if (byRow) taken <- c(names(data), taken)
   name <- if (is.symbol(treatment)) as.character(treatment) else make.names(paste0(deparse(treatment), collapse = ""))
-  while (!is.symbol(treatment) && name %in% c(names(data), all.vars(matchedCall))) name <- paste0(name, "_")
-  data[[name]] <- treatmentCoded(z)
-  dataName <- "data"
-  while (dataName %in% c(names(data), all.vars(matchedCall))) dataName <- paste0(dataName, "_")
+  while (!is.symbol(treatment) && name %in% taken) name <- paste0(name, "_")
+  taken <- c(taken, name)
+  freeName <- function(name) {
+    while (name %in% taken) name <- paste0(name, "_")
+    taken <<- c(taken, name)
+    name
+  }
   result$env <- new.env(parent = env)
-  result$env[[dataName]] <- data
-  result$call[["data"]] <- as.symbol(dataName)
+  ## the subset as the treatment was given, held under a name of its own
+  if (is.symbol(treatment) && !is.null(matchedCall[["subset"]]) &&
+      name %in% all.vars(matchedCall[["subset"]])) {
+    subsetName <- freeName("subset")
+    result$env[[subsetName]] <- eval(matchedCall[["subset"]], data, env)
+    result$call[["subset"]] <- as.symbol(subsetName)
+  }
+  coded <- treatmentCoded(z, used)
+  if (byRow) {
+    data[[name]] <- coded
+    dataName <- freeName("data")
+    result$env[[dataName]] <- data
+    result$call[["data"]] <- as.symbol(dataName)
+  } else {
+    result$env[[name]] <- coded
+  }
   result$call[["treatment"]] <- as.symbol(name)
   result
 }
@@ -247,9 +277,6 @@ treatmentMessage <- function(z, expr)
   base <- "treatment must be binary and not missing: 0/1 or logical, or a factor of two levels"
   if (anyNA(z))
     return(paste0(base, "; leave such rows out with subset"))
-  if (is.factor(z) && nlevels(droplevels(z)) == 2L)
-    return(paste0(base, "; the levels other than ", paste0("'", levels(droplevels(z)), "'", collapse = " and "),
-                  " hold no row modeled: drop them with droplevels()"))
   if (is.character(z)) {
     values <- sort(unique(z))
     if (length(values) == 2L) {
@@ -608,12 +635,9 @@ stopIfParametricMissing <- function(matchedCall, env, use.ranef)
   if (!is.null(matchedCall[["group.by"]]) && !isTRUE(use.ranef)) exprs <- c(list(group.by = matchedCall[["group.by"]]), exprs)
   counts <- missingCounts(exprs, matchedCall, env)
   if (length(counts) == 0L) return(invisible(NULL))
-  stop("a 'parametric' equation is fit by stan4bart, which leaves out a row with a missing value in it, ",
-       "and that row has no estimate to average: ", missingCountsText(counts),
-       "; leave those rows out with subset, or move the variable to the confounders, where the BART ",
-       "model keeps a row missing it",
-       if ("group.by" %in% names(counts))
-         ", or for group.by pass use.ranef = TRUE, which keeps a row missing its group at a new group",
+  stop("a 'parametric' equation cannot use a row with a missing value, and ", missingCountsText(counts),
+       "; leave those rows out with subset, or move the variable to the confounders",
+       if ("group.by" %in% names(counts)) ", or pass use.ranef = TRUE for group.by",
        call. = FALSE)
 }
 

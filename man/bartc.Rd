@@ -29,7 +29,10 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     A vector of the binary treatment variable, or a reference to \code{data}.
     It is 0 and 1, or logical, or a factor of two levels, the second level
     being the treated group, as \code{\link[stats]{glm}} reads a factor
-    response. A character vector is refused, since which of its values is
+    response. A level that no row modeled holds, after \code{subset}, is
+    dropped without a message, as \code{glm} drops it, and the second level
+    in use is the treated one, so \code{subset = arm != "low"} fits two arms
+    of a three-arm trial. A character vector is refused, since which of its values is
     treated is not stated, and sorting would choose by locale; the error
     writes the \code{factor} call both ways from its values, each saying which
     value it makes the treated one, e.g.
@@ -562,8 +565,8 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
                          written as an expression of the columns is fit as a
                          column of its own, named by \code{make.names}
                          (\code{z...0} for \code{z > 0}), on every route}
-  \item{\code{levels.trt}}{for a treatment that is a factor of two levels, its
-                           levels: it is fit as 0 for the first and 1 for the
+  \item{\code{levels.trt}}{for a treatment that is a factor with two levels in
+                           use, those levels: it is fit as 0 for the first and 1 for the
                            second, and \code{predict} codes the treatment of
                            \code{newdata} by them. Absent for any other treatment}
   \item{\code{newGroup.rsp}}{for a response model fit by \pkg{stan4bart} with

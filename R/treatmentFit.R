@@ -118,10 +118,10 @@ refuseMissingInGLMFrame <- function(glmCall, evalEnv)
   if (!any(incomplete)) return(invisible(NULL))
   ## a term is named by its variables, so log(x1) names x1
   columns <- unique(unlist(lapply(terms[vapply(frame, anyNA, NA)], all.vars)))
-  stop("method.trt = \"glm\" needs complete values, and ", paste0("'", columns, "'", collapse = ", "),
-       if (length(columns) == 1L) " has" else " have", " missing values in ", sum(incomplete),
+  stop("method.trt = \"glm\" cannot use a row with a missing value, and ", paste0("'", columns, "'", collapse = ", "),
+       if (length(columns) == 1L) " is" else " are", " missing in ", sum(incomplete),
        if (sum(incomplete) == 1L) " row" else " rows",
-       "; leave them out with subset, or use method.trt = \"bart\", whose model keeps a row missing a confounder or a group",
+       "; leave them out with subset, or use method.trt = \"bart\"",
        call. = FALSE)
 }
 

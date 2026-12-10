@@ -129,7 +129,9 @@ fitBCF <- function(dbartsDataCall, evalEnv, z, treatmentName,
   subset <- normalizeBCFSubset(subsetValue, length(z), rowNames)
 
   z <- as.vector(z)
-  if (anyNA(z) || !all(z %in% c(0, 1)))
+  ## over the rows kept: a factor treatment's rows at a level it drops are
+  ## coded missing, and are not modeled
+  if (anyNA(z[subset]) || !all(z[subset] %in% c(0, 1)))
     stop("'", treatmentName, "' must be a binary treatment coded 0 and 1")
   if (length(unique(z[subset])) < 2L)
     stop("every observation left after subsetting has '", treatmentName, "' equal to ",

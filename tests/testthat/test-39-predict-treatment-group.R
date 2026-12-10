@@ -237,15 +237,71 @@ test_that("a two-level factor treatment fits as its 0/1 coding on every route, a
   }
 })
 
-test_that("a factor treatment with a level no row holds is refused, naming droplevels", {
+test_that("a factor treatment's levels with no modeled row are dropped, and the second in use is treated", {
   ptData$zf <- factor(ptData$z, levels = c(0, 1, 2), labels = c("control", "treated", "other"))
-  expect_error(ptFit(quote(zf)), paste0("treatment must be binary and not missing: 0/1 or logical, or a factor of two ",
-                                        "levels; the levels other than 'control' and 'treated' hold no row modeled: ",
-                                        "drop them with droplevels()"), fixed = TRUE)
-  ## a level that only rows left out hold
+  numeric <- ptFit(quote(z))
+  expect_silent(fit <- ptFit(quote(zf)))
+  expect_identical(fit$levels.trt, c("control", "treated"))
+  expect_identical(fit$p.score, numeric$p.score)
+  expect_identical(unname(fit$mu.hat.obs), unname(numeric$mu.hat.obs))
+  expect_identical(summary(fit)$estimates, summary(numeric)$estimates)
+  ## the order of the levels in use is kept, whatever the order of the others
+  ptData$zr <- factor(ptData$z, levels = c(1, 2, 0), labels = c("treated", "other", "control"))
+  ptData$zInverse <- 1 - ptData$z
+  fit <- ptFit(quote(zr))
+  inverse <- ptFit(quote(zInverse))
+  expect_identical(fit$levels.trt, c("treated", "control"))
+  expect_identical(fit$p.score, inverse$p.score)
+  expect_identical(unname(fit$mu.hat.cf), unname(inverse$mu.hat.cf))
+  ## a level that only rows left out hold, 
   ptData$zf[1L] <- "other"
-  expect_error(ptFit(quote(zf), subset = quote(-1L)), "drop them with droplevels()", fixed = TRUE)
-  expect_error(ptFit(quote(zf)), "or a factor of two levels$")
+  fit <- ptFit(quote(zf), subset = quote(-1L))
+  expect_identical(fit$levels.trt, c("control", "treated"))
+  expect_identical(fit$p.score, ptFit(quote(z), subset = quote(-1L))$p.score)
+  ## a level in use that is not two is still refused
+  expect_error(ptFit(quote(zf)), "treatment must be binary and not missing: 0/1 or logical, or a factor of two levels$")
+  ptData$zf[1L] <- "treated"
+  expect_error(ptFit(quote(zf), subset = quote(z == 1)), "or a factor of two levels$")
+})
+
+test_that("a subset of a three-arm trial fits, on the bart, bcf and stan4bart routes, as the two arms' 0/1 coding", {
+  ptData$arm <- factor(ifelse(ptData$g == "d", "low", ifelse(ptData$z == 1, "treated", "control")),
+                       levels = c("low", "control", "treated"))
+  routes <- list(list(), list(method.trt = "glm"), list(method.trt = "none"), list(method.rsp = "bcf"))
+  if (requireNamespace("stan4bart", quietly = TRUE) && packageVersion("stan4bart") >= "0.0-14")
+    routes <- c(routes, list(list(group.by = quote(g)), list(parametric = quote(x2)),
+                             list(parametric = quote(x2), method.trt = "none")))
+  for (route in routes) {
+    info <- paste(names(route), unlist(lapply(route, function(x) if (is.character(x)) x else "")), collapse = ",")
+    expected <- do.call(ptFit, c(list(quote(z), subset = quote(g != "d")), route), quote = TRUE)
+    expect_silent(fit <- do.call(ptFit, c(list(quote(arm), subset = quote(arm != "low")), route), quote = TRUE))
+    expect_identical(fit$levels.trt, c("control", "treated"), info = info)
+    expect_identical(fit$name.trt, "arm", info = info)
+    expect_identical(fit$p.score, expected$p.score, info = info)
+    expect_identical(unname(fit$mu.hat.obs), unname(expected$mu.hat.obs), info = info)
+    expect_identical(unname(fit$mu.hat.cf), unname(expected$mu.hat.cf), info = info)
+    expect_identical(summary(fit)$estimates, summary(expected)$estimates, info = info)
+  }
+  ## newdata at the arm left out is not read as an untreated row
+  fit <- ptFit(quote(arm), subset = quote(arm != "low"))
+  newArms <- ptData[1:6, c("x1", "x2", "arm")]
+  expect_equal(dim(predict(fit, newArms[newArms$arm != "low", ], type = "mu")), c(20L, sum(newArms$arm != "low")))
+  expect_error(predict(fit, newArms, type = "mu"), "other than the levels it was fit with, 'control' and 'treated'",
+               fixed = TRUE)
+  expect_error(predict(fit, newArms, type = "y"), "other than the levels it was fit with", fixed = TRUE)
+  ## without data
+  y <- ptData$y
+  x1 <- ptData$x1
+  arm <- ptData$arm
+  fitNoData <- bartc(y, arm, x1, subset = arm != "low", n.samples = 20L, n.burn = 10L, n.trees = 10L, n.chains = 1L,
+                     n.threads = 1L, seed = 3L, verbose = FALSE)
+  z <- ptData$z
+  g <- ptData$g
+  expected <- bartc(y, z, x1, subset = g != "d", n.samples = 20L, n.burn = 10L, n.trees = 10L, n.chains = 1L,
+                    n.threads = 1L, seed = 3L, verbose = FALSE)
+  expect_identical(fitNoData$levels.trt, c("control", "treated"))
+  expect_identical(fitNoData$p.score, expected$p.score)
+  expect_identical(unname(fitNoData$mu.hat.obs), unname(expected$mu.hat.obs))
 })
 
 test_that("bcf fits a two-level factor treatment as its 0/1 coding", {

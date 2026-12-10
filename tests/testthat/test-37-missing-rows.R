@@ -19,17 +19,17 @@ mvFit <- function(...) eval(as.call(c(list(quote(bartc), quote(y), quote(z)), li
 test_that("method.trt = \"glm\" refuses a missing value before any fit, naming the variable", {
   d <- mvWith("x1"); dg <- mvWith("g")
   expect_error(mvFit(quote(x1 + x2), data = quote(d), method.trt = "glm"),
-               "method.trt = \"glm\" needs complete values, and 'x1' has missing values in 3 rows; leave them out with subset",
+               "method.trt = \"glm\" cannot use a row with a missing value, and 'x1' is missing in 3 rows; leave them out with subset, or use method.trt = \"bart\"",
                fixed = TRUE)
   ## a grouping factor entered as a fixed effect is a variable of the glm
   expect_error(mvFit(quote(x1 + x2), data = quote(dg), group.by = quote(g), use.ranef = FALSE, method.trt = "glm"),
-               "'g' has missing values in 3 rows", fixed = TRUE)
+               "'g' is missing in 3 rows", fixed = TRUE)
   ## counted over the rows subset keeps; a missing value in subset drops its
   ## row, as the fit's frame does
   expect_error(mvFit(quote(x1 + x2), data = quote(d), subset = quote(c(1:4, NA, 6:60)), method.trt = "glm"),
-               "'x1' has missing values in 3 rows", fixed = TRUE)
+               "'x1' is missing in 3 rows", fixed = TRUE)
   expect_error(mvFit(quote(x1 + x2), data = quote(d), subset = quote(c(1:8, NA, 10:60)), method.trt = "glm"),
-               "'x1' has missing values in 2 rows", fixed = TRUE)
+               "'x1' is missing in 2 rows", fixed = TRUE)
   ## the rows left out with subset fit, on the rows kept
   fit <- mvFit(quote(x1 + x2), data = quote(d), subset = quote(-mvMissing), method.trt = "glm")
   expect_equal(length(fitted(fit, "p.score")), mvN - length(mvMissing))
@@ -42,7 +42,7 @@ test_that("method.trt = \"glm\" refuses a missing value before any fit, naming t
   expect_false(anyNA(fitted(fit, "p.score")))
   ## a term is named by its variables
   expect_error(mvFit(quote(log(abs(x1)) + x2), data = quote(d), method.trt = "glm"),
-               "and 'x1' has missing values in 3 rows", fixed = TRUE)
+               "and 'x1' is missing in 3 rows", fixed = TRUE)
 })
 
 test_that("method.trt = \"glm\" fits a parametric equation as glm terms", {
@@ -59,7 +59,8 @@ test_that("method.trt = \"glm\" fits a parametric equation as glm terms", {
 
 test_that("a missing covariate of a parametric equation is refused before any fit, naming it", {
   d <- mvWith("x2")
-  message <- "a 'parametric' equation is fit by stan4bart, which leaves out a row with a missing value in it"
+  message <- paste0("a 'parametric' equation cannot use a row with a missing value, and 'x2' is missing in 3 rows; ",
+                    "leave those rows out with subset, or move the variable to the confounders")
   expect_error(mvFit(quote(x1), parametric = quote(x2), data = quote(d)), message, fixed = TRUE)
   expect_error(mvFit(quote(x1), parametric = quote(x2), data = quote(d)), "'x2' is missing in 3 rows", fixed = TRUE)
   expect_error(mvFit(quote(x1), parametric = quote(x2), data = quote(d), method.trt = "none"), message, fixed = TRUE)
@@ -103,22 +104,41 @@ test_that("a parametric equation with method.trt = \"glm\" fits", {
 
 test_that("a missing group that is a fixed effect beside a parametric equation is refused, naming it", {
   dg <- mvWith("g")
-  message <- paste0("a 'parametric' equation is fit by stan4bart, which leaves out a row with a missing value in it, ",
-                    "and that row has no estimate to average: group.by is missing in 3 rows")
+  message <- paste0("a 'parametric' equation cannot use a row with a missing value, and group.by is missing in 3 rows; ",
+                    "leave those rows out with subset, or move the variable to the confounders, ",
+                    "or pass use.ranef = TRUE for group.by")
   expect_error(mvFit(quote(x1), data = quote(dg), group.by = quote(g), use.ranef = FALSE, parametric = quote(x2)),
                message, fixed = TRUE)
-  expect_error(mvFit(quote(x1), data = quote(dg), group.by = quote(g), use.ranef = FALSE, parametric = quote(x2)),
-               "or for group.by pass use.ranef = TRUE", fixed = TRUE)
+  error <- tryCatch(mvFit(quote(x1), data = quote(dg), group.by = quote(g), use.ranef = FALSE, parametric = quote(x2)),
+                    error = conditionMessage)
+  expect_identical(error, message)
   ## counted over the rows subset keeps; a missing value in subset drops its row
   expect_error(mvFit(quote(x1), data = quote(dg), group.by = quote(g), use.ranef = FALSE, parametric = quote(x2),
                      subset = quote(c(1:4, NA, 6:60))), message, fixed = TRUE)
   ## method.trt = "glm" fits the group by glmer, which needs it
   expect_error(mvFit(quote(x1 + x2), data = quote(dg), group.by = quote(g), method.trt = "glm"),
-               "method.trt = \"glm\" needs complete values, and 'g' has missing values in 3 rows", fixed = TRUE)
+               paste0("method.trt = \"glm\" cannot use a row with a missing value, and 'g' is missing in 3 rows; ",
+                      "leave them out with subset, or use method.trt = \"bart\""), fixed = TRUE)
   ## a fixed effect of a dbarts fit keeps the rows
   fit <- mvFit(quote(x1 + x2), data = quote(dg), group.by = quote(g), use.ranef = FALSE)
   expect_equal(length(fitted(fit, "mu.obs")), mvN)
   expect_false(anyNA(summary(fit)$estimates))
+})
+
+test_that("a glmer propensity fit given a missing group at predict refuses it in plain words", {
+  fit <- mvFit(quote(x1 + x2), data = quote(mvData), group.by = quote(g), method.trt = "glm", keepTrees = TRUE)
+  newdata <- mvData[1:5, ]
+  newdata$g[c(2L, 4L)] <- NA
+  one <- newdata
+  one$g[4L] <- one$g[1L]
+  for (type in c("p.score", "mu")) {
+    expect_error(predict(fit, newdata, type = type),
+                 paste0("method.trt = \"glm\" cannot use a row with a missing group, and group.by is missing in 2 rows ",
+                        "of newdata; leave such rows out, or fit with method.trt = \"bart\""), fixed = TRUE)
+    expect_error(predict(fit, one, type = type), "group.by is missing in 1 row of newdata", fixed = TRUE)
+  }
+  ## complete rows predict
+  expect_equal(length(predict(fit, mvData[1:5, ], type = "p.score")), 5L)
 })
 
 test_that("a missing value in a logical subset drops its row on every route, as in lm", {

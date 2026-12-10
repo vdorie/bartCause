@@ -266,6 +266,10 @@ predict.bartcFit <-
         x.new.g <- x.new
         if (use.ranef) {
           # uses lmer
+          if (anyNA(group.by))
+            stop("method.trt = \"glm\" cannot use a row with a missing group, and group.by is missing in ",
+                 sum(is.na(group.by)), if (sum(is.na(group.by)) == 1L) " row" else " rows",
+                 " of newdata; leave such rows out, or fit with method.trt = \"bart\"", call. = FALSE)
           x.new.g[[names(object$fit.trt@flist)]] <- group.by
           p.score <- predict(object$fit.trt, x.new.g, type = "response", ...)
         } else {
