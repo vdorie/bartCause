@@ -78,6 +78,8 @@ refit(object, newresp, \dots)
     given, they are read as \code{bartc} reads \code{group.by}: its expression in the fit's call, evaluated within
     \code{newdata} first, then where \code{predict} is called. A fit made with \code{keepCall = FALSE} has no
     expression to read: pass the groups, and leave a grouping column fit as a fixed effect out of \code{newdata}.
+    A missing group of a fit by \pkg{stan4bart} is a new group, its effects drawn from the fitted distribution of
+    the groups in each posterior draw, the same draw at both treatments.
   }
   \item{commonSup.rule, commonSup.cut}{As in \code{\link{bartc}}.}
   \item{\dots}{

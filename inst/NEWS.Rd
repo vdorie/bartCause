@@ -214,14 +214,24 @@
             of the estimate. \code{method.trt = "glm"} still needs complete
             values: a missing one is now refused before the fit, with the name
             of its variable.
-      \item A row missing a variable of a \code{parametric} equation, or its
-            group where \pkg{stan4bart} fits the group (\code{group.by} with
-            \code{use.ranef = TRUE}, any \code{group.by} beside a
-            \code{parametric} equation, or a grouping factor of the equation),
-            is refused before any fit, with the name of the variable; leave
-            those rows out with \code{subset}. 1.0-10 stopped with an error
-            such as \dQuote{non-conformable arrays} or \dQuote{missing value
-            where TRUE/FALSE needed}.
+      \item A row missing only its group, where \pkg{stan4bart} fits the
+            group as varying (\code{group.by} with \code{use.ranef = TRUE},
+            or a grouping factor of a \code{parametric} equation), is kept:
+            in each posterior draw its group's effects are drawn from the
+            fitted distribution of the groups, as for a new group, the same
+            draw at both treatments, and kept with the fit so that every read
+            agrees. A continuous effect is then that of the population level;
+            a binary one is not, as the group's effect does not cancel.
+            \code{predict} draws a missing group in \code{newdata} the same
+            way, anew at each call. A row missing its \code{group.by}, on any
+            route, is in no group's estimate of \code{group.effects}, and in
+            the total. 1.0-10 stopped with an error such as \dQuote{missing
+            value where TRUE/FALSE needed} or \dQuote{x dim mismatch} on every
+            route. The group is still needed by \code{method.trt = "glm"}, as
+            are a variable of a \code{parametric} equation and a
+            \code{group.by} with \code{use.ranef = FALSE} beside one: a
+            missing one is refused before any fit, with the name of the
+            variable; leave those rows out with \code{subset}.
     }
   }
   \subsection{BUG-FIXES}{

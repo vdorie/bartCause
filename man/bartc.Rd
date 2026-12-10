@@ -316,10 +316,11 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   \code{group.by} with \code{use.ranef} equal to \code{TRUE} is fit the same
   way: the grouping factor becomes a \code{(1 | group.by)} term added to
   whatever \code{parametric} equation is supplied, so the two can be given
-  together. Crossvalidation and missing values in the \code{parametric}
-  equation or the group are not available for these models (see
-  \sQuote{Missing Data}), and the sampling arguments are translated onto
-  \code{stan4bart}'s - see \sQuote{Special Arguments}.
+  together. Crossvalidation and missing values in the covariates of the
+  \code{parametric} equation are not available for these models, while a row
+  missing its group is kept (see \sQuote{Missing Data}), and the sampling
+  arguments are translated onto \code{stan4bart}'s - see \sQuote{Special
+  Arguments}.
   
   \strong{Generics}
   
@@ -476,15 +477,30 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   compatible with response method \code{"tmle"}.
 
   Semiparametric fits - a \code{parametric} equation, or \code{group.by} with
-  \code{use.ranef} equal to \code{TRUE} - are made by \pkg{stan4bart}, which
-  cannot predict a row missing a variable of the \code{parametric} equation
-  or its group, so such a row has no estimate and is refused before any fit.
-  Leave the incomplete rows out with \code{subset}, or move a variable of the
-  \code{parametric} equation to the confounders. Without a \code{parametric}
-  equation, \code{use.ranef = FALSE} enters the grouping factor as a fixed
-  effect in a \pkg{dbarts} fit, which keeps rows missing it. These fits
-  predict a missing response only when the treatment is a column of
-  \code{data}.
+  \code{use.ranef} equal to \code{TRUE} - are made by \pkg{stan4bart}. A row
+  missing its group, the \code{group.by} of a varying intercept or a grouping
+  factor of the \code{parametric} equation, is kept: its group is unknown, so
+  in each posterior draw its group's effects are drawn from the fitted
+  distribution of the groups, as for a new group, and the same draw is used at
+  both treatments, in the response model and in a propensity score model fit
+  by \code{method.trt = "bart"}. The draws are made once, when the fit is made,
+  and kept in it, so every read of the fit agrees. On a continuous response
+  the group's intercept cancels from the row's treatment effect; on a binary
+  one it does not. With \code{group.effects = TRUE} such a row is in no
+  group's estimate, and is in the total. \code{predict} reads a missing group
+  in \code{newdata} the same way, drawing it anew at each call.
+
+  What still needs complete values, refused before any fit with the name of
+  the variable: a covariate of the \code{parametric} equation, which
+  \pkg{stan4bart} cannot predict without (move it to the confounders, or leave
+  its rows out with \code{subset}); \code{group.by} entered as a fixed effect
+  (\code{use.ranef = FALSE}) beside a \code{parametric} equation, which makes
+  it such a covariate; any variable of a propensity score model fit by
+  \code{method.trt = "glm"}, the group included; and the treatment. Without a
+  \code{parametric} equation, \code{use.ranef = FALSE} enters the grouping
+  factor as a fixed effect in a \pkg{dbarts} fit, which keeps a row missing it
+  as it keeps a row missing a confounder. The semiparametric fits predict a
+  missing response only when the treatment is a column of \code{data}.
 }
 \value{
   \code{bartc} returns an object of class \code{bartcFit}. Information about the
@@ -531,6 +547,14 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
                            levels: it is fit as 0 for the first and 1 for the
                            second, and \code{predict} codes the treatment of
                            \code{newdata} by them. Absent for any other treatment}
+  \item{\code{newGroup.rsp}, \code{newGroup.trt}}{for a response model, or a
+                           propensity score model, fit by \pkg{stan4bart} with
+                           a row it is given at a new group (see
+                           \sQuote{Missing Data}): a list of \code{missing},
+                           marking the rows modeled that are missing their
+                           group, \code{rows}, the rows of the fit's test data
+                           at a new group, and \code{draws}, the draws kept for
+                           those rows. Absent otherwise}
   \item{\code{name.p.score}}{character string giving the name of the propensity
                              score variable in the data of \code{fit.rsp}, or
                              \code{NULL} when the response model has no
