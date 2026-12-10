@@ -379,14 +379,38 @@ rowsMissingGroup <- function(frame, formula)
   unname(rowSums(is.na(frame[groups])) > 0L)
 }
 
+## Refuses a row of 'frame' missing a grouping variable of 'formula' that the
+## formula also reads outside its groups, as a confounder of the bart() part or
+## a covariate of the equation: stan4bart leaves the row out of the fit and
+## draws its group as a new one, but the rest of the model has no value for it,
+## and learns no route for a missing one, the rows missing it being out of the
+## fit.
+stopIfGroupReadElsewhere <- function(frame, formula)
+{
+  read <- parametricVariables(formula[[length(formula)]])
+  covariates <- if ("." %in% read$covariates) names(frame) else read$covariates
+  shared <- intersect(intersect(read$groups, covariates), names(frame))
+  counts <- vapply(shared, function(name) sum(is.na(frame[[name]])), 0L)
+  counts <- counts[counts > 0L]
+  if (length(counts) == 0L) return(invisible(NULL))
+  names(counts) <- paste0("'", names(counts), "'")
+  stop(missingCountsText(counts), ", which the model reads as a group and as a confounder or covariate: a row ",
+       "missing its group is fit at a new group, but the rest of the model has no value for it; leave those rows ",
+       "out with subset, or take it out of the confounders", call. = FALSE)
+}
+
 ## 'frame' with each row missing a variable of a grouping factor of 'formula'
 ## given a value of that variable that no other row holds, nor any of 'held',
 ## the levels of a fit's groups, so that a model with a varying intercept or
 ## slope reads the row as at a new group. A numeric variable is numbered above
-## every value of either, a factor or character one given labels they lack.
+## every value of either, a factor or character one given labels they lack. A
+## grouping variable the formula reads elsewhere too keeps its missing value,
+## which the rest of the model has no route for (stopIfGroupReadElsewhere).
 withNewGroups <- function(frame, formula, held = character())
 {
-  groups <- intersect(parametricVariables(formula[[length(formula)]])$groups, names(frame))
+  read <- parametricVariables(formula[[length(formula)]])
+  groups <- intersect(setdiff(read$groups, if ("." %in% read$covariates) names(frame) else read$covariates),
+                      names(frame))
   for (name in groups) {
     x <- frame[[name]]
     missing <- which(is.na(x))

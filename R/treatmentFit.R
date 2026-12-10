@@ -251,6 +251,7 @@ getBartTreatmentFit <- function(response, treatment, confounders, parametric, da
   if (bartMethod %in% "stan4bart") {
     dataValue <- eval(bartCall$data, envir = evalEnv)
     modeled <- dataValue[callRows(bartCall, dataValue, evalEnv), , drop = FALSE]
+    stopIfGroupReadElsewhere(modeled, bartCall[[2L]])
     missingGroup <- rowsMissingGroup(modeled, bartCall[[2L]])
     if (any(missingGroup)) {
       testEnv <- new.env(parent = evalEnv)

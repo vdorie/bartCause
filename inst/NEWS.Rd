@@ -227,10 +227,10 @@
             route, is in no group's estimate of \code{group.effects}, and in
             the total. 1.0-10 stopped with an error such as \dQuote{missing
             value where TRUE/FALSE needed} or \dQuote{x dim mismatch} on every
-            route. The group is still needed by \code{method.trt = "glm"}, as
-            are a variable of a \code{parametric} equation and a
-            \code{group.by} with \code{use.ranef = FALSE} beside one: a
-            missing one is refused before any fit, with the name of the
+            route. The group is still needed by \code{method.trt = "glm"} and
+            where it is also a confounder, as are a variable of a
+            \code{parametric} equation and a \code{group.by} with
+            \code{use.ranef = FALSE} beside one: a missing one is refused before any fit, with the name of the
             variable; leave those rows out with \code{subset}.
     }
   }

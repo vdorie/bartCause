@@ -496,7 +496,10 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   its rows out with \code{subset}); \code{group.by} entered as a fixed effect
   (\code{use.ranef = FALSE}) beside a \code{parametric} equation, which makes
   it such a covariate; any variable of a propensity score model fit by
-  \code{method.trt = "glm"}, the group included; and the treatment. Without a
+  \code{method.trt = "glm"}, the group included; a group that is also a
+  confounder or a covariate of the \code{parametric} equation, as the rows
+  missing it are out of the fit and the rest of the model learns no value for
+  them; and the treatment. Without a
   \code{parametric} equation, \code{use.ranef = FALSE} enters the grouping
   factor as a fixed effect in a \pkg{dbarts} fit, which keeps a row missing it
   as it keeps a row missing a confounder. The semiparametric fits predict a

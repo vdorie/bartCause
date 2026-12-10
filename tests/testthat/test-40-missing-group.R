@@ -166,6 +166,29 @@ test_that("the rows a stan4bart fit models are counted over the subset", {
   expect_false(anyNA(summary(fit)$estimates))
 })
 
+test_that("a missing group that is also a confounder is refused before any fit, naming it", {
+  skip_if_not_installed("stan4bart", "0.0-14")
+  ## the rows missing it are out of the fit, so the BART part learns no route
+  ## for its missing value
+  message <- paste0("'g' is missing in 4 rows, which the model reads as a group and as a confounder or covariate")
+  for (method.trt in c("none", "bart")) {
+    expect_error(bartc(y, z, x1 + x2 + g, data = mgData, group.by = g, method.trt = method.trt, n.samples = 20L,
+                       n.burn = 10L, n.trees = 10L, n.chains = 2L, n.threads = 1L, seed = 4L, verbose = FALSE),
+                 message, fixed = TRUE, info = method.trt)
+  }
+  expect_error(bartc(y, z, x1 + x2, data = mgData, parametric = g + (1 | g), method.trt = "none", n.samples = 20L,
+                     n.burn = 10L, verbose = FALSE),
+               "'g' is missing in 4 rows", fixed = TRUE)
+  ## the rows left out with subset fit, and predict leaves the BART part to
+  ## refuse a missing value it has no route for
+  fit <- bartc(y, z, x1 + x2 + g, data = mgData, group.by = g, subset = !is.na(g), n.samples = 20L, n.burn = 10L,
+               n.trees = 10L, n.chains = 2L, n.threads = 1L, seed = 4L, verbose = FALSE, keepTrees = TRUE)
+  expect_false(anyNA(summary(fit)$estimates))
+  for (type in c("mu", "p.score"))
+    expect_error(predict(fit, mgData[1:4, ], type = type), "test predictors have missing values in 'g'", fixed = TRUE,
+                 info = type)
+})
+
 test_that("a row missing a grouping variable is given a level no row holds", {
   frame <- data.frame(g = factor(c("a", NA, "new.g.2")), h = c("x", "y", NA), k = c(1, NA, 3), x = c(NA, 1, 2))
   formula <- y ~ x + (1 | g) + (1 | h:k)

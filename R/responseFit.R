@@ -120,6 +120,7 @@ getStan4BartResponseFit <- function(response, treatment, confounders, parametric
   rows <- callRows(stan4bartCall, dataValue, evalEnv)
   missingRows <- missingRows[rows]
   modeled <- dataValue[rows, , drop = FALSE]
+  stopIfGroupReadElsewhere(modeled, stan4bartCall[[2L]])
   missingGroup <- rowsMissingGroup(modeled, stan4bartCall[[2L]])
   outOfFit <- missingRows | missingGroup
   if (!any(outOfFit)) {
