@@ -295,7 +295,7 @@ predict.bartcFit <-
       }
       if (inherits(object$fit.trt, "stan4bartFit")) {
         # stan4bart returns n.obs x n.samples x n.chains
-        p.score <- predict(object$fit.trt, withNewGroups(x.new.trt, formula(object$fit.trt)), combine_chains = FALSE, ...)
+        p.score <- predict(object$fit.trt, withNewGroups(x.new.trt, formula(object$fit.trt), fittedGroupLevels(object$fit.trt)), combine_chains = FALSE, ...)
         p.score <- aperm(p.score, c(3L, 2L, 1L))
       } else {
         p.score <- predict(object$fit.trt, x.new.trt, combineChains = FALSE, ...)
@@ -337,7 +337,8 @@ predict.bartcFit <-
   ## stan4bart draws from the fitted distribution of the groups, as bartc draws
   ## those of a row it fits that is missing its group
   if (inherits(predictArgs[[1L]], "stan4bartFit"))
-    predictArgs[[2L]] <- withNewGroups(predictArgs[[2L]], formula(predictArgs[[1L]]))
+    predictArgs[[2L]] <- withNewGroups(predictArgs[[2L]], formula(predictArgs[[1L]]),
+                                       fittedGroupLevels(predictArgs[[1L]]))
   
   if (type %in% c("mu", "y")) {
     if (is.null(x.new[[object$name.trt]]) || anyNA(x.new[[object$name.trt]]))

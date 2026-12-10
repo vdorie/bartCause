@@ -165,4 +165,34 @@ test_that("a row missing a grouping variable is given a level no row holds", {
   expect_equal(result$h, c("x", "y", "new.h.3"))
   expect_equal(result$k, c(1, 4, 3))
   expect_identical(result$x, frame$x)
+  ## nor any level of the fit's groups
+  result <- bartCause:::withNewGroups(frame, formula, held = c("a", "new.g.2.", "7"))
+  expect_equal(as.character(result$g), c("a", "new.g.2..", "new.g.2"))
+  expect_equal(result$k, c(1, 8, 3))
+})
+
+test_that("a numeric grouping variable puts a row missing it at a new group, not one of the fit's", {
+  skip_if_not_installed("stan4bart", "0.0-14")
+  d <- mgData
+  d$g <- as.integer(d$g)
+  ## the propensity model's test rows are the missing ones alone, numbered
+  ## among every row it models
+  fit <- bartc(y, z, x1 + x2, data = d, parametric = (1 | g), n.samples = 20L, n.burn = 10L, n.trees = 10L,
+               n.chains = 2L, n.threads = 1L, seed = 4L, verbose = FALSE, keepTrees = TRUE)
+  expect_identical(which(fit$newGroup.trt$missing), mgMissing)
+  expect_false(anyNA(fit$p.score))
+  expect_false(any(fit$fit.trt$test$reTrms$flist$g %in% levels(fit$fit.trt$reTrms$flist$g)))
+  ## predict numbers a missing group above the fit's, drawn anew at each call
+  newdata <- d[1:2, ]
+  newdata$g <- c(1L, NA)
+  inGroup2 <- newdata
+  inGroup2$g[2L] <- 2L
+  set.seed(1)
+  first <- predict(fit, newdata, type = "mu")
+  second <- predict(fit, newdata, type = "mu")
+  expect_true(all(first[, 2L] != second[, 2L]))
+  expect_identical(first[, 1L], second[, 1L])
+  expect_true(all(first[, 2L] != predict(fit, inGroup2, type = "mu")[, 2L]))
+  p.score <- predict(fit, newdata, type = "p.score")
+  expect_true(all(p.score[, 2L] != predict(fit, inGroup2, type = "p.score")[, 2L]))
 })

@@ -245,7 +245,8 @@ getBartTreatmentFit <- function(response, treatment, confounders, parametric, da
     bartCall <- optimizeBARTCall(bartCall, evalEnv)
   
   ## stan4bart leaves out a row missing a group it fits; its scores are those
-  ## of its test row, at a new group of its own
+  ## of its test row, at a new group of its own, numbered among every row
+  ## modeled so that it is none of the fit's
   missingGroup <- NULL
   if (bartMethod %in% "stan4bart") {
     dataValue <- eval(bartCall$data, envir = evalEnv)
@@ -255,7 +256,7 @@ getBartTreatmentFit <- function(response, treatment, confounders, parametric, da
       testEnv <- new.env(parent = evalEnv)
       testName <- "test"
       while (testName %in% c(names(dataValue), all.vars(bartCall))) testName <- paste0(testName, "_")
-      testEnv[[testName]] <- withNewGroups(modeled[missingGroup, , drop = FALSE], bartCall[[2L]])
+      testEnv[[testName]] <- withNewGroups(modeled, bartCall[[2L]])[missingGroup, , drop = FALSE]
       bartCall$test <- as.symbol(testName)
       evalEnv <- testEnv
     }

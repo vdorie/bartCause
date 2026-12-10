@@ -380,9 +380,11 @@ rowsMissingGroup <- function(frame, formula)
 }
 
 ## 'frame' with each row missing a variable of a grouping factor of 'formula'
-## given a value of that variable that no other row holds, so that a model
-## with a varying intercept or slope reads the row as at a new group.
-withNewGroups <- function(frame, formula)
+## given a value of that variable that no other row holds, nor any of 'held',
+## the levels of a fit's groups, so that a model with a varying intercept or
+## slope reads the row as at a new group. A numeric variable is numbered above
+## every value of either, a factor or character one given labels they lack.
+withNewGroups <- function(frame, formula, held = character())
 {
   groups <- intersect(parametricVariables(formula[[length(formula)]])$groups, names(frame))
   for (name in groups) {
@@ -390,11 +392,11 @@ withNewGroups <- function(frame, formula)
     missing <- which(is.na(x))
     if (length(missing) == 0L) next
     if (is.numeric(x)) {
-      x[missing] <- max(c(0, x), na.rm = TRUE) + seq_along(missing)
+      x[missing] <- max(c(0, x, suppressWarnings(as.numeric(held))), na.rm = TRUE) + seq_along(missing)
     } else {
-      held <- if (is.factor(x)) levels(x) else unique(as.character(x))
+      taken <- c(held, if (is.factor(x)) levels(x) else unique(as.character(x)))
       new <- paste0("new.", name, ".", missing)
-      while (any(new %in% held)) new <- paste0(new, ".")
+      while (any(new %in% taken)) new <- paste0(new, ".")
       if (is.factor(x)) levels(x) <- c(levels(x), new) else x <- as.character(x)
       x[missing] <- new
     }
@@ -402,6 +404,10 @@ withNewGroups <- function(frame, formula)
   }
   frame
 }
+
+## The levels of the groups of a stan4bart fit, which a new group's value avoids.
+fittedGroupLevels <- function(fit)
+  unlist(lapply(fit$reTrms$flist, levels), use.names = FALSE)
 
 ## For each of 'exprs', a named list of expressions read within data first,
 ## the number of rows 'subset' keeps where its value is missing, those with
