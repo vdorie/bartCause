@@ -220,8 +220,10 @@ test_that("the rows a stan4bart fit models are counted over the subset, read bef
   for (route in names(mgRoutes)) {
     fit <- do.call(mgFit, c(list("y", subset = quote(!is.na(g))), mgRoutes[[route]]), quote = TRUE)
     expect_equal(length(fit$missingRows), mgN - length(mgMissing), info = route)
-    expect_equal(levels(fit$fit.rsp$reTrms$flist$g), letters[1:5], info = route)
-    if (route != "none") expect_equal(levels(fit$fit.trt$reTrms$flist$g), letters[1:5], info = route)
+    ## no row modeled is missing its group, so the groups read the variable
+    expect_null(fit$groupColumns, info = route)
+    expect_equal(levels(fit$fit.rsp$reTrms$flist[["g"]]), letters[1:5], info = route)
+    if (route != "none") expect_equal(levels(fit$fit.trt$reTrms$flist[["g"]]), letters[1:5], info = route)
   }
 })
 
