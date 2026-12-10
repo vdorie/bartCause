@@ -695,24 +695,19 @@ refit.bartcFit <- function(object, newresp = NULL,
   
   
   treatmentRows <- object$trt > 0
-  responseIsStan4Bart <- inherits(object$fit.rsp, "stan4bartFit")
-  y.rsp   <- if (responseIsStan4Bart) object$fit.rsp$y       else object$data.rsp@y
+  ## the estimators below run over every row, as in the response fits, the
+  ## response of a row out of the fit missing
+  y.rsp <- observedResponse(object)
   ## not 'weights', which with(object, ...) below would shadow
   pop <- populationWeights(object)
   
-  ## the fit keeps the response of the complete rows only, while the
-  ## estimators below run over every row, as in the response fits; a fit made
-  ## before the population weights were stored kept theirs for the complete
-  ## rows only too
-  if (object$method.rsp %in% c("p.weight", "tmle") && any(object$missingRows) && length(y.rsp) < length(object$trt)) {
-    if (!is.null(pop) && !populationWeightsAreStored(object))
-      stop("refit of a weighted '", object$method.rsp, "' fit with missing responses is not supported, ",
-           "as the fit does not keep the weights of the rows with a missing response; ",
-           "call bartc again with the new common support rule instead")
-    y.all <- rep_len(NA_real_, length(object$trt))
-    y.all[!object$missingRows] <- y.rsp
-    y.rsp <- y.all
-  }
+  ## a fit made before the population weights were stored kept them for the
+  ## rows with a response only
+  if (object$method.rsp %in% c("p.weight", "tmle") && any(object$missingRows) && !is.null(pop) &&
+      !populationWeightsAreStored(object))
+    stop("refit of a weighted '", object$method.rsp, "' fit with missing responses is not supported, ",
+         "as the fit does not keep the weights of the rows with a missing response; ",
+         "call bartc again with the new common support rule instead")
   
   group.effects <- if (!is.null(object[["group.effects"]])) object[["group.effects"]] else FALSE
   group.by <- if (!is.null(object[["group.by"]])) object[["group.by"]] else NULL

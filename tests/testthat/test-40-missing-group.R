@@ -99,6 +99,16 @@ test_that("a row missing its group and its response is predicted at a new group"
   expect_identical(extract(fit, "sate"), extract(fit, "sate"))
 })
 
+test_that("refit of a fit with a row missing its group reads each row's own response", {
+  skip_if_not_installed("stan4bart", "0.0-14")
+  for (method in c("p.weight", "tmle")) {
+    fit <- suppressWarnings(mgFit("y", group.by = quote(g), method.rsp = method))
+    direct <- suppressWarnings(mgFit("y", group.by = quote(g), method.rsp = method, commonSup.rule = "sd"))
+    refitted <- suppressWarnings(refit(fit, commonSup.rule = "sd"))
+    expect_equal(summary(refitted)$estimates, summary(direct)$estimates, info = method)
+  }
+})
+
 test_that("plot_support lays out a row missing its group", {
   skip_if_not_installed("stan4bart", "0.0-14")
   fit <- mgFit("y", group.by = quote(g), commonSup.rule = "sd")
