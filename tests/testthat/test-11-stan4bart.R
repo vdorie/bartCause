@@ -175,7 +175,7 @@ test_that("dbarts sampling arguments reach stan4bart", {
   expect_equal(dim(fit$mu.hat.obs), c(3L, 8L, nrow(test.df)))
 })
 
-test_that("stan4bart runs chains in parallel only when the cluster is repaid", {
+test_that("stan4bart runs as many chains at once as n.threads allows, and is handed no seed", {
   mapArgs <- function(...)
     bartCause:::addStan4BartSamplingArguments(
       quote(stan4bart::stan4bart(y ~ bart(x))),
@@ -191,17 +191,18 @@ test_that("stan4bart runs chains in parallel only when the cluster is repaid", {
   small <- mapArgs(n.samples = 100L, n.burn = 100L, n.chains = 4L, n.threads = 4L)
   expect_equal(small[["iter"]], 200L)
   expect_equal(small[["chains"]], 4L)
-  expect_null(small[["cores"]])
-  
-  large <- mapArgs(n.samples = 500L, n.burn = 500L, n.chains = 4L, n.threads = 4L)
-  expect_equal(large[["cores"]], 4L)
-  # a clustered fit is seeded so that it stays reproducible under set.seed
-  expect_true(is.integer(large[["seed"]]))
-  
-  expect_null(mapArgs(n.samples = 500L, n.burn = 500L, n.chains = 4L,
-                      n.threads = 1L)[["cores"]])
-  expect_null(mapArgs(n.samples = 500L, n.burn = 500L, n.chains = 1L,
-                      n.threads = 4L)[["cores"]])
+  expect_identical(small[["cores"]], 4L)
+  # stan4bart draws its own seed from R's generator, so set.seed governs
+  expect_null(small[["seed"]])
+
+  expect_identical(mapArgs(n.chains = 4L, n.threads = 2L)[["cores"]], 2L)
+  expect_identical(mapArgs(n.chains = 4L, n.threads = 1L)[["cores"]], 1L)
+  expect_identical(mapArgs(n.chains = 1L, n.threads = 4L)[["cores"]], 1L)
+  expect_identical(mapArgs(n.chains = 4L, n.threads = NA)[["cores"]], 1L)
+  # cores written in stan4bart's own vocabulary wins
+  expect_identical(bartCause:::addStan4BartSamplingArguments(
+    quote(stan4bart::stan4bart(y ~ bart(x), cores = 3L)), quote(f(n.chains = 4L, n.threads = 4L)),
+    environment())[["cores"]], 3L)
   
   # n.thin is stan4bart's skip: transitions per kept draw; dbarts keeps
   # n.samples %/% n.thin of the draws asked for, so stan4bart is asked for that many
@@ -392,4 +393,22 @@ test_that("a short stan4bart fit reaches bartc without a mixing warning", {
   # stan4bart reports the R-hats in the fit and warns of nothing
   expect_equal(length(warned), 0L)
   expect_true(!is.null(fit$fit.rsp$mixing))
+})
+
+test_that("a stan4bart fit seeded by set.seed alone is reproducible, with one chain and with two", {
+  skip_if_not_installed("stan4bart")
+  fit <- function(...) {
+    set.seed(11)
+    bartc(y, z, X1 + X2 + X3, data = test.df, verbose = FALSE, n.samples = 10L, n.burn = 5L, n.trees = 10L,
+          n.threads = 2L, ...)
+  }
+  for (n.chains in c(1L, 2L)) for (route in list(list(group.by = quote(g.1)), list(parametric = quote((1 | g.1))))) {
+    info <- paste(names(route), n.chains, "chains")
+    fit1 <- eval(as.call(c(list(fit), route, n.chains = n.chains)))
+    fit2 <- eval(as.call(c(list(fit), route, n.chains = n.chains)))
+    expect_identical(extract(fit1, "icate", combineChains = FALSE), extract(fit2, "icate", combineChains = FALSE),
+                     info = info)
+    expect_identical(fit1$p.score, fit2$p.score, info = info)
+    expect_identical(fit1$fit.rsp$ranef, fit2$fit.rsp$ranef, info = info)
+  }
 })

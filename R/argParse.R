@@ -600,25 +600,17 @@ addStan4BartSamplingArguments <- function(call, args, env, defaultChains = 10L, 
   if (is.null(call[["skip"]]) && !is.null(n.thin))
     call[["skip"]] <- as.integer(n.thin)
   
-  ## dbarts threads chains inside its own engine at no startup cost; stan4bart
-  ## builds a cluster, about 1.25 seconds flat, and runs the chains serially
-  ## unless told otherwise. It repays that only with more than one chain and a
-  ## long enough fit, which is where the bartCause defaults sit.
+  ## stan4bart runs its chains on threads of one process, as dbarts does, so
+  ## n.threads gives its cores; its draws depend on the seed and the chain
+  ## count, not on how many cores ran them. Without a seed it draws one from
+  ## R's generator, so the fit is reproducible under set.seed.
   if (is.null(call[["cores"]])) {
-    chains <- as.integer(eval(call[["chains"]], env))
-    iter   <- as.integer(eval(call[["iter"]], env))
     n.threads <- getArg("n.threads")
     if (is.null(n.threads)) n.threads <- dbarts::guessNumCores()
     n.threads <- as.integer(n.threads)
-    
-    if (!is.na(n.threads) && n.threads > 1L && chains > 1L && chains * iter >= 4000L) {
-      call[["cores"]] <- min(n.threads, chains)
-      ## a clustered stan4bart fit seeds its chains off the clock unless it is
-      ## given a seed, so hand it one drawn from R's generator and keep the fit
-      ## reproducible under set.seed; the draws depend on that seed and the
-      ## chain count, not on how many cores ran them
-      if (is.null(call[["seed"]])) call[["seed"]] <- sample.int(.Machine$integer.max, 1L)
-    }
+    ## where the cores cannot be counted one thread runs, as in stan4bart
+    if (is.na(n.threads)) n.threads <- 1L
+    call[["cores"]] <- min(n.threads, as.integer(eval(call[["chains"]], env)))
   }
   
   ## the tree prior reaches stan4bart's forest through 'bart_args'; a bart_args
