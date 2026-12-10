@@ -253,7 +253,7 @@ test_that("a factor treatment's levels with no modeled row are dropped, and the 
   expect_identical(fit$levels.trt, c("treated", "control"))
   expect_identical(fit$p.score, inverse$p.score)
   expect_identical(unname(fit$mu.hat.cf), unname(inverse$mu.hat.cf))
-  ## a level that only rows left out hold, 
+  ## a level that only rows left out hold
   ptData$zf[1L] <- "other"
   fit <- ptFit(quote(zf), subset = quote(-1L))
   expect_identical(fit$levels.trt, c("control", "treated"))
@@ -302,6 +302,21 @@ test_that("a subset of a three-arm trial fits, on the bart, bcf and stan4bart ro
   expect_identical(fitNoData$levels.trt, c("control", "treated"))
   expect_identical(fitNoData$p.score, expected$p.score)
   expect_identical(unname(fitNoData$mu.hat.obs), unname(expected$mu.hat.obs))
+})
+
+test_that("a subset that reads the treatment's labels is read before the treatment is coded", {
+  ptData$arm <- factor(ifelse(ptData$z == 1, "b", "a"), levels = c("a", "b"))
+  keep <- ptData$arm == "a" | ptData$x1 > 0
+  expect_true(sum(keep) < nrow(ptData) && sum(keep) > nrow(ptData) / 2)
+  for (route in list(list(), list(method.trt = "glm"))) {
+    info <- paste(names(route), collapse = ",")
+    fit <- do.call(ptFit, c(list(quote(arm), subset = quote(arm == "a" | x1 > 0)), route), quote = TRUE)
+    expected <- do.call(ptFit, c(list(quote(z), subset = quote(keep)), route), quote = TRUE)
+    expect_equal(length(fit$trt), sum(keep), info = info)
+    expect_identical(fit$trt, expected$trt, info = info)
+    expect_identical(fit$p.score, expected$p.score, info = info)
+    expect_identical(unname(fit$mu.hat.obs), unname(expected$mu.hat.obs), info = info)
+  }
 })
 
 test_that("bcf fits a two-level factor treatment as its 0/1 coding", {
