@@ -227,6 +227,25 @@ test_that("a two-level factor treatment fits as its 0/1 coding on every route, a
   }
   newLabels$zf[1L] <- "placebo"
   expect_error(predict(fit, newLabels), "other than the levels it was fit with, 'control' and 'treated'", fixed = TRUE)
+  expect_error(predict(fit, newLabels, type = "y"), "other than the levels it was fit with", fixed = TRUE)
+  ## the types that set the treatment are not refused
+  for (type in c("mu.0", "mu.1", "icate")) {
+    set.seed(1)
+    expected <- predict(fit, newFactor, type = type)
+    set.seed(1)
+    expect_equal(predict(fit, newLabels, type = type), expected, info = type)
+  }
+})
+
+test_that("a factor treatment with a level no row holds is refused, naming droplevels", {
+  ptData$zf <- factor(ptData$z, levels = c(0, 1, 2), labels = c("control", "treated", "other"))
+  expect_error(ptFit(quote(zf)), paste0("treatment must be binary and not missing: 0/1 or logical, or a factor of two ",
+                                        "levels; the levels other than 'control' and 'treated' hold no row modeled: ",
+                                        "drop them with droplevels()"), fixed = TRUE)
+  ## a level that only rows left out hold
+  ptData$zf[1L] <- "other"
+  expect_error(ptFit(quote(zf), subset = quote(-1L)), "drop them with droplevels()", fixed = TRUE)
+  expect_error(ptFit(quote(zf)), "or a factor of two levels$")
 })
 
 test_that("without data a two-level factor treatment fits as its 0/1 coding too", {

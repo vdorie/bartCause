@@ -247,6 +247,9 @@ treatmentMessage <- function(z, expr)
   base <- "treatment must be binary and not missing: 0/1 or logical, or a factor of two levels"
   if (anyNA(z))
     return(paste0(base, "; leave such rows out with subset"))
+  if (is.factor(z) && nlevels(droplevels(z)) == 2L)
+    return(paste0(base, "; the levels other than ", paste0("'", levels(droplevels(z)), "'", collapse = " and "),
+                  " hold no row modeled: drop them with droplevels()"))
   if (is.character(z)) {
     values <- sort(unique(z))
     if (length(values) == 2L) {

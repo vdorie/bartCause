@@ -165,10 +165,11 @@ predict.bartcFit <-
     if (length(z) == nrow(x.new)) x.new[[object$name.trt]] <- z
   }
   ## a two-level factor treatment was fit as 0/1 by its levels, second treated;
-  ## newdata's, a factor or its labels, is coded by the fit's levels
+  ## newdata's, a factor or its labels, is coded by the fit's levels. Only the
+  ## types at the treatment a row got read it; the others set it or ignore it.
   if (!is.null(object$levels.trt) && (is.factor(x.new[[object$name.trt]]) || is.character(x.new[[object$name.trt]]))) {
     given <- as.character(x.new[[object$name.trt]])
-    if (!all(given %in% c(object$levels.trt, NA)))
+    if (type %in% c("mu", "y") && !all(given %in% c(object$levels.trt, NA)))
       stop("newdata's treatment holds values other than the levels it was fit with, ",
            paste0("'", object$levels.trt, "'", collapse = " and "), call. = FALSE)
     x.new[[object$name.trt]] <- as.numeric(given == object$levels.trt[2L])
