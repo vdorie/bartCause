@@ -370,63 +370,117 @@ callRows <- function(call, data, env)
   normalizeBCFSubset(eval(call$subset, data, env), nrow(data), rownames(data))
 }
 
-## The rows of 'frame' missing a variable of a grouping factor of 'formula',
-## right of a '|': a model with a varying intercept or slope leaves them out.
-rowsMissingGroup <- function(frame, formula)
+## 'x', the values of the grouping variable 'name' at the rows named 'rows',
+## with each missing value given a level that no row holds, nor any of 'held':
+## "new.<name>.<row>", so that a model with a varying intercept or slope reads
+## each such row as at a new group of its own, and a reader of the fit's groups
+## sees it as no group of the data. A numeric or other variable becomes a
+## factor of its values, in their order, so that no new level reads as a value.
+withNewLevels <- function(x, name, rows, held = character())
 {
-  groups <- intersect(parametricVariables(formula[[length(formula)]])$groups, names(frame))
-  if (length(groups) == 0L) return(rep_len(FALSE, nrow(frame)))
-  unname(rowSums(is.na(frame[groups])) > 0L)
-}
-
-## Refuses a row of 'frame' missing a grouping variable of 'formula' that the
-## formula also reads outside its groups, as a confounder of the bart() part or
-## a covariate of the equation: stan4bart leaves the row out of the fit and
-## draws its group as a new one, but the rest of the model has no value for it,
-## and learns no route for a missing one, the rows missing it being out of the
-## fit.
-stopIfGroupReadElsewhere <- function(frame, formula)
-{
-  read <- parametricVariables(formula[[length(formula)]])
-  covariates <- if ("." %in% read$covariates) names(frame) else read$covariates
-  shared <- intersect(intersect(read$groups, covariates), names(frame))
-  counts <- vapply(shared, function(name) sum(is.na(frame[[name]])), 0L)
-  counts <- counts[counts > 0L]
-  if (length(counts) == 0L) return(invisible(NULL))
-  names(counts) <- paste0("'", names(counts), "'")
-  stop(missingCountsText(counts), ", which the model reads as a group and as a confounder or covariate: a row ",
-       "missing its group is fit at a new group, but the rest of the model has no value for it; leave those rows ",
-       "out with subset, or take it out of the confounders", call. = FALSE)
+  missing <- which(is.na(x))
+  if (length(missing) == 0L) return(x)
+  if (!is.factor(x) && !is.character(x)) x <- factor(x)
+  taken <- c(held, if (is.factor(x)) levels(x) else unique(as.character(x)))
+  new <- paste0("new.", name, ".", rows[missing])
+  while (any(new %in% taken)) new <- paste0(new, ".")
+  if (is.factor(x)) levels(x) <- c(levels(x), new)
+  x[missing] <- new
+  x
 }
 
 ## 'frame' with each row missing a variable of a grouping factor of 'formula'
-## given a value of that variable that no other row holds, nor any of 'held',
-## the levels of a fit's groups, so that a model with a varying intercept or
-## slope reads the row as at a new group. A numeric variable is numbered above
-## every value of either, a factor or character one given labels they lack. A
-## grouping variable the formula reads elsewhere too keeps its missing value,
-## which the rest of the model has no route for (stopIfGroupReadElsewhere).
+## at a new group of its own (withNewLevels), none of 'held', the levels of a
+## fit's groups. A grouping variable the formula reads elsewhere too keeps its
+## missing value, which the rest of the model reads; it is a fit's copy that
+## its groups read where a row it was fit on was missing it (withOwnGroups).
 withNewGroups <- function(frame, formula, held = character())
 {
   read <- parametricVariables(formula[[length(formula)]])
   groups <- intersect(setdiff(read$groups, if ("." %in% read$covariates) names(frame) else read$covariates),
                       names(frame))
-  for (name in groups) {
-    x <- frame[[name]]
-    missing <- which(is.na(x))
-    if (length(missing) == 0L) next
-    if (is.numeric(x)) {
-      x[missing] <- max(c(0, x, suppressWarnings(as.numeric(held))), na.rm = TRUE) + seq_along(missing)
-    } else {
-      taken <- c(held, if (is.factor(x)) levels(x) else unique(as.character(x)))
-      new <- paste0("new.", name, ".", missing)
-      while (any(new %in% taken)) new <- paste0(new, ".")
-      if (is.factor(x)) levels(x) <- c(levels(x), new) else x <- as.character(x)
-      x[missing] <- new
-    }
-    frame[[name]] <- x
-  }
+  for (name in groups) frame[[name]] <- withNewLevels(frame[[name]], name, rownames(frame), held)
   frame
+}
+
+## A stan4bart fit's call, with each row it models that is missing a variable
+## of a grouping factor at a group of its own (withNewLevels): fit there where
+## the row has a response, so that its response informs its group's effect,
+## the trees and the groups' spread, and predicted at a new group where it has
+## none (newGroupDraws). No two such rows share a group. The groups read a copy
+## of each such variable, "<name>.group", which holds the new levels, so that
+## the variable itself, as data holds it, is what the rest of the model reads
+## (a confounder of the bart() part its missing value, as of any confounder),
+## what a 'subset' reads and what the fit's frame shows; a '.' is written out
+## as the columns of data it stood for, none of the copies. 'columns' names,
+## for each copy, the variable it copies, by which predict fills newdata's
+## (withGroupColumns); the copies of data are bound in a child of 'env'. A
+## copy's levels begin with those of the rows the fit is made on, the rows of
+## data not 'unfit', in their order: stan4bart lines its test rows up with
+## their groups' effects by the position of a level among those of the data,
+## which must then begin with the fit's. The call as it is, and NULL columns,
+## where no row modeled is missing a group.
+withOwnGroups <- function(call, env, unfit = NULL)
+{
+  dataValue <- eval(call$data, envir = env)
+  rows <- callRows(call, dataValue, env)
+  formula <- call[[2L]]
+  rhs <- formula[[length(formula)]]
+  groups <- intersect(parametricVariables(rhs)$groups, names(dataValue))
+  groups <- groups[vapply(groups, function(name) anyNA(dataValue[[name]][rows]), FALSE)]
+  if (length(groups) == 0L) return(list(call = call, env = env, columns = NULL))
+  
+  swap <- function(e, from, to) {
+    if (is.symbol(e) && as.character(e) %in% from) return(to[[match(as.character(e), from)]])
+    if (is.call(e)) for (i in seq_along(e)[-1L]) e[[i]] <- swap(e[[i]], from, to)
+    e
+  }
+  if ("." %in% all.vars(rhs)) {
+    read <- setdiff(names(dataValue), all.vars(formula[[2L]]))
+    rhs <- swap(rhs, ".", list(Reduce(function(a, b) as.call(list(as.name("+"), a, b)), lapply(read, as.symbol))))
+  }
+  
+  taken <- c(names(dataValue), all.vars(call))
+  freeName <- function(name) {
+    while (name %in% taken) name <- paste0(name, "_")
+    taken <<- c(taken, name)
+    name
+  }
+  columns <- character()
+  fitRows <- if (is.null(unfit)) rows else rows[!unfit[rows]]
+  for (name in groups) {
+    copy <- freeName(paste0(name, ".group"))
+    columns[[copy]] <- name
+    value <- as.factor(withNewLevels(dataValue[[name]], name, rownames(dataValue)))
+    fitted <- levels(droplevels(value[fitRows]))
+    dataValue[[copy]] <- factor(value, levels = c(fitted, setdiff(levels(value), fitted)))
+  }
+  inGroups <- function(e) {
+    if (!is.call(e)) return(e)
+    if (identical(e[[1L]], as.name("|")) || identical(e[[1L]], as.name("||"))) {
+      e[[3L]] <- swap(e[[3L]], columns, lapply(names(columns), as.symbol))
+      return(e)
+    }
+    for (i in seq_along(e)[-1L]) e[[i]] <- inGroups(e[[i]])
+    e
+  }
+  formula[[length(formula)]] <- inGroups(rhs)
+  call[[2L]] <- formula
+  
+  dataEnv <- new.env(parent = env)
+  dataName <- freeName("data")
+  dataEnv[[dataName]] <- dataValue
+  call$data <- as.symbol(dataName)
+  list(call = call, env = dataEnv, columns = columns)
+}
+
+## newdata given the copies of its columns that a fit's groups read
+## (withOwnGroups), where it does not hold them.
+withGroupColumns <- function(x, columns)
+{
+  for (copy in names(columns))
+    if (is.null(x[[copy]]) && !is.null(x[[columns[[copy]]]])) x[[copy]] <- x[[columns[[copy]]]]
+  x
 }
 
 ## The levels of the groups of a stan4bart fit, which a new group's value avoids.

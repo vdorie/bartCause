@@ -26,106 +26,129 @@ mgPopulationLevel <- function(fit) {
   fit
 }
 
+## The levels a fit gives the rows missing their group, by their row names.
+mgOwnLevels <- paste0("new.g.", mgMissing)
+
 mgRoutes <- list(group.by = list(group.by = quote(g)), parametric = list(parametric = quote((1 | g))),
                  none = list(group.by = quote(g), method.trt = "none"))
 
-test_that("a row missing its group is kept, with estimates on every row that every read agrees on", {
+test_that("a row missing its group is fit at a group of its own, with estimates that every read agrees on", {
   skip_if_not_installed("stan4bart", "0.0-14")
   for (response in c("y", "yb")) for (route in names(mgRoutes)) {
     info <- paste(response, route)
     fit <- do.call(mgFit, c(list(response), mgRoutes[[route]]), quote = TRUE)
-    expect_equal(which(fit$newGroup.rsp$missing), mgMissing, info = info)
+    ## each row is in the training data, at a level no other row holds
+    expect_equal(levels(fit$fit.rsp$reTrms$flist$g.group), c(letters[1:5], mgOwnLevels), info = info)
+    expect_equal(as.character(fit$fit.rsp$reTrms$flist$g.group[mgMissing]), mgOwnLevels, info = info)
+    expect_null(fit$newGroup.rsp, info = info)
+    expect_equal(fit$groupColumns, c(g.group = "g"), info = info)
+    ## the fit's own groups are the data's
+    expect_identical(fit$group.by, if (route == "parametric") NULL else mgData$g, info = info)
     expect_equal(length(fitted(fit, "mu.obs")), mgN, info = info)
     expect_false(anyNA(extract(fit, "mu.obs")), info = info)
     expect_false(anyNA(extract(fit, "mu.cf")), info = info)
     expect_false(anyNA(summary(fit)$estimates), info = info)
-    ## the draws at a new group are made once, so reading again gives the same numbers
     expect_identical(summary(fit)$estimates, summary(fit)$estimates, info = info)
     expect_identical(extract(fit, "icate"), extract(fit, "icate"), info = info)
     expect_identical(extract(fit, "pate"), extract(fit, "pate"), info = info)
-    expect_identical(fitted(fit, "mu.obs"), fitted(fit, "mu.obs"), info = info)
     if (route != "none") {
-      ## the treatment model scores the row at a new group too
+      ## the treatment model fits the row at a group of its own too
+      expect_equal(levels(fit$fit.trt$reTrms$flist$g.group), c(letters[1:5], mgOwnLevels), info = info)
+      expect_null(fit$fit.trt$test, info = info)
       expect_equal(length(fit$p.score), mgN, info = info)
       expect_false(anyNA(fit$p.score), info = info)
-      expect_identical(which(fit$newGroup.trt$missing), mgMissing, info = info)
       expect_identical(extract(fit, "p.score"), extract(fit, "p.score"), info = info)
     }
-    ## and a read draws nothing
-    set.seed(1L)
-    state <- .Random.seed
-    fit$mu.hat.cf
-    expect_identical(.Random.seed, state, info = info)
     ## a seeded fit is reproducible
     again <- do.call(mgFit, c(list(response), mgRoutes[[route]]), quote = TRUE)
     expect_identical(extract(fit, "icate"), extract(again, "icate"), info = info)
   }
 })
 
-test_that("a row missing its group is drawn at a new group, the same draw under both treatments", {
+test_that("a row's response informs its own group's effect", {
   skip_if_not_installed("stan4bart", "0.0-14")
-  for (route in names(mgRoutes)) {
-    ## continuous: the group's effect cancels from a row's effect, which is then
-    ## that at the population level, while its expected outcomes are not
-    fit <- do.call(mgFit, c(list("y"), mgRoutes[[route]]), quote = TRUE)
-    atZero <- mgPopulationLevel(fit)
-    expect_equal(extract(fit, "icate")[, mgMissing], extract(atZero, "icate")[, mgMissing], info = route)
-    expect_equal(extract(fit, "cate"), extract(atZero, "cate"), info = route)
-    expect_true(all(extract(fit, "mu.obs")[, mgMissing] != extract(atZero, "mu.obs")[, mgMissing]), info = route)
-    ## binary: the group's effect does not cancel inside the probit
-    fit <- do.call(mgFit, c(list("yb"), mgRoutes[[route]]), quote = TRUE)
-    atZero <- mgPopulationLevel(fit)
-    expect_true(all(extract(fit, "icate")[, mgMissing] != extract(atZero, "icate")[, mgMissing]), info = route)
-    ## and the rows with a group are untouched
-    expect_identical(extract(fit, "icate")[, -mgMissing], extract(atZero, "icate")[, -mgMissing], info = route)
+  ## the mean draw of each own group's intercept, from a fit of 'data'
+  ownEffects <- function(response, data) {
+    fit <- eval(call("bartc", as.name(response), quote(z), quote(x1 + x2), data = quote(data), group.by = quote(g),
+                     method.trt = "none", n.samples = 100L, n.burn = 50L, n.trees = 10L, n.chains = 2L,
+                     n.threads = 1L, seed = 4L, verbose = FALSE))
+    ranef <- extract(fit$fit.rsp, "ranef")$g.group
+    rowMeans(ranef[1L, mgOwnLevels, ])
   }
+  ## a continuous response far above the rest lifts its row's group, far
+  ## above the others
+  high <- mgData
+  high$y[mgMissing[1L]] <- high$y[mgMissing[1L]] + 20
+  shift <- ownEffects("y", high) - ownEffects("y", mgData)
+  expect_gt(shift[[1L]] - max(shift[-1L]), 10)
+  ## a binary response of 1 lifts its group over one of 0
+  ones <- zeros <- mgData
+  ones$yb[mgMissing] <- 1L
+  zeros$yb[mgMissing] <- 0L
+  expect_gt(mean(ownEffects("yb", ones) - ownEffects("yb", zeros)), 0.3)
 })
 
-test_that("each row missing its group is given the draws of its own test rows", {
+test_that("a row missing both its group and its response is drawn at a new group, the same draw at both treatments", {
   skip_if_not_installed("stan4bart", "0.0-14")
-  k <- length(mgMissing)
+  d <- mgData
+  d$y[c(3L, 5L)] <- NA
+  d$yb[c(3L, 5L)] <- NA
   ## draws by row, a column a draw, the chains laid end to end: from
   ## stan4bart's rows first, and from bartc's rows last
   byRow <- function(x) if (length(dim(x)) > 2L) matrix(x, dim(x)[1L]) else x
   byColumn <- function(x) if (length(dim(x)) > 2L) byRow(aperm(x, c(3L, 2L, 1L))) else t(x)
-  for (combineChains in c(FALSE, TRUE)) {
-    fit <- mgFit("y", group.by = quote(g), combineChains = combineChains)
-    info <- paste("combineChains", combineChains)
-    ## the response's test rows: every row with the treatment flipped, then the
-    ## rows missing their group at the treatment they got. A continuous
-    ## response's group effect is added to the population level, so a row's
-    ## change from it is the same at both treatments and is the row's own.
+  for (combineChains in c(FALSE, TRUE)) for (route in names(mgRoutes)) {
+    info <- paste(route, "combineChains", combineChains)
+    fit <- eval(as.call(c(list(quote(bartc), quote(y), quote(z), quote(x1 + x2), data = quote(d)), mgRoutes[[route]],
+                          list(n.samples = 20L, n.burn = 10L, n.trees = 10L, n.chains = 2L, n.threads = 1L,
+                               seed = 4L, verbose = FALSE, combineChains = combineChains))))
+    expect_equal(which(fit$missingRows), c(3L, 5L), info = info)
+    ## row 3 is at a new group, at its counterfactual test row and its
+    ## trailing one; row 5 is in group e
+    expect_equal(fit$newGroup.rsp$rows, c(3L, mgN + 1L), info = info)
+    expect_false("new.g.3" %in% levels(fit$fit.rsp$reTrms$flist$g.group), info = info)
+    expect_equal(as.character(fit$fit.rsp$test$reTrms$flist$g.group[c(3L, mgN + 1L, mgN + 2L)]),
+                 c("new.g.3", "new.g.3", "e"), info = info)
+    expect_false(anyNA(extract(fit, "mu.obs")), info = info)
+    expect_false(anyNA(summary(fit)$estimates), info = info)
+    expect_identical(extract(fit, "ite"), extract(fit, "ite"), info = info)
+    expect_identical(extract(fit, "sate"), extract(fit, "sate"), info = info)
+    ## each counterfactual row of a row in the fit is at the row's own group
+    ## effect, the levels of the groups lined up with the fit's
+    fitted <- !is.na(d$y)
+    train <- byRow(extract(fit$fit.rsp, "indiv.ranef", sample = "train", combine_chains = combineChains))
+    test <- byRow(extract(fit$fit.rsp, "indiv.ranef", sample = "test", sample_new_levels = FALSE,
+                          combine_chains = combineChains))
+    expect_equal(test[which(fitted), ], train[which(fitted), ], info = info)
+    ## a continuous response's group effect is added to the population level,
+    ## so the row's change from it is the same at both treatments
     pop <- byRow(extract(fit$fit.rsp, sample = "test", sample_new_levels = FALSE, combine_chains = combineChains))
     obs <- byColumn(extract(fit, "mu.obs", combineChains = combineChains))
     cf <- byColumn(extract(fit, "mu.cf", combineChains = combineChains))
-    change <- obs[mgMissing, ] - pop[mgN + seq_len(k), ]
-    expect_equal(unname(change), unname(cf[mgMissing, ] - pop[mgMissing, ]), info = info)
+    change <- obs[3L, ] - pop[mgN + 1L, ]
+    expect_equal(unname(change), unname(cf[3L, ] - pop[3L, ]), info = info)
     expect_true(all(change != 0), info = info)
-    expect_true(all(apply(change, 2L, function(x) length(unique(x))) == k), info = info)
-    ## the propensity model's test rows are the rows missing their group, in
-    ## order, and their draws are those rows' scores
-    expect_equal(unname(fit$fit.trt$bartData@x.test[, "x1"]), mgData$x1[mgMissing], info = info)
-    expect_identical(unname(byColumn(fit$samples.p.score)[mgMissing, ]), unname(byRow(fit$newGroup.trt$draws)),
-                     info = info)
+    ## so the row's effect is that at the population level, its expected
+    ## outcome not
+    atZero <- mgPopulationLevel(fit)
+    expect_equal(extract(fit, "icate"), extract(atZero, "icate"), info = info)
+    expect_true(all(extract(fit, "mu.obs")[, 3L] != extract(atZero, "mu.obs")[, 3L]), info = info)
+    ## a read draws nothing
+    set.seed(1L)
+    state <- .Random.seed
+    fit$mu.hat.cf
+    expect_identical(.Random.seed, state, info = info)
   }
-})
-
-test_that("a row missing its group and its response is predicted at a new group", {
-  skip_if_not_installed("stan4bart", "0.0-14")
-  d <- mgData
-  d$y[c(3L, 5L)] <- NA
-  fit <- bartc(y, z, x1 + x2, data = d, group.by = g, n.samples = 20L, n.burn = 10L, n.trees = 10L, n.chains = 2L,
+  ## binary: the group's effect does not cancel inside the probit
+  fit <- bartc(yb, z, x1 + x2, data = d, group.by = g, n.samples = 20L, n.burn = 10L, n.trees = 10L, n.chains = 2L,
                n.threads = 1L, seed = 4L, verbose = FALSE)
-  expect_equal(which(fit$missingRows), c(3L, 5L))
-  expect_equal(which(fit$newGroup.rsp$missing), mgMissing)
-  expect_false(anyNA(extract(fit, "mu.obs")))
-  expect_false(anyNA(summary(fit)$estimates))
-  expect_identical(extract(fit, "ite"), extract(fit, "ite"))
+  atZero <- mgPopulationLevel(fit)
+  expect_true(all(extract(fit, "icate")[, 3L] != extract(atZero, "icate")[, 3L]))
+  expect_identical(extract(fit, "icate")[, -3L], extract(atZero, "icate")[, -3L])
   ## the observed response of a row missing only its group is its own
   y <- bartCause:::observedResponse(fit)
-  expect_equal(y[-c(3L, 5L)], d$y[-c(3L, 5L)])
+  expect_equal(y[-c(3L, 5L)], d$yb[-c(3L, 5L)])
   expect_true(all(is.na(y[c(3L, 5L)])))
-  expect_identical(extract(fit, "sate"), extract(fit, "sate"))
 })
 
 test_that("refit of a fit with a row missing its group reads each row's own response", {
@@ -186,36 +209,67 @@ test_that("predict reads a missing group as a new group, the same draw under bot
   expect_false(anyNA(predict(fit, newdata, type = "icate")))
 })
 
-test_that("the rows a stan4bart fit models are counted over the subset", {
+test_that("the rows a stan4bart fit models are counted over the subset, read before any group is given", {
   skip_if_not_installed("stan4bart", "0.0-14")
   fit <- mgFit("y", group.by = quote(g), subset = quote(x2 > -1))
   kept <- mgData$x2 > -1
   expect_equal(length(fit$missingRows), sum(kept))
-  expect_equal(which(fit$newGroup.rsp$missing), which(seq_len(mgN)[kept] %in% mgMissing))
+  expect_equal(levels(fit$fit.rsp$reTrms$flist$g.group), c(letters[1:5], mgOwnLevels[mgMissing %in% which(kept)]))
   expect_false(anyNA(summary(fit)$estimates))
+  ## a subset that reads the group leaves its missing rows out
+  for (route in names(mgRoutes)) {
+    fit <- do.call(mgFit, c(list("y", subset = quote(!is.na(g))), mgRoutes[[route]]), quote = TRUE)
+    expect_equal(length(fit$missingRows), mgN - length(mgMissing), info = route)
+    expect_equal(levels(fit$fit.rsp$reTrms$flist$g), letters[1:5], info = route)
+    if (route != "none") expect_equal(levels(fit$fit.trt$reTrms$flist$g), letters[1:5], info = route)
+  }
 })
 
-test_that("a missing group that is also a confounder is refused before any fit, naming it", {
+test_that("a grouping variable that is also a confounder keeps its missing value there, its groups a copy", {
   skip_if_not_installed("stan4bart", "0.0-14")
-  ## the rows missing it are out of the fit, so the BART part learns no route
-  ## for its missing value
-  message <- paste0("'g' is missing in 4 rows, which the model reads as a group and as a confounder or covariate")
+  newdata <- mgData[1:4, ]
+  newdata$g[2L] <- NA
   for (method.trt in c("none", "bart")) {
-    expect_error(bartc(y, z, x1 + x2 + g, data = mgData, group.by = g, method.trt = method.trt, n.samples = 20L,
-                       n.burn = 10L, n.trees = 10L, n.chains = 2L, n.threads = 1L, seed = 4L, verbose = FALSE),
-                 message, fixed = TRUE, info = method.trt)
+    fit <- bartc(y, z, x1 + x2 + g, data = mgData, group.by = g, method.trt = method.trt, n.samples = 20L,
+                 n.burn = 10L, n.trees = 10L, n.chains = 2L, n.threads = 1L, seed = 4L, verbose = FALSE,
+                 keepTrees = TRUE)
+    expect_equal(fit$groupColumns, c(g.group = "g"), info = method.trt)
+    expect_false(anyNA(extract(fit, "icate")), info = method.trt)
+    expect_false(anyNA(summary(fit)$estimates), info = method.trt)
+    ## the BART part reads the missing value, the groups the copy's own group
+    expect_true(all(is.na(as.matrix(fit$fit.rsp$bartData@x)[mgMissing, "g"])), info = method.trt)
+    expect_equal(as.character(fit$fit.rsp$frame$g.group[mgMissing]), mgOwnLevels, info = method.trt)
+    expect_false(anyNA(predict(fit, newdata, type = "mu")), info = method.trt)
+    if (method.trt == "bart") {
+      expect_true(all(is.na(as.matrix(fit$fit.trt$bartData@x)[mgMissing, "g"])))
+      expect_equal(levels(fit$fit.trt$reTrms$flist$g.group), c(letters[1:5], mgOwnLevels))
+      expect_false(anyNA(fit$p.score))
+      expect_false(anyNA(predict(fit, newdata, type = "p.score")))
+    }
   }
+  ## on the parametric route too
+  fit <- bartc(y, z, x1 + x2 + g, data = mgData, parametric = (1 | g), n.samples = 20L, n.burn = 10L,
+               n.trees = 10L, n.chains = 2L, n.threads = 1L, seed = 4L, verbose = FALSE, keepTrees = TRUE)
+  expect_equal(fit$groupColumns, c(g.group = "g"))
+  expect_false(anyNA(extract(fit, "icate")))
+  expect_false(anyNA(predict(fit, newdata, type = "icate")))
+  ## a '.' among the confounders reads the variable, not the copy
+  dotData <- mgData[c("y", "z", "x1", "x2", "g")]
+  fit <- bartc(y, z, ., data = dotData, group.by = g, method.trt = "none", n.samples = 20L, n.burn = 10L,
+               n.trees = 10L, n.chains = 2L, n.threads = 1L, seed = 4L, verbose = FALSE)
+  expect_equal(fit$groupColumns, c(g.group = "g"))
+  expect_setequal(colnames(fit$fit.rsp$bartData@x), c("x1", "x2", "g", "z"))
+  expect_false(anyNA(summary(fit)$estimates))
+  ## with no row missing it the groups read the variable itself
+  complete <- mgData[-mgMissing, ]
+  fit <- bartc(y, z, x1 + x2 + g, data = complete, group.by = g, n.samples = 20L, n.burn = 10L, n.trees = 10L,
+               n.chains = 2L, n.threads = 1L, seed = 4L, verbose = FALSE)
+  expect_null(fit$groupColumns)
+  expect_equal(names(fit$fit.rsp$reTrms$flist), "g")
+  ## a covariate of the parametric equation still needs complete values
   expect_error(bartc(y, z, x1 + x2, data = mgData, parametric = g + (1 | g), method.trt = "none", n.samples = 20L,
                      n.burn = 10L, verbose = FALSE),
                "'g' is missing in 4 rows", fixed = TRUE)
-  ## the rows left out with subset fit, and predict leaves the BART part to
-  ## refuse a missing value it has no route for
-  fit <- bartc(y, z, x1 + x2 + g, data = mgData, group.by = g, subset = !is.na(g), n.samples = 20L, n.burn = 10L,
-               n.trees = 10L, n.chains = 2L, n.threads = 1L, seed = 4L, verbose = FALSE, keepTrees = TRUE)
-  expect_false(anyNA(summary(fit)$estimates))
-  for (type in c("mu", "p.score"))
-    expect_error(predict(fit, mgData[1:4, ], type = type), "test predictors have missing values in 'g'", fixed = TRUE,
-                 info = type)
 })
 
 test_that("the propensity model's parametric equation leaves out the terms that read the treatment", {
@@ -228,8 +282,8 @@ test_that("the propensity model's parametric equation leaves out the terms that 
   for (parametric in list(quote(z + (1 | g)), quote((1 + z | g)))) {
     fit <- do.call(fitWith, list(parametric), quote = TRUE)
     info <- deparse(parametric)
-    expect_equal(deparse(formula(fit$fit.trt)), "z ~ (1 | g) + bart(x1 + x2)", info = info)
-    expect_identical(which(fit$newGroup.trt$missing), mgMissing, info = info)
+    expect_equal(deparse(formula(fit$fit.trt)), "z ~ (1 | g.group) + bart(x1 + x2)", info = info)
+    expect_equal(levels(fit$fit.trt$reTrms$flist$g.group), c(letters[1:5], mgOwnLevels), info = info)
     expect_false(anyNA(summary(fit)$estimates), info = info)
   }
   ## and on complete data, where the treatment had been a term of its own
@@ -257,33 +311,36 @@ test_that("the propensity model's parametric equation leaves out the terms that 
   expect_identical(without("x2 + (1 | g)"), e)
 })
 
-test_that("a row missing a grouping variable is given a level no row holds", {
-  frame <- data.frame(g = factor(c("a", NA, "new.g.2")), h = c("x", "y", NA), k = c(1, NA, 3), x = c(NA, 1, 2))
+test_that("a row missing a grouping variable is given a level no row holds, named by the row", {
+  frame <- data.frame(g = factor(c("a", NA, "new.g.2")), h = c("x", "y", NA), k = c(10, NA, 9), x = c(NA, 1, 2))
   formula <- y ~ x + (1 | g) + (1 | h:k)
-  expect_equal(bartCause:::rowsMissingGroup(frame, formula), c(FALSE, TRUE, TRUE))
   result <- bartCause:::withNewGroups(frame, formula)
   expect_equal(as.character(result$g), c("a", "new.g.2.", "new.g.2"))
   expect_equal(result$h, c("x", "y", "new.h.3"))
-  expect_equal(result$k, c(1, 4, 3))
+  ## a number is no level a row could hold: the variable becomes a factor of
+  ## its values, in their order
+  expect_identical(result$k, factor(c("10", "new.k.2", "9"), levels = c("9", "10", "new.k.2")))
   expect_identical(result$x, frame$x)
   ## nor any level of the fit's groups
   result <- bartCause:::withNewGroups(frame, formula, held = c("a", "new.g.2.", "7"))
   expect_equal(as.character(result$g), c("a", "new.g.2..", "new.g.2"))
-  expect_equal(result$k, c(1, 8, 3))
+  ## the row is named as data names it
+  rownames(frame) <- c("r1", "r2", "r3")
+  expect_equal(as.character(bartCause:::withNewGroups(frame, formula)$g), c("a", "new.g.r2", "new.g.2"))
+  ## a variable read outside the groups too keeps its missing value
+  expect_identical(bartCause:::withNewGroups(frame, y ~ g + (1 | g))$g, frame$g)
 })
 
-test_that("a numeric grouping variable puts a row missing it at a new group, not one of the fit's", {
+test_that("a numeric grouping variable puts a row missing it at a group of its own, not one of the data's", {
   skip_if_not_installed("stan4bart", "0.0-14")
   d <- mgData
   d$g <- as.integer(d$g)
-  ## the propensity model's test rows are the missing ones alone, numbered
-  ## among every row it models
   fit <- bartc(y, z, x1 + x2, data = d, parametric = (1 | g), n.samples = 20L, n.burn = 10L, n.trees = 10L,
                n.chains = 2L, n.threads = 1L, seed = 4L, verbose = FALSE, keepTrees = TRUE)
-  expect_identical(which(fit$newGroup.trt$missing), mgMissing)
+  expect_equal(levels(fit$fit.rsp$reTrms$flist$g.group), c(as.character(1:5), mgOwnLevels))
+  expect_equal(levels(fit$fit.trt$reTrms$flist$g.group), c(as.character(1:5), mgOwnLevels))
   expect_false(anyNA(fit$p.score))
-  expect_false(any(fit$fit.trt$test$reTrms$flist$g %in% levels(fit$fit.trt$reTrms$flist$g)))
-  ## predict numbers a missing group above the fit's, drawn anew at each call
+  ## predict puts a missing group at a new group, drawn anew at each call
   newdata <- d[1:2, ]
   newdata$g <- c(1L, NA)
   inGroup2 <- newdata
