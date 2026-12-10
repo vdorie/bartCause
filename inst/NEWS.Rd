@@ -216,22 +216,30 @@
             of its variable.
       \item A row missing only its group, where \pkg{stan4bart} fits the
             group as varying (\code{group.by} with \code{use.ranef = TRUE},
-            or a grouping factor of a \code{parametric} equation), is kept:
-            in each posterior draw its group's effects are drawn from the
-            fitted distribution of the groups, as for a new group, the same
-            draw at both treatments, and kept with the fit so that every read
-            agrees. With a varying intercept alone, a continuous effect is then
-            that of the population level; a binary one is not, as the group's
-            effect does not cancel.
-            \code{predict} draws a missing group in \code{newdata} the same
-            way, anew at each call. A row missing its \code{group.by}, on any
-            route, is in no group's estimate of \code{group.effects}, and in
-            the total. 1.0-10 stopped with an error such as \dQuote{missing
+            or a grouping factor of a \code{parametric} equation), is kept,
+            as its own new group: not one of the fitted groups, and sharing
+            none with another such row. Its response counts: the row is fit at
+            that group, so its response informs its group's effect, the trees
+            and the spread of the groups, in the response model and in a
+            propensity score model fit by \code{method.trt = "bart"}. A row
+            missing its response too has its group's effects drawn from the
+            fitted distribution of the groups in each posterior draw, the same
+            draw at both treatments, kept with the fit so that every read
+            agrees; \code{predict} draws a missing group in \code{newdata}
+            the same way, anew at each call. With a varying intercept alone,
+            the group's effect cancels from a continuous treatment effect and
+            not from a binary one. The fitted models read the groups from a
+            copy of the grouping variable, \code{<variable>.group}, naming such
+            a row's group \code{new.<variable>.<row>}, so a grouping variable
+            that is also a confounder is fit, the BART part reading its missing
+            value as any confounder's. A row missing its \code{group.by}, on
+            any route, is in no group's estimate of \code{group.effects}, and
+            in the total. 1.0-10 stopped with an error such as \dQuote{missing
             value where TRUE/FALSE needed} or \dQuote{x dim mismatch} on every
-            route. The group is still needed by \code{method.trt = "glm"} and
-            where it is also a confounder, as are a variable of a
-            \code{parametric} equation and a \code{group.by} with
-            \code{use.ranef = FALSE} beside one: a missing one is refused before any fit, with the name of the
+            route. The group is still needed by \code{method.trt = "glm"}, as
+            are a variable of a \code{parametric} equation and a
+            \code{group.by} with \code{use.ranef = FALSE} beside one: a
+            missing one is refused before any fit, with the name of the
             variable; leave those rows out with \code{subset}.
     }
   }
