@@ -115,7 +115,7 @@ getStan4BartResponseFit <- function(response, treatment, confounders, parametric
     treatmentName <- asColumn$name
   }
   ## a row missing its group is at a group of its own
-  own <- withOwnGroups(stan4bartCall, evalEnv, missingRows)
+  own <- withOwnGroups(stan4bartCall, evalEnv)
   stan4bartCall <- own$call
   evalEnv <- own$env
   groupColumns <- own$columns

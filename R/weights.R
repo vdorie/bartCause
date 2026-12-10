@@ -414,13 +414,9 @@ withNewGroups <- function(frame, formula, held = character())
 ## what a 'subset' reads and what the fit's frame shows; a '.' is written out
 ## as the columns of data it stood for, none of the copies. 'columns' names,
 ## for each copy, the variable it copies, by which predict fills newdata's
-## (withGroupColumns); the copies of data are bound in a child of 'env'. A
-## copy's levels begin with those of the rows the fit is made on, the rows of
-## data not 'unfit', in their order: stan4bart lines its test rows up with
-## their groups' effects by the position of a level among those of the data,
-## which must then begin with the fit's. The call as it is, and NULL columns,
-## where no row modeled is missing a group.
-withOwnGroups <- function(call, env, unfit = NULL)
+## (withGroupColumns); the copies of data are bound in a child of 'env'. The
+## call as it is, and NULL columns, where no row modeled is missing a group.
+withOwnGroups <- function(call, env)
 {
   dataValue <- eval(call$data, envir = env)
   rows <- callRows(call, dataValue, env)
@@ -447,13 +443,10 @@ withOwnGroups <- function(call, env, unfit = NULL)
     name
   }
   columns <- character()
-  fitRows <- if (is.null(unfit)) rows else rows[!unfit[rows]]
   for (name in groups) {
     copy <- freeName(paste0(name, ".group"))
     columns[[copy]] <- name
-    value <- as.factor(withNewLevels(dataValue[[name]], name, rownames(dataValue)))
-    fitted <- levels(droplevels(value[fitRows]))
-    dataValue[[copy]] <- factor(value, levels = c(fitted, setdiff(levels(value), fitted)))
+    dataValue[[copy]] <- as.factor(withNewLevels(dataValue[[name]], name, rownames(dataValue)))
   }
   inGroups <- function(e) {
     if (!is.call(e)) return(e)
