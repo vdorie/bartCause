@@ -80,7 +80,7 @@ getGLMTreatmentFit <- function(response, treatment, confounders, parametric, dat
       invokeRestart("muffleWarning")
   })
   
-  list(fit = glmFit, p.score = fitted(glmFit), samples = NULL)
+  list(fit = glmFit, p.score = fitted(glmFit), samples = NULL, newGroup = NULL)
 }
 
 ## glm and glmer leave out a row with a missing value and score the rest, so
@@ -121,7 +121,7 @@ refuseMissingInGLMFrame <- function(glmCall, evalEnv)
   stop("method.trt = \"glm\" needs complete values, and ", paste0("'", columns, "'", collapse = ", "),
        if (length(columns) == 1L) " has" else " have", " missing values in ", sum(incomplete),
        if (sum(incomplete) == 1L) " row" else " rows",
-       "; leave them out with subset, or use method.trt = \"bart\", whose model keeps a row missing a confounder",
+       "; leave them out with subset, or use method.trt = \"bart\", whose model keeps a row missing a confounder or a group",
        call. = FALSE)
 }
 
@@ -244,15 +244,34 @@ getBartTreatmentFit <- function(response, treatment, confounders, parametric, da
   if (crossvalidate)
     bartCall <- optimizeBARTCall(bartCall, evalEnv)
   
+  ## stan4bart leaves out a row missing a group it fits; its scores are those
+  ## of its test row, at a new group of its own
+  missingGroup <- NULL
+  if (bartMethod %in% "stan4bart") {
+    dataValue <- eval(bartCall$data, envir = evalEnv)
+    modeled <- dataValue[callRows(bartCall, dataValue, evalEnv), , drop = FALSE]
+    missingGroup <- rowsMissingGroup(modeled, bartCall[[2L]])
+    if (any(missingGroup)) {
+      testEnv <- new.env(parent = evalEnv)
+      testName <- "test"
+      while (testName %in% c(names(dataValue), all.vars(bartCall))) testName <- paste0(testName, "_")
+      testEnv[[testName]] <- withNewGroups(modeled[missingGroup, , drop = FALSE], bartCall[[2L]])
+      bartCall$test <- as.symbol(testName)
+      evalEnv <- testEnv
+    }
+  }
+  
   bartFit <- eval(bartCall, envir = evalEnv)
   combineChains <- getDotsArgument(matchedCall, "combineChains", callingEnv, FALSE)
   
-  samples <- treatmentDraws(bartFit, combineChains)
+  newGroup <- if (any(missingGroup)) newGroupDraws(bartFit, combineChains, missingGroup)
+  samples <- treatmentDraws(bartFit, combineChains, newGroup)
   
   result <- 
     list(fit = bartFit,
          p.score = apply(samples, length(dim(samples)), mean),
-         samples = samples)
+         samples = samples,
+         newGroup = newGroup)
   
   if (crossvalidate)
     result[["k"]] <- bartCall[["k"]]

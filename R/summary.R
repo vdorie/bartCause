@@ -299,7 +299,7 @@ getATEEstimates <- function(object, target, ci.style, ci.level, pate.style)
   } else {
     estimates <- as.data.frame(t(sapply(seq_along(levels(object$group.by)), function(i) {
       level <- levels(object$group.by)[i]
-      levelObs <- object$group.by == level & inferentialSubset & keepSubset
+      levelObs <- object$group.by %in% level & inferentialSubset & keepSubset
       
       # go through and subset variables that are grouped, sometimes in lists
       # sometimes in vectors
@@ -322,7 +322,7 @@ getATEEstimates <- function(object, target, ci.style, ci.level, pate.style)
       ## a group's share of the whole is its share of the population weights,
       ## over the rows each estimate averages
       allObs <- inferentialSubset & keepSubset
-      levelObs <- lapply(levels(object$group.by), function(level) object$group.by == level & allObs)
+      levelObs <- lapply(levels(object$group.by), function(level) object$group.by %in% level & allObs)
       weights.g <- if (is.null(pop)) estimates$n / sum(allObs)
                    else vapply(levelObs, function(rows) sum(pop[rows]), 0) / sum(pop[allObs])
       ## a group of no population weight adds nothing, its draws being NA;
@@ -419,7 +419,7 @@ summary.bartcFit <- function(object,
     } else {
       n.cut <- as.data.frame(t(sapply(seq_along(levels(object$group.by)), function(i) {
         level <- levels(object$group.by)[i]
-        levelObs <- object$group.by == level
+        levelObs <- object$group.by %in% level
         c(trt = sum( object$trt[levelObs] & !object$commonSup.sub[levelObs]),
           ctl = sum(!object$trt[levelObs] & !object$commonSup.sub[levelObs]))
       })))
@@ -441,7 +441,7 @@ summary.bartcFit <- function(object,
       ## and for each group of a grouped fit, in the table of rows cut
       if (groupEstimates)
         n.cut$weight.cut <- vapply(levels(object$group.by), function(level) {
-          rows <- estimandRows & object$group.by == level
+          rows <- estimandRows & object$group.by %in% level
           if (sum(pop[rows]) > 0) sum(pop[rows & !object$commonSup.sub]) / sum(pop[rows]) else NA_real_
         }, 0)
     }

@@ -58,21 +58,23 @@ bartResponseDraws <- function(bartFit, combineChains, missingRows)
 
 ## stan4bart has n.obs x n.samples x n.chains or n.obs x (n.samples * n.chains);
 ## bart has n.chains x n.samples x n.obs or (n.chains * n.samples) x n.obs. A
-## row with a missing response is missing among the training draws, and rides
-## the test rows after the counterfactual rows, as on the dbarts route.
-stan4bartResponseDraws <- function(bartFit, combineChains, missingRows = NULL)
+## row the fit leaves out, one with a missing response or one missing a group
+## it fits, is missing among the training draws, and rides the test rows after
+## the counterfactual rows, as on the dbarts route.
+stan4bartResponseDraws <- function(bartFit, combineChains, missingRows = NULL, newGroup = NULL)
 {
   mu.hat.train <- extract(bartFit, sample = "train", combine_chains = combineChains)
-  mu.hat.test  <- extract(bartFit, sample = "test",  combine_chains = combineChains)
+  mu.hat.test  <- stan4bartTestDraws(bartFit, combineChains, newGroup)
   
-  if (any(missingRows)) {
-    n <- length(missingRows)
-    trailing <- seq.int(n + 1L, n + sum(missingRows))
+  outOfFit <- if (is.null(newGroup)) missingRows else missingRows | newGroup$missing
+  if (any(outOfFit)) {
+    n <- length(outOfFit)
+    trailing <- seq.int(n + 1L, n + sum(outOfFit))
     if (combineChains) {
-      mu.hat.train[missingRows, ] <- mu.hat.test[trailing, , drop = FALSE]
+      mu.hat.train[outOfFit, ] <- mu.hat.test[trailing, , drop = FALSE]
       mu.hat.test <- mu.hat.test[seq_len(n), , drop = FALSE]
     } else {
-      mu.hat.train[missingRows, , ] <- mu.hat.test[trailing, , , drop = FALSE]
+      mu.hat.train[outOfFit, , ] <- mu.hat.test[trailing, , , drop = FALSE]
       mu.hat.test <- mu.hat.test[seq_len(n), , , drop = FALSE]
     }
   }
@@ -88,11 +90,48 @@ stan4bartResponseDraws <- function(bartFit, combineChains, missingRows = NULL)
   list(mu.hat.obs = mu.hat.train, mu.hat.cf = mu.hat.test)
 }
 
-## A propensity fit's draws, observations last
-treatmentDraws <- function(bartFit, combineChains)
+## The test rows of a stan4bart fit at a level of a grouping factor the fit
+## does not hold, and their draws: a row missing its group is given a level of
+## its own (withNewGroups), and a group whose rows are all out of the fit holds
+## none. stan4bart draws a new group's effects from the fitted distribution of
+## the groups in each posterior draw, afresh each time the draws are read; they
+## are drawn once, here, when the fit is made, and kept, so that every read of
+## the fit agrees and a seeded fit is reproducible. 'missing' marks the rows
+## modeled that are missing a group. NULL where no test row is at a new group.
+newGroupDraws <- function(bartFit, combineChains, missing)
+{
+  test <- bartFit$test$reTrms$flist
+  isNew <- Reduce(`|`, lapply(names(test), function(name)
+    test[[name]] %not_in% levels(bartFit$reTrms$flist[[name]])), FALSE)
+  if (!any(isNew)) return(NULL)
+  rows <- which(isNew)
+  draws <- extract(bartFit, sample = "test", combine_chains = combineChains)
+  list(missing = missing, rows = rows,
+       draws = if (length(dim(draws)) > 2L) draws[rows, , , drop = FALSE] else draws[rows, , drop = FALSE])
+}
+
+## A stan4bart fit's test draws, with those of its rows at a new group as kept
+## in 'newGroup' (newGroupDraws), so that a read draws nothing.
+stan4bartTestDraws <- function(bartFit, combineChains, newGroup = NULL)
+{
+  draws <- extract(bartFit, sample = "test", combine_chains = combineChains, sample_new_levels = FALSE)
+  if (is.null(newGroup)) return(draws)
+  if (length(dim(draws)) > 2L) draws[newGroup$rows, , ] <- newGroup$draws
+  else draws[newGroup$rows, ] <- newGroup$draws
+  draws
+}
+
+## A propensity fit's draws, observations last. A row a stan4bart fit leaves
+## out for a missing group is its test row, at a new group, whose draws are kept
+## in 'newGroup' (newGroupDraws).
+treatmentDraws <- function(bartFit, combineChains, newGroup = NULL)
 {
   if (inherits(bartFit, "stan4bartFit")) {
     samples <- extract(bartFit, combine_chains = combineChains)
+    if (!is.null(newGroup)) {
+      if (length(dim(samples)) > 2L) samples[newGroup$missing, , ] <- newGroup$draws
+      else samples[newGroup$missing, ] <- newGroup$draws
+    }
     if (length(dim(samples)) == 3L) {
       samples <- aperm(samples, c(3L, 2L, 1L))
     } else {
@@ -133,7 +172,8 @@ bartcDraws <- function(object, which = c("mu", "p.score"))
       combine <- .subset2(object, "combineChains")[["rsp"]]
       draws <-
         if (inherits(fit, "bartBCF")) list(mu.hat.obs = fit[["mu.hat.obs"]], mu.hat.cf = fit[["mu.hat.cf"]])
-        else if (inherits(fit, "stan4bartFit")) stan4bartResponseDraws(fit, combine, .subset2(object, "missingRows"))
+        else if (inherits(fit, "stan4bartFit"))
+          stan4bartResponseDraws(fit, combine, .subset2(object, "missingRows"), .subset2(object, "newGroup.rsp"))
         else bartResponseDraws(fit, combine, .subset2(object, "missingRows"))
       result$mu.hat.obs <- draws$mu.hat.obs
       result$mu.hat.cf  <- draws$mu.hat.cf
@@ -143,7 +183,8 @@ bartcDraws <- function(object, which = c("mu", "p.score"))
     result["samples.p.score"] <-
       if ("samples.p.score" %in% names(unclass(object))) list(.subset2(object, "samples.p.score"))
       else if (is.null(.subset2(object, "fit.trt")) || !inherits(.subset2(object, "fit.trt"), c("bart", "stan4bartFit"))) list(NULL)
-      else list(treatmentDraws(.subset2(object, "fit.trt"), .subset2(object, "combineChains")[["trt"]]))
+      else list(treatmentDraws(.subset2(object, "fit.trt"), .subset2(object, "combineChains")[["trt"]],
+                               .subset2(object, "newGroup.trt")))
   }
   result
 }

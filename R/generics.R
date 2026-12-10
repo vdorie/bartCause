@@ -80,8 +80,9 @@ getEstimateSamples <- function(samples.indiv.diff, treatmentRows, weights, estim
   if (is.null(group.by) || !group.effects) {
     samples.est <- averageDifferences(samples.indiv.diff, treatmentRows, weights, estimand, commonSup.sub)
   } else {
+    ## a row missing its group is in no group's estimate
     samples.est <- lapply(levels(group.by), function(level) {
-      levelRows <- group.by == level
+      levelRows <- group.by %in% level
       if (!is.null(weights)) weights <- weights[levelRows]
       
       averageDifferences(if (length(dim(samples.indiv.diff)) > 2L) samples.indiv.diff[,,levelRows, drop = FALSE] else samples.indiv.diff[,levelRows],
@@ -224,11 +225,31 @@ predict.bartcFit <-
            "FALSE); leave the grouping column out of newdata and pass the new rows' groups as group.by", call. = FALSE)
     unheld[1L]
   }
-  ## the response model's predictions with every row given one treatment, set
-  ## in its column: FALSE or TRUE where the treatment was fit as a logical
-  predictAtTreatment <- function(predictArgs, value) {
-    predictArgs[[2L]][[object$name.trt]] <- if (is.logical(object$trt)) as.logical(value) else value
-    do.call("predict", predictArgs)
+  ## the response model's predictions laid out as bartc's draws
+  responseDraws <- function(mu) {
+    if (inherits(object$fit.rsp, "stan4bartFit")) return(aperm(mu, c(3L, 2L, 1L)))
+    ## dbarts >= 1.0-0 keeps the one-chain margin predict() used to drop
+    dropSingleChainDim(mu, object$n.chains, 2L)
+  }
+  ## the response model's predictions with every row given each of 'values' as
+  ## its treatment, set in its column (FALSE or TRUE where the treatment was fit
+  ## as a logical), in one call so that a new group's effects are drawn once for
+  ## a row under every treatment; each keeps the names of the rows of newdata
+  predictAtTreatments <- function(predictArgs, values) {
+    x <- predictArgs[[2L]]
+    predictArgs[[2L]] <- do.call(rbind, lapply(values, function(value) {
+      x[[object$name.trt]] <- if (is.logical(object$trt)) as.logical(value) else value
+      x
+    }))
+    mu <- responseDraws(do.call("predict", predictArgs))
+    blocks <- lapply(seq_along(values) - 1L, function(i) {
+      rows <- i * nrow(x) + seq_len(nrow(x))
+      if (length(dim(mu)) > 2L) mu[, , rows, drop = FALSE] else mu[, rows, drop = FALSE]
+    })
+    lapply(blocks, function(block) {
+      dimnames(block) <- dimnames(blocks[[1L]])
+      block
+    })
   }
 
   if (!is.null(object[["group.by"]]))
@@ -273,7 +294,7 @@ predict.bartcFit <-
       }
       if (inherits(object$fit.trt, "stan4bartFit")) {
         # stan4bart returns n.obs x n.samples x n.chains
-        p.score <- predict(object$fit.trt, x.new.trt, combine_chains = FALSE, ...)
+        p.score <- predict(object$fit.trt, withNewGroups(x.new.trt, formula(object$fit.trt)), combine_chains = FALSE, ...)
         p.score <- aperm(p.score, c(3L, 2L, 1L))
       } else {
         p.score <- predict(object$fit.trt, x.new.trt, combineChains = FALSE, ...)
@@ -311,41 +332,28 @@ predict.bartcFit <-
   
   if (inherits(predictArgs[[1L]], "stan4bartFit") && any(names(predictArgs) == "combineChains"))
       evalx(names(predictArgs), x[x == "combineChains"] <- "combine_chains")
+  ## a row missing its group is at a new group of its own, whose effects
+  ## stan4bart draws from the fitted distribution of the groups, as bartc draws
+  ## those of a row it fits that is missing its group
+  if (inherits(predictArgs[[1L]], "stan4bartFit"))
+    predictArgs[[2L]] <- withNewGroups(predictArgs[[2L]], formula(predictArgs[[1L]]))
   
   if (type %in% c("mu", "y")) {
     if (is.null(x.new[[object$name.trt]]) || anyNA(x.new[[object$name.trt]]))
       stop("for predict type '", type, "', newdata must have '", object$name.trt, "' column filled")
     
-    mu <- do.call("predict", predictArgs)
-
-    if (inherits(predictArgs[[1L]], "stan4bartFit")) {
-      mu <- aperm(mu, c(3L, 2L, 1L))
-    } else {
-      ## dbarts >= 1.0-0 keeps the one-chain margin predict() used to drop
-      mu <- dropSingleChainDim(mu, object$n.chains, 2L)
-    }
+    mu <- responseDraws(do.call("predict", predictArgs))
 
     if (type == "y")
       y <- sampleFromPPD(object, mu)
   }
 
-  if (type %in% c("mu.0", "y.0", "icate", "ite")) {
-    mu.0 <- predictAtTreatment(predictArgs, 0)
-
-    if (inherits(predictArgs[[1L]], "stan4bartFit")) {
-      mu.0 <- aperm(mu.0, c(3L, 2L, 1L))
-    } else {
-      mu.0 <- dropSingleChainDim(mu.0, object$n.chains, 2L)
-    }
-  }
-  if (type %in% c("mu.1", "y.1", "icate", "ite")) {
-    mu.1 <- predictAtTreatment(predictArgs, 1)
-
-    if (inherits(predictArgs[[1L]], "stan4bartFit")) {
-      mu.1 <- aperm(mu.1, c(3L, 2L, 1L))
-    } else {
-      mu.1 <- dropSingleChainDim(mu.1, object$n.chains, 2L)
-    }
+  if (type %in% c("mu.0", "y.0")) {
+    mu.0 <- predictAtTreatments(predictArgs, 0)[[1L]]
+  } else if (type %in% c("mu.1", "y.1")) {
+    mu.1 <- predictAtTreatments(predictArgs, 1)[[1L]]
+  } else if (type %in% c("icate", "ite")) {
+    massign[mu.0, mu.1] <- predictAtTreatments(predictArgs, c(0, 1))
   }
   
   if (type %in% c("y.0", "ite"))
@@ -759,7 +767,7 @@ refit.bartcFit <- function(object, newresp = NULL,
       object$est <- with(object, getPWeightEstimates(y.rsp[commonSup.sub], trt[commonSup.sub], pop, estimand, mu.hat.0, mu.hat.1, p.score.samples, fitPars$yBounds, fitPars$p.scoreBounds))
     } else {
       object$est <- lapply(levels(object$group.by), function(level) {
-        levelRows <- object$group.by == level & object$commonSup.sub
+        levelRows <- object$group.by %in% level & object$commonSup.sub
 
         addDimsToSubset(mu.hat.0 <- mu.hat.0[levelRows, drop = FALSE])
         addDimsToSubset(mu.hat.1 <- mu.hat.1[levelRows, drop = FALSE])
@@ -822,7 +830,7 @@ refit.bartcFit <- function(object, newresp = NULL,
                                                   n.threads = 1L))
     } else {
       object$est <- lapply(levels(object$group.by), function(level) {
-        levelRows <- object$group.by == level & object$commonSup.sub
+        levelRows <- object$group.by %in% level & object$commonSup.sub
 
         addDimsToSubset(mu.hat.0 <- mu.hat.0[levelRows, drop = FALSE])
         addDimsToSubset(mu.hat.1 <- mu.hat.1[levelRows, drop = FALSE])

@@ -136,17 +136,19 @@ plot_support <- function(x, main = "Common Support Scatterplot",
   ## semiparametric fit keeps no dbartsData, so its design is assembled from the
   ## bart() part and whatever parametric columns sit beside it
   if (inherits(x$fit.rsp, "stan4bartFit")) {
-    ## rows with a missing response are not in the training data; the first n
-    ## test rows are every row with the treatment flipped, flipped back here
+    ## rows with a missing response or group are not in the training data; the
+    ## first n test rows are every row with the treatment flipped, flipped back
+    ## here
     n.all <- length(x$missingRows)
     rows <- seq_len(n.all)
     flipBack <- function(m) {
       if (x$name.trt %in% colnames(m)) m[,x$name.trt] <- 1 - m[,x$name.trt]
       m
     }
-    x.matrix <- if (any(x$missingRows)) flipBack(as.matrix(x$fit.rsp$bartData@x.test)[rows,,drop = FALSE])
+    leftOut <- nrow(x$fit.rsp$bartData@x) < n.all
+    x.matrix <- if (leftOut) flipBack(as.matrix(x$fit.rsp$bartData@x.test)[rows,,drop = FALSE])
                 else as.matrix(x$fit.rsp$bartData@x)
-    parametricCols <- if (any(x$missingRows)) flipBack(as.matrix(x$fit.rsp$test$X)[rows,,drop = FALSE]) else x$fit.rsp$X
+    parametricCols <- if (leftOut) flipBack(as.matrix(x$fit.rsp$test$X)[rows,,drop = FALSE]) else x$fit.rsp$X
     if (!is.null(parametricCols) && ncol(parametricCols) > 0L)
       x.matrix <- cbind(x.matrix,
                         parametricCols[, colnames(parametricCols) %not_in% colnames(x.matrix), drop = FALSE])

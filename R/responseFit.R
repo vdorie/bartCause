@@ -114,22 +114,23 @@ getStan4BartResponseFit <- function(response, treatment, confounders, parametric
     evalEnv <- asColumn$env
     treatmentName <- asColumn$name
   }
-  ## the rows modeled are those of the subset, and the missing responses are
-  ## counted among them alone
-  if (any(missingRows)) {
-    dataValue <- eval(stan4bartCall$data, envir = evalEnv)
-    rows <- if (is.null(stan4bartCall$subset)) seq_along(missingRows) else
-      normalizeBCFSubset(eval(stan4bartCall$subset, dataValue, evalEnv), length(missingRows), rownames(dataValue))
-    missingRows <- missingRows[rows]
-  }
-  if (!any(missingRows)) {
+  ## the rows modeled are those of the subset, and the missing responses and
+  ## groups are counted among them alone
+  dataValue <- eval(stan4bartCall$data, envir = evalEnv)
+  rows <- callRows(stan4bartCall, dataValue, evalEnv)
+  missingRows <- missingRows[rows]
+  modeled <- dataValue[rows, , drop = FALSE]
+  missingGroup <- rowsMissingGroup(modeled, stan4bartCall[[2L]])
+  outOfFit <- missingRows | missingGroup
+  if (!any(outOfFit)) {
     stan4bartCall$treatment <- str2lang(treatmentName)
   } else {
-    ## stan4bart drops a row with a missing response from the fit, and with it
-    ## the counterfactual its 'treatment' argument would give; as on the dbarts
-    ## route, the test rows are every row modeled with the treatment flipped,
-    ## then the rows with a missing response at the treatment they got
-    modeled <- dataValue[rows, , drop = FALSE]
+    ## stan4bart drops a row with a missing response or group from the fit, and
+    ## with it the counterfactual its 'treatment' argument would give; as on the
+    ## dbarts route, the test rows are every row modeled with the treatment
+    ## flipped, then the rows out of the fit at the treatment they got. A row
+    ## missing its group is at a new group of its own in both.
+    modeled <- withNewGroups(modeled, stan4bartCall[[2L]])
     flipped <- modeled
     z <- flipped[[treatmentName]]
     flipped[[treatmentName]] <-
@@ -137,7 +138,7 @@ getStan4BartResponseFit <- function(response, treatment, confounders, parametric
     testEnv <- new.env(parent = evalEnv)
     testName <- "test"
     while (testName %in% c(names(dataValue), all.vars(stan4bartCall))) testName <- paste0(testName, "_")
-    testEnv[[testName]] <- rbind(flipped, modeled[missingRows, , drop = FALSE])
+    testEnv[[testName]] <- rbind(flipped, modeled[outOfFit, , drop = FALSE])
     stan4bartCall$test <- as.symbol(testName)
     evalEnv <- testEnv
   }
@@ -163,7 +164,8 @@ getStan4BartResponseFit <- function(response, treatment, confounders, parametric
   
   combineChains <- getDotsArgument(matchedCall, "combineChains", callingEnv, FALSE)
   
-  draws <- stan4bartResponseDraws(bartFit, combineChains, missingRows)
+  newGroup <- if (any(outOfFit)) newGroupDraws(bartFit, combineChains, missingGroup)
+  draws <- stan4bartResponseDraws(bartFit, combineChains, missingRows, newGroup)
   mu.hat.obs <- draws$mu.hat.obs
   mu.hat.cf  <- draws$mu.hat.cf
   
@@ -173,6 +175,7 @@ getStan4BartResponseFit <- function(response, treatment, confounders, parametric
   commonSup.sub <- getCommonSupportSubset(sd.obs, sd.cf, commonSup.rule, commonSup.cut, trt, missingRows)
   
   result <- namedList(fit = bartFit, data = bartFit$frame, mu.hat.obs, mu.hat.cf, name.trt = treatmentName, name.p.score = p.scoreName, trt, sd.obs, sd.cf, commonSup.sub, missingRows, est = NULL, fitPars = NULL)
+  if (!is.null(newGroup)) result$newGroup <- newGroup
   
   result
 }
@@ -592,15 +595,11 @@ getPWeightResponseFit <-
   bartCall <- redirectCall(matchedCall, quoteInNamespace(getBartResponseFit))
   bartCall$calculateEstimates <- FALSE
   
-  fit <- data <- mu.hat.obs <- mu.hat.cf <- name.trt <- name.p.score <- trt <- sd.obs <- sd.cf <- commonSup.sub <- missingRows <- NULL
+  fit <- data <- mu.hat.obs <- mu.hat.cf <- name.trt <- name.p.score <- trt <- sd.obs <- sd.cf <- commonSup.sub <- missingRows <- newGroup <- NULL
   assignAll(eval(bartCall, envir = callingEnv))
   
-  ## fit$y holds the complete rows only; the estimates, the treatment and the scores run over every row
-  y.all <- fit$y
-  if (any(missingRows) && length(y.all) < length(trt)) {
-    y.all <- rep_len(NA_real_, length(trt))
-    y.all[!missingRows] <- fit$y
-  }
+  ## the estimates, the treatment and the scores run over every row
+  y.all <- responseOnRows(fit, data, missingRows)
   
   treatmentRows <- trt > 0
   
@@ -648,7 +647,7 @@ getPWeightResponseFit <-
     group.by <- eval(redirectCall(matchedCall, quoteInNamespace(getGroupBy)), envir = callingEnv)
     
     est <- lapply(levels(group.by), function(level) {
-      levelRows <- group.by == level & commonSup.sub
+      levelRows <- group.by %in% level & commonSup.sub
       
       addDimsToSubset(mu.hat.0 <- mu.hat.0[levelRows, drop = FALSE])
       addDimsToSubset(mu.hat.1 <- mu.hat.1[levelRows, drop = FALSE])
@@ -664,7 +663,7 @@ getPWeightResponseFit <-
   }
   
   namedList(fit, data, mu.hat.obs = mu.hat.obs.orig, mu.hat.cf = mu.hat.cf.orig,
-            name.trt, name.p.score, trt, sd.obs, sd.cf, commonSup.sub, missingRows, est,
+            name.trt, name.p.score, trt, sd.obs, sd.cf, commonSup.sub, missingRows, newGroup, est,
             fitPars = namedList(yBounds, p.scoreBounds))
 }
 
@@ -920,15 +919,11 @@ getTMLEResponseFit <-
   bartCall <- redirectCall(matchedCall, quoteInNamespace(getBartResponseFit))
   bartCall$calculateEstimates <- FALSE
   
-  fit <- data <- mu.hat.obs <- mu.hat.cf <- name.trt <- name.p.score <- trt <- sd.obs <- sd.cf <- commonSup.sub <- missingRows <- NULL
+  fit <- data <- mu.hat.obs <- mu.hat.cf <- name.trt <- name.p.score <- trt <- sd.obs <- sd.cf <- commonSup.sub <- missingRows <- newGroup <- NULL
   assignAll(eval(bartCall, envir = callingEnv))
   
-  ## fit$y holds the complete rows only; the estimates, the treatment and the scores run over every row
-  y.all <- fit$y
-  if (any(missingRows) && length(y.all) < length(trt)) {
-    y.all <- rep_len(NA_real_, length(trt))
-    y.all[!missingRows] <- fit$y
-  }
+  ## the estimates, the treatment and the scores run over every row
+  y.all <- responseOnRows(fit, data, missingRows)
   
   mu.hat.obs.orig <- mu.hat.obs
   mu.hat.cf.orig  <- mu.hat.cf
@@ -988,7 +983,7 @@ getTMLEResponseFit <-
     group.by <- eval(redirectCall(matchedCall, quoteInNamespace(getGroupBy)), envir = callingEnv)
     
     est <- lapply(levels(group.by), function(level) {
-      levelRows <- group.by == level & commonSup.sub
+      levelRows <- group.by %in% level & commonSup.sub
       
       addDimsToSubset(mu.hat.0 <- mu.hat.0[levelRows, drop = FALSE])
       addDimsToSubset(mu.hat.1 <- mu.hat.1[levelRows, drop = FALSE])
@@ -1017,5 +1012,5 @@ getTMLEResponseFit <-
 
   namedList(fit, data , mu.hat.obs = mu.hat.obs.orig, mu.hat.cf = mu.hat.cf.orig,
             name.trt, name.p.score, trt, sd.obs, sd.cf, commonSup.sub,
-            missingRows, est, fitPars = namedList(yBounds, p.scoreBounds, depsilon, maxIter))
+            missingRows, newGroup, est, fitPars = namedList(yBounds, p.scoreBounds, depsilon, maxIter))
 }

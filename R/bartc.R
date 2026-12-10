@@ -177,13 +177,10 @@ bartc <- function(
   ## propensity fits would read it, and with none or given scores the response
   ## fit would read any numbers as a treatment
   stopIfTreatmentNotBinary(matchedCall, callingEnv)
-  ## bcf refuses a parametric equation and a modeled group itself
-  if (method.rsp != "bcf") {
-    stopIfParametricMissing(matchedCall, callingEnv)
-    stopIfGroupMissing(matchedCall, callingEnv, use.ranef)
-  }
+  ## bcf refuses a parametric equation itself
+  if (method.rsp != "bcf") stopIfParametricMissing(matchedCall, callingEnv, use.ranef)
   
-  fit.trt <- p.score <- samples.p.score <- NULL
+  fit.trt <- p.score <- samples.p.score <- newGroup.trt <- NULL
   if (is.numeric(method.trt)) {
     method.trt <- givenScoresOnRowsKept(method.trt, matchedCall, callingEnv)
     if (!is.null(dim(method.trt))) {
@@ -235,7 +232,7 @@ bartc <- function(
       
       if (verbose) cat("fitting treatment model via method '", method.trt, "'\n", sep = "")
       
-      massign[fit.trt, p.score, samples.p.score] <- eval(treatmentCall, envir = trtEnv)
+      massign[fit.trt, p.score, samples.p.score, newGroup.trt] <- eval(treatmentCall, envir = trtEnv)
     }
   } else {
     stop("method.trt must be in '", paste0(eval(formals(bartCause::bartc)$method.trt), collapse = "', '"), "' or a fixed vector")
@@ -332,7 +329,7 @@ bartc <- function(
   if (verbose) cat("fitting response model via method '", method.rsp, "'\n", sep = "")
   
   fit <- data <- mu.hat.obs <- mu.hat.cf <- name.trt <- name.p.score <- trt <- sd.obs <-
-    sd.cf <- commonSup.sub <- missingRows <- est <- fitPars <- NULL
+    sd.cf <- commonSup.sub <- missingRows <- newGroup <- est <- fitPars <- NULL
   assignAll(eval(responseCall, envir = evalEnv))
 
   ## name.p.score is the design column the response fitter actually put the
@@ -364,6 +361,10 @@ bartc <- function(
   if (method.trt == "given" && !is.null(samples.p.score))
     result[["samples.p.score"]] <- samples.p.score
   if (!is.null(codedTreatment)) result[["levels.trt"]] <- codedTreatment$levels
+  ## the draws at a new group of the rows missing a group stan4bart fits, made
+  ## once and kept (newGroupDraws)
+  if (!is.null(newGroup)) result[["newGroup.rsp"]] <- newGroup
+  if (!is.null(newGroup.trt)) result[["newGroup.trt"]] <- newGroup.trt
   
   ## a row out of a continuous response fit has no noise scale for its
   ## counterfactual, so it cannot be in an average; with a family given, the

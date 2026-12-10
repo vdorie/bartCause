@@ -101,26 +101,20 @@ test_that("a parametric equation with method.trt = \"glm\" fits", {
   expect_false(anyNA(summary(fit)$estimates))
 })
 
-test_that("a row whose group stan4bart fits is missing is refused before any fit, naming the group", {
+test_that("a missing group that is a fixed effect beside a parametric equation is refused, naming it", {
   dg <- mvWith("g")
-  message <- "leaves out a row whose group is missing, so that row has no estimate to average: group.by is missing in 3 rows"
-  hint <- "or pass use.ranef = FALSE"
-  for (method.trt in c("bart", "glm", "none")) {
-    expect_error(mvFit(quote(x1 + x2), data = quote(dg), group.by = quote(g), method.trt = method.trt), message,
-                 fixed = TRUE, info = method.trt)
-    expect_error(mvFit(quote(x1 + x2), data = quote(dg), group.by = quote(g), method.trt = method.trt), hint,
-                 fixed = TRUE, info = method.trt)
-  }
-  ## a missing value in subset drops its row rather than counting as a group
-  expect_error(mvFit(quote(x1 + x2), data = quote(dg), group.by = quote(g), subset = quote(c(1:4, NA, 6:60))),
-               message, fixed = TRUE)
-  ## beside a parametric equation the grouping factor is stan4bart's either way
+  message <- paste0("a 'parametric' equation is fit by stan4bart, which leaves out a row with a missing value in it, ",
+                    "and that row has no estimate to average: group.by is missing in 3 rows")
   expect_error(mvFit(quote(x1), data = quote(dg), group.by = quote(g), use.ranef = FALSE, parametric = quote(x2)),
                message, fixed = TRUE)
-  ## a grouping factor of the equation's own
-  err <- tryCatch(mvFit(quote(x1 + x2), data = quote(dg), parametric = quote((1 | g))), error = conditionMessage)
-  expect_true(grepl("'g' is missing in 3 rows; leave those rows out with subset", err, fixed = TRUE))
-  expect_false(grepl(hint, err, fixed = TRUE))
+  expect_error(mvFit(quote(x1), data = quote(dg), group.by = quote(g), use.ranef = FALSE, parametric = quote(x2)),
+               "or for group.by pass use.ranef = TRUE", fixed = TRUE)
+  ## counted over the rows subset keeps; a missing value in subset drops its row
+  expect_error(mvFit(quote(x1), data = quote(dg), group.by = quote(g), use.ranef = FALSE, parametric = quote(x2),
+                     subset = quote(c(1:4, NA, 6:60))), message, fixed = TRUE)
+  ## method.trt = "glm" fits the group by glmer, which needs it
+  expect_error(mvFit(quote(x1 + x2), data = quote(dg), group.by = quote(g), method.trt = "glm"),
+               "method.trt = \"glm\" needs complete values, and 'g' has missing values in 3 rows", fixed = TRUE)
   ## a fixed effect of a dbarts fit keeps the rows
   fit <- mvFit(quote(x1 + x2), data = quote(dg), group.by = quote(g), use.ranef = FALSE)
   expect_equal(length(fitted(fit, "mu.obs")), mvN)
