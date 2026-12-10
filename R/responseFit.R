@@ -153,12 +153,7 @@ getStan4BartResponseFit <- function(response, treatment, confounders, parametric
 
   stan4bartCall <- addStan4BartSamplingArguments(stan4bartCall, matchedCall, callingEnv, ownFormals = responseMethodArguments())
 
-  ## the test rows' expected values do not read the weights, which stan4bart
-  ## looks for in a test frame only to draw their predictive values
-  bartFit <- withCallingHandlers(eval(stan4bartCall, envir = evalEnv), warning = function(w) {
-    if (!is.null(stan4bartCall$test) && grepl("weights specified but not found in test data", conditionMessage(w), fixed = TRUE))
-      invokeRestart("muffleWarning")
-  })
+  bartFit <- eval(stan4bartCall, envir = evalEnv)
   
   trt <- bartFit$frame[[treatmentName]]
   treatmentRows <- trt > 0
