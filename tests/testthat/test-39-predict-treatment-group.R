@@ -248,6 +248,20 @@ test_that("a factor treatment with a level no row holds is refused, naming dropl
   expect_error(ptFit(quote(zf)), "or a factor of two levels$")
 })
 
+test_that("bcf fits a two-level factor treatment as its 0/1 coding", {
+  ptData$zf <- factor(ptData$z, labels = c("control", "treated"))
+  numeric <- ptFit(quote(z), method.rsp = "bcf")
+  fit <- ptFit(quote(zf), method.rsp = "bcf")
+  expect_equal(fit$name.trt, "zf")
+  expect_equal(fit$levels.trt, c("control", "treated"))
+  expect_identical(fit$trt, numeric$trt)
+  expect_identical(fit$p.score, numeric$p.score)
+  expect_identical(unname(fit$mu.hat.obs), unname(numeric$mu.hat.obs))
+  expect_identical(unname(fit$mu.hat.cf), unname(numeric$mu.hat.cf))
+  expect_identical(summary(fit)$estimates, summary(numeric)$estimates)
+  expect_identical(extract(fit, "icate"), extract(numeric, "icate"))
+})
+
 test_that("without data a two-level factor treatment fits as its 0/1 coding too", {
   y <- ptData$y
   x1 <- ptData$x1
