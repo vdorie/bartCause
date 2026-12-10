@@ -457,7 +457,7 @@ withoutTreatmentTerms <- function(expr, treatment)
 {
   reads <- function(e) any(all.vars(e) %in% treatment)
   if (is.null(expr) || !reads(expr)) return(expr)
-  sum <- function(terms) Reduce(function(a, b) call("+", a, b), terms)
+  plus <- function(parts) Reduce(function(a, b) call("+", a, b), parts)
   ## the terms of a sum that do not read the treatment, with its intercept:
   ## NULL where none remains but an intercept that 'implied' adds by itself
   keptTerms <- function(e, implied) {
@@ -466,7 +466,7 @@ withoutTreatmentTerms <- function(expr, treatment)
     kept <- lapply(labels[!vapply(labels, function(label) reads(str2lang(label)), FALSE)], str2lang)
     intercept <- attr(expanded, "intercept") == 1L
     if (length(kept) == 0L) return(if (intercept && !implied) quote(1) else if (!intercept && implied) quote(0))
-    sum(c(if (!intercept) list(quote(0)), kept))
+    plus(c(if (!intercept) list(quote(0)), kept))
   }
   unparen <- function(e) {
     while (is.call(e) && identical(e[[1L]], as.name("("))) e <- e[[2L]]
@@ -476,17 +476,17 @@ withoutTreatmentTerms <- function(expr, treatment)
     e <- unparen(e)
     is.call(e) && (identical(e[[1L]], as.name("|")) || identical(e[[1L]], as.name("||")))
   }
-  terms <- list()
+  parts <- list()
   split <- function(e) {
     if (is.call(e) && identical(e[[1L]], as.name("+")) && length(e) == 3L) {
       split(e[[2L]])
       split(e[[3L]])
-    } else terms[[length(terms) + 1L]] <<- e
+    } else parts[[length(parts) + 1L]] <<- e
   }
   split(expr)
-  groups <- vapply(terms, isGroup, FALSE)
-  kept <- if (any(!groups)) list(keptTerms(sum(terms[!groups]), TRUE))
-  for (term in terms[groups]) {
+  groups <- vapply(parts, isGroup, FALSE)
+  kept <- if (any(!groups)) list(keptTerms(plus(parts[!groups]), TRUE))
+  for (term in parts[groups]) {
     group <- unparen(term)
     if (reads(group[[3L]])) next
     if (reads(group[[2L]])) {
@@ -498,7 +498,7 @@ withoutTreatmentTerms <- function(expr, treatment)
     kept[[length(kept) + 1L]] <- term
   }
   kept <- kept[!vapply(kept, is.null, FALSE)]
-  if (length(kept) == 0L) NULL else sum(kept)
+  if (length(kept) == 0L) NULL else plus(kept)
 }
 
 ## The propensity model's call, whose parametric equation is the response
