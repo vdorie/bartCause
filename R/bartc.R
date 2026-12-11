@@ -15,12 +15,12 @@ bartc <- function(
 {
   matchedCall <- match.call()
   sysCall     <- sys.call()
-  callingEnv  <- parent.frame(1L)
+  callingEnv  <- writtenEnv <- parent.frame(1L)
   forwarded   <- resolveForwardedDots(matchedCall, callingEnv)
   matchedCall <- forwarded$call
   callingEnv  <- forwarded$env
   
-  # some dots arg can get eaten by R's argument matching algorithm, like 'k' for keepCall
+  # a dots argument can get eaten by R's argument matching algorithm, when its name is a prefix of a formal before '...'
   mismatchedArgs.sys <- names(sysCall) %not_in% names(matchedCall) & names(sysCall) != "" &
                         names(sysCall) %in% names(formals(dbarts::bart))
   if (any(mismatchedArgs.sys)) {
@@ -43,7 +43,8 @@ bartc <- function(
   ## the fourth argument is 'parametric', so data given by position lands
   ## there, and the formulas it was meant for then fail on their variables
   refuseDataGivenByPosition(matchedCall, callingEnv)
-  if ("tree.prior" %in% names(matchedCall)) refuseRetiredTreePrior(matchedCall[["tree.prior"]])
+  if ("tree.prior" %in% names(matchedCall))
+    refuseRetiredTreePrior(forwardedExpression(matchedCall[["tree.prior"]], writtenEnv))
   
   givenCall <- if (keepCall) matchedCall else NULL
   if (keepCall) for (argument in names(forwarded$written)) givenCall[argument] <- forwarded$written[argument]

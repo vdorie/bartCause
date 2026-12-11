@@ -116,6 +116,13 @@ test_that("tree.prior = NULL is told to be left out, as dbarts::bart tells it", 
                "'tree.prior' is not an argument of 'bartc': leave it out", fixed = TRUE)
 })
 
+test_that("a tree.prior forwarded through a wrapper's dots is read as written", {
+  wrapper <- function(...) bartCause::bartc(y, z, x, n.chains = 1L, n.threads = 1L, n.burn = 3L, n.samples = 6L,
+                                            n.trees = 10L, verbose = FALSE, ...)
+  expect_error(wrapper(tree.prior = NULL), "'tree.prior' is not an argument of 'bartc': leave it out", fixed = TRUE)
+  expect_error(wrapper(tree.prior = cgm(power = 3)), "plain arguments, power = 3", fixed = TRUE)
+})
+
 test_that("a tree.prior in args.rsp or args.trt is refused as at the top level, whatever the route", {
   for (list in c("args.rsp", "args.trt")) {
     for (method.trt in c("bart", "glm")) {

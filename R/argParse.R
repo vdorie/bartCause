@@ -680,6 +680,16 @@ refuseRetiredTreePrior <- function(expr)
        call. = FALSE)
 }
 
+## The expression written for an argument a wrapper forwarded through its
+## dots, which the matched call holds as ..1, ..2, and so on
+forwardedExpression <- function(expr, env)
+{
+  if (!is.symbol(expr) || !grepl("^\\.\\.[1-9][0-9]*$", as.character(expr))) return(expr)
+  given <- tryCatch(as.list(eval(quote(substitute(list(...))), env))[-1L], error = function(e) NULL)
+  index <- as.integer(substring(as.character(expr), 3L))
+  if (is.null(given) || index > length(given)) expr else given[[index]]
+}
+
 ## The same refusal for a tree.prior in args.rsp or args.trt, whose entry the
 ## fits would otherwise report as an argument they do not use and fit the
 ## default depth. 'argsExpr' and 'args' are as for addArgsList.
