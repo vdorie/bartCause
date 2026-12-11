@@ -29,9 +29,22 @@ test_that("a confounder missing in every missing-response row and in some other 
   expect_s3_class(mcFit(data, estimand = "att"), "bartcFit")
 })
 
-test_that("a confounder missing only where the response is missing is refused by the reason", {
+test_that("a confounder missing only where the response is missing is refused in bartc's words", {
   data <- mcData
   data$x[mcMissing] <- NA
-  expect_error(mcFit(data), "test predictors have missing values in 'x', which carried none in training")
-  expect_false(isTRUE(tryCatch(mcFit(data), error = function(e) grepl("entirely missing", conditionMessage(e)))))
+  expect_error(mcFit(data), "the confounder 'x' is missing in rows whose responses are missing and observed in every row with a response")
+  data$x2[mcMissing] <- NA
+  expect_error(mcFit(data), "the confounders 'x', 'x2' are missing")
+})
+
+test_that("the data's row names reach the draws with and without missing responses", {
+  data <- mcData
+  rownames(data) <- paste0("r", seq_len(mcN))
+  for (missing in c(FALSE, TRUE)) {
+    d <- data
+    if (!missing) d$y[mcMissing] <- 0
+    fit <- mcFit(d)
+    expect_equal(names(fit$sd.cf), rownames(data))
+    expect_equal(colnames(extract(fit, "ite")), rownames(data))
+  }
 })

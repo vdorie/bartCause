@@ -275,9 +275,24 @@ getBartResponseFit <- function(response, treatment, confounders, parametric, dat
   testEnv <- new.env(parent = evalEnv)
   testName <- "test"
   while (testName %in% c(names(dataValue), all.vars(dbartsDataCall))) testName <- paste0(testName, "_")
+  ## a confounder observed in every row with a response but missing in some
+  ## row without one has no route for its missing values in the trees, so that
+  ## row's counterfactual cannot be predicted
+  if (any(missingRows)) {
+    predictors <- intersect(all.vars(dbartsDataCall[[2L]][[3L]]), names(modeled))
+    noRoute <- predictors[vapply(predictors, function(name)
+      anyNA(modeled[[name]][missingRows]) && !anyNA(modeled[[name]][!missingRows]), NA)]
+    if (length(noRoute) > 0L)
+      stop("the confounder", if (length(noRoute) > 1L) "s", " ", paste0("'", noRoute, "'", collapse = ", "),
+           if (length(noRoute) > 1L) " are" else " is",
+           " missing in rows whose responses are missing and observed in every row with a response, ",
+           "so the trees learn no route for missing values and those rows' counterfactuals cannot be ",
+           "predicted; drop those rows or impute the confounder", call. = FALSE)
+  }
   testRows <- rbind(flipped, modeled[missingRows, , drop = FALSE])
-  ## the fit carries no row names of its own, as when the test matrix was set by hand
-  rownames(testRows) <- NULL
+  ## the test rows carry the data's row names, as the training rows do, the
+  ## missing-response rows' repeated after the others' made unique
+  rownames(testRows) <- make.unique(c(rownames(flipped), rownames(modeled)[missingRows]))
   testEnv[[testName]] <- testRows
   dbartsDataCall$test <- as.symbol(testName)
   responseData <- eval(dbartsDataCall, envir = testEnv)

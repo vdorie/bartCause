@@ -29,6 +29,12 @@
   }
   \subsection{USER-VISIBLE CHANGES}{
     \itemize{
+      \item A confounder missing in every row whose response is missing, and
+            in some other row, now fits with \code{method.rsp = "bart"}, where
+            it stopped with "predictor columns cannot be entirely missing". A
+            confounder missing only in rows whose responses are missing is
+            refused by name: the trees learn no route for its missing values,
+            so those rows' counterfactuals cannot be predicted.
       \item \code{bartc} and \code{bcf} default to \code{seed = NULL}, which
             sets no seed. \code{bartc(seed = NULL)} stopped with
             \dQuote{argument is of length zero} in 1.0-10, and now fits on every
