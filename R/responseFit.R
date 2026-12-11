@@ -264,56 +264,23 @@ getBartResponseFit <- function(response, treatment, confounders, parametric, dat
   if (any(missingRows))
     dbartsDataCall$subset <- callSubset[!missingRows]
   dbartsDataCall$keep.data <- FALSE
-  responseData <- eval(dbartsDataCall, envir = evalEnv)
-  n.obs <- nrow(responseData@x)
-
-  missingData <- NULL
-  if (any(missingRows)) {
-    ## replace response with inverted missing-ness so we can get a data object
-    ## for use later, in a copy of the data: evalEnv can be the caller's frame
-    missingEnv <- new.env(parent = evalEnv)
-    missingFrame <- dataValue
-    ## the response may be an expression of the columns, so the design is built
-    ## around a column of its own
-    missingName <- "missingResponse"
-    while (missingName %in% names(missingFrame)) missingName <- paste0(missingName, "_")
-    missingFrame[[missingName]] <- ifelse(missingRowsOfData, 0, NA)
-    missingCall <- dbartsDataCall
-    ## a data call written as an expression (d[rows, ]) is rebound under a name
-    ## nothing else in the call uses
-    if (!is.symbol(missingCall$data)) {
-      dataName <- ".missing.data"
-      while (dataName %in% c(names(missingFrame), all.vars(missingCall))) dataName <- paste0(dataName, ".")
-      missingCall$data <- as.symbol(dataName)
-    } else {
-      dataName <- as.character(missingCall$data)
-    }
-    missingEnv[[dataName]] <- missingFrame
-    missingCall[[2L]][[2L]] <- as.symbol(missingName)
-    missingCall$subset <- callSubset[missingRows]
-    missingData <- eval(missingCall, envir = missingEnv)
-    n.mis <- nrow(missingData@x)
-  }
-  
-  if (is.null(missingData)) {
-    ## dbarts 1.0-0 stores @x as a dbartsMixedMatrix, which supports reads but not
-    ## matrix-style subassignment; coerce to a base matrix to flip the treatment
-    responseData@x.test <- as.matrix(responseData@x)
-    responseData@x.test[,treatmentName] <- 1 - responseData@x.test[,treatmentName]
-  } else {
-    ## structure so that first part is a counterfactual estimate ordered as are all observations
-    responseX <- as.matrix(responseData@x)
-    missingX  <- as.matrix(missingData@x)
-    responseData@x.test <- matrix(0, n + n.mis, ncol(responseX), dimnames = dimnames(responseX))
-    responseData@x.test[which(!missingRows),] <- responseX
-    responseData@x.test[which( missingRows),] <- missingX
-    responseData@x.test[seq.int(n + 1L, n + n.mis),] <- missingX
-
-    ## only the first n rows are the counterfactual block; the rows after it keep
-    ## the treatment the row got, and a logical index of length n would recycle
-    cfRows <- c(rep_len(TRUE, n), rep_len(FALSE, n.mis))
-    responseData@x.test[cfRows,treatmentName] <- 1 - responseData@x.test[cfRows,treatmentName]
-  }
+  ## the test rows are every row modeled with the treatment flipped, then the
+  ## rows with a missing response at the treatment they got; dbarts reads the
+  ## missing rows' predictors from them, where the fit has no training row
+  modeled <- dataValue[callSubset, , drop = FALSE]
+  flipped <- modeled
+  z <- flipped[[treatmentName]]
+  flipped[[treatmentName]] <-
+    if (is.logical(z)) !z else if (is.factor(z)) factor(levels(z)[3L - as.integer(z)], levels = levels(z)) else 1 - z
+  testEnv <- new.env(parent = evalEnv)
+  testName <- "test"
+  while (testName %in% c(names(dataValue), all.vars(dbartsDataCall))) testName <- paste0(testName, "_")
+  testRows <- rbind(flipped, modeled[missingRows, , drop = FALSE])
+  ## the fit carries no row names of its own, as when the test matrix was set by hand
+  rownames(testRows) <- NULL
+  testEnv[[testName]] <- testRows
+  dbartsDataCall$test <- as.symbol(testName)
+  responseData <- eval(dbartsDataCall, envir = testEnv)
   
   ## redirect to pull in any args passed
   bartCall <- redirectCall(matchedCall, dbarts::bart)
@@ -354,12 +321,13 @@ getBartResponseFit <- function(response, treatment, confounders, parametric, dat
   
   bartFit <- eval(bartCall, envir = evalEnv)
   
-  if (is.null(missingData)) {
-    trt <- responseData@x[,treatmentName]
-  } else {
+  trt <- responseData@x[,treatmentName]
+  if (any(missingRows)) {
+    ## the training rows leave out the missing ones, whose treatment is read
+    ## from the rows of the test set that kept it
     trt <- numeric(n)
     trt[!missingRows] <- responseData@x[,treatmentName]
-    trt[ missingRows] <- missingData@x[,treatmentName]
+    trt[ missingRows] <- responseData@x.test[n + seq_len(sum(missingRows)), treatmentName]
   }
   treatmentRows <- trt > 0
   

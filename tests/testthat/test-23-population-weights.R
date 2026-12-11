@@ -246,7 +246,7 @@ test_that("missing responses keep their weights and rows", {
   expect_false(anyNA(extract(fit, "sate")))
   y.1 <- extract(fit, "y.1", sample = "all")
   observed <- !is.na(mdata$y) & mdata$z == 1
-  expect_equal(y.1[1L, observed], mdata$y[observed])
+  expect_equal(unname(y.1[1L, observed]), mdata$y[observed])
 })
 
 test_that("a one-chain weighted fit extracts", {

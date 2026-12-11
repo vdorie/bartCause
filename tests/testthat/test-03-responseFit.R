@@ -15,9 +15,9 @@ test_that("bart fit matches manual call", {
   set.seed(22)
   bartFit <- dbarts::bart(x.train, y, x.test, n.chains = 1L, n.threads = 1L, n.burn = 3L, n.samples = 13L, n.trees = 7L, verbose = FALSE)
       
-  # the formula fit names its rows, the matrix one does not
+  # the formula fit names its rows, train and test, the matrix one does not
   expect_equal(bartFit$yhat.train, unname(bartcFit$fit$yhat.train))
-  expect_equal(bartFit$yhat.test,  bartcFit$fit$yhat.test)
+  expect_equal(bartFit$yhat.test,  unname(bartcFit$fit$yhat.test))
 })
 
 test_that("bcf fit matches manual call", {
