@@ -646,12 +646,14 @@ addStan4BartSamplingArguments <- function(call, args, env, defaultChains = 10L, 
   call
 }
 
-## 'tree.prior' never shipped on bartc (1.0-10 forwarded it to a bart2 that
-## refused it) and has left dbarts' fitting functions; the refusal names the
-## plain arguments the value translates to, where it is written as cgm() or
-## dart()
+## 'tree.prior' never shipped on bartc, which ran it in 1.0-10 as an argument
+## no fit read, and it has left dbarts' fitting functions; the refusal names
+## the plain arguments the value translates to, where it is written as cgm() or
+## dart(), and says to leave out a NULL, as dbarts::bart does
 refuseRetiredTreePrior <- function(expr)
 {
+  if (is.null(expr))
+    stop("'tree.prior' is not an argument of 'bartc': leave it out", call. = FALSE)
   if (is.call(expr) && identical(expr[[1L]], quote(quote))) expr <- expr[[2L]]
   shown <- NULL
   head <- if (is.call(expr)) {
@@ -676,6 +678,17 @@ refuseRetiredTreePrior <- function(expr)
        if (length(shown) > 0L) paste0("write the tree prior as plain arguments, ", paste(shown, collapse = ", "))
        else "write the tree prior as plain arguments, power, base and split.probs",
        call. = FALSE)
+}
+
+## The same refusal for a tree.prior in args.rsp or args.trt, whose entry the
+## fits would otherwise report as an argument they do not use and fit the
+## default depth. 'argsExpr' and 'args' are as for addArgsList.
+refuseRetiredTreePriorInList <- function(argsExpr, args)
+{
+  if (!hasArgsList(argsExpr, args) || "tree.prior" %not_in% argsListNames(argsExpr, args))
+    return(invisible(NULL))
+  written <- is.call(argsExpr) && identical(argsExpr[[1L]], quote(list))
+  refuseRetiredTreePrior(if (written) argsExpr[["tree.prior"]] else args[["tree.prior"]])
 }
 
 ## A call to a function of dbarts' prior vocabulary, chi(1.25, Inf) or fixed(2)
@@ -735,12 +748,31 @@ translateRetiredBartArguments <- function(call, binary)
   list(call = as.call(elements), notUsed = notUsed)
 }
 
+## Where bartc gathers what its fits report as unused, so that a call gives one
+## warning: NULL outside bartc, else a character vector named by argument.
+argumentReports <- new.env(parent = emptyenv())
+
+## The reports gathered, each argument once for each reason. An argument no fit
+## takes is said so by each fit in words of its own, and is named once.
+mergeArgumentReports <- function(notUsed)
+{
+  notTaken <- startsWith(notUsed, "not an argument of")
+  keep <- !duplicated(paste(names(notUsed), ifelse(notTaken, "", notUsed)))
+  notUsed[keep]
+}
+
 ## One warning for a call, naming each argument that did not reach the sampler
 ## and why, in the order given. 'notUsed' is a character vector of reasons
 ## named by argument.
 warnArgumentsNotUsed <- function(notUsed)
 {
   if (length(notUsed) == 0L) return(invisible(NULL))
+  
+  ## inside bartc the reports of its fits are gathered and given as one warning
+  if (!is.null(argumentReports$gathered)) {
+    argumentReports$gathered <- c(argumentReports$gathered, notUsed)
+    return(invisible(NULL))
+  }
   
   reasons <- unique(notUsed)
   parts <- vapply(reasons, function(reason)

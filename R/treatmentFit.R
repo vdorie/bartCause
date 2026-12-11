@@ -1,3 +1,22 @@
+## whether the glm propensity model is a mixed one, fit by lme4::glmer
+glmTreatmentUsesLmer <- function(matchedCall, use.ranef)
+  (!is.null(matchedCall[["group.by"]]) && use.ranef) ||
+    (!is.null(matchedCall[["parametric"]]) && anyBars(matchedCall[["parametric"]]))
+
+## the arguments a glm propensity model reads: its own fit function's, and the
+## ones the fitter that builds the call takes
+glmTreatmentArguments <- function(matchedCall, use.ranef)
+{
+  fn <- if (glmTreatmentUsesLmer(matchedCall, use.ranef) && requireNamespace("lme4", quietly = TRUE))
+    lme4::glmer else stats::glm
+  setdiff(c(names(formals(fn)), names(formals(getGLMTreatmentFit))), "...")
+}
+
+## the arguments a BART propensity model reads, written in a call to bartc
+bartTreatmentArguments <- function()
+  setdiff(c(names(formals(dbarts::bart)), names(formals(dbarts::dbartsControl)),
+            names(formals(getBartTreatmentFit))), "...")
+
 getGLMTreatmentFit <- function(response, treatment, confounders, parametric, data, subset, weights, group.by = NULL, use.ranef = TRUE, ...)
 {
   treatmentIsMissing    <- missing(treatment)
@@ -13,9 +32,7 @@ getGLMTreatmentFit <- function(response, treatment, confounders, parametric, dat
   if (confoundersAreMissing)
     stop("'confounders' variable must be specified")
   
-  useLmer <-
-    (!is.null(matchedCall[["group.by"]]) && use.ranef) ||
-    (!is.null(matchedCall[["parametric"]]) && anyBars(matchedCall[["parametric"]]))
+  useLmer <- glmTreatmentUsesLmer(matchedCall, use.ranef)
   
   if (!useLmer) {
     fn <- quote(stats::glm)

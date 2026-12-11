@@ -537,6 +537,31 @@ test_that("update.a and update.b are read as flags", {
   expect_s3_class(fitFlag(update.b = NULL), "bartBCF")
 })
 
+test_that("bcf refuses k, which R once matched to keepSampler, by name and before any value is read", {
+  message <- "'k' is not an argument of bcf: bcf sets its forests' prior size with sd.control and sd.moderate"
+  fitK <- function(...)
+    bcf(y ~ x1 + x2 + x3, data = linearFrame, treatment = z, n.trees = 5L,
+        n.samples = 3L, n.burn = 2L, n.chains = 1L, verbose = FALSE, ...)
+  expect_error(fitK(k = 3), message, fixed = TRUE)
+  ## a prior written as k is never evaluated, so no chi() is looked for
+  expect_error(fitK(k = chi(1.25, Inf)), message, fixed = TRUE)
+  wrapper <- function(...) fitK(...)
+  expect_error(wrapper(k = 3), message, fixed = TRUE)
+  expect_error(bartc(y, z, x1 + x2, data = linearFrame, method.rsp = "bcf", k = 3, n.trees = 5L, n.samples = 3L,
+                     n.burn = 2L, n.chains = 1L, n.threads = 1L, verbose = FALSE),
+               message, fixed = TRUE)
+  expect_error(bartc(y, z, x1 + x2, data = linearFrame, method.rsp = "bcf", k = chi(1.25, Inf), n.trees = 5L,
+                     n.samples = 3L, n.burn = 2L, n.chains = 1L, n.threads = 1L, verbose = FALSE),
+               message, fixed = TRUE)
+  expect_error(bartc(y, z, x1 + x2, data = linearFrame, method.rsp = "bcf", args.rsp = list(k = 3), n.trees = 5L,
+                     n.samples = 3L, n.burn = 2L, n.chains = 1L, n.threads = 1L, verbose = FALSE),
+               message, fixed = TRUE)
+  ## keepSampler is matched by its full name only
+  expect_true(inherits(fitK(keepSampler = TRUE)$fit, "dbartsSampler"))
+  expect_warning(partial <- fitK(keepSamp = TRUE), "keepSamp")
+  expect_null(partial$fit)
+})
+
 test_that("a held prognostic forest takes bcf's size and b.prior.variance is refused", {
   fitHeld <- function(...)
     bcf(y ~ x1 + x2 + x3, data = linearFrame, treatment = z, n.trees = 5L,

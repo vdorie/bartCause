@@ -403,6 +403,7 @@ getBCFResponseFit <- function(response, treatment, confounders, parametric, data
   matchedCall <- match.call()
   callingEnv <- parent.frame(1L)
 
+  refuseKForBCF(names(matchedCall))
   if (treatmentIsMissing)
     stop("'treatment' variable must be specified")
   if (responseIsMissing)

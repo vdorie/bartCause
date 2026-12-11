@@ -81,9 +81,10 @@ test_that("a prior written as k reaches the fits of both paths, where R matched 
   }
 })
 
-test_that("keepCall, by its name or a partial name, still decides whether the call is kept", {
+test_that("keepCall, by its full name, decides whether the call is kept, and a partial name does not", {
   expect_null(fit(keepCall = FALSE)$call)
-  expect_null(fit(keepC = FALSE)$call)
+  expect_warning(partial <- fit(keepC = FALSE), "arguments not used: 'keepC'")
+  expect_false(is.null(partial$call))
   expect_identical(fit(keepCall = TRUE)$call[[1L]], quote(bartCause::bartc))
   
   ## with k beside it, k is an argument for the fits and keepCall is the formal
@@ -141,4 +142,19 @@ test_that("a prior written as k reaches the fits beside combineChains and with t
     expect_equal(names(grouped$est), levels(formData$country), label = label)
     expect_true(all(vapply(grouped$est, function(e) all(is.finite(e)), NA)), label = label)
   }
+})
+
+test_that("a k passed through a wrapper's dots is the prior's k, as written directly", {
+  wrapper <- function(...) bartCause::bartc(y, z, x1 + x2, data = formData, n.samples = 10L, n.burn = 10L,
+                                            n.chains = 1L, n.threads = 1L, n.trees = 10L, verbose = FALSE, seed = 1L, ...)
+  viaWrapper <- wrapper(k = 5)
+  expect_equal(viaWrapper$fit.rsp$leaf.prior$leaf.prior@k, 5)
+  expect_equal(viaWrapper$call[["k"]], 5)
+  expect_null(viaWrapper$call[["keepCall"]])
+  expect_false(isTRUE(all.equal(viaWrapper$mu.hat.obs, wrapper()$mu.hat.obs)))
+  expect_equal(viaWrapper$mu.hat.obs,
+               bartCause::bartc(y, z, x1 + x2, data = formData, n.samples = 10L, n.burn = 10L, n.chains = 1L,
+                                n.threads = 1L, n.trees = 10L, verbose = FALSE, seed = 1L, k = 5)$mu.hat.obs)
+  ## keepCall written in full still decides, through the same dots
+  expect_null(wrapper(keepCall = FALSE)$call)
 })

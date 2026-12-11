@@ -158,7 +158,7 @@
             treated rows all have weight 0, and likewise for the controls;
             a common support rule that leaves no weight refuses at the end of
             the fit. A group of a grouped fit with no weight is \code{NA}.
-      \item \code{bartc} warns, once for each model it fits, naming any
+      \item \code{bartc} warns, once for the call, naming any
             argument that did not reach the sampler and why, where it used to
             drop the argument unseen: one that \pkg{dbarts} or
             \pkg{stan4bart} has no argument for, \code{sigdf} and
@@ -173,8 +173,33 @@
             giving both. \code{power}, \code{base} and \code{split.probs}
             are \pkg{dbarts}' own arguments and are passed through.
             \code{tree.prior} is not an argument of \code{bartc}, and is
-            refused with the \code{power}, \code{base} and
-            \code{split.probs} it translates to.
+            refused, at the top level or in \code{args.rsp} or
+            \code{args.trt}, with the \code{power}, \code{base} and
+            \code{split.probs} it translates to, or with \dQuote{leave it
+            out} for \code{NULL}, as \code{dbarts::bart} says. In 1.0-10 a
+            \code{tree.prior} given to \code{bartc} was silently ignored, and
+            the fit used the default depth.
+      \item The \dQuote{arguments not used} warning also names an argument
+            written in the call that \code{args.rsp} takes the place of where
+            no other fit reads it (\code{method.trt = "glm"}, \code{"none"} or
+            given scores, or \code{args.trt} also naming it), and the entries
+            of \code{args.trt} that a \code{"glm"} propensity model does not
+            take, which 1.0-10 dropped without a word. A call that nothing
+            reaches gives one warning, where the response and propensity fits
+            each gave one. No draw changes.
+      \item \code{bcf} and \code{bartc(method.rsp = "bcf")} refuse
+            \code{k}, which a Bayesian causal forest does not have: its
+            forests' prior size is set with \code{sd.control} and
+            \code{sd.moderate}. \code{k = 3} used to be matched by R's partial
+            matching to \code{keepSampler} and ignored, and a written prior,
+            \code{k = chi(1.25, Inf)}, stopped with \dQuote{could not find
+            function chi}.
+      \item \code{keepCall} of \code{bartc} and \code{keepSampler} of
+            \code{bcf} follow \code{\dots} and are matched by their full
+            names only. A \code{k} passed through a wrapper's \code{\dots},
+            \code{function(...) bartc(..., seed = 1)}, was taken for
+            \code{keepCall} and lost without a word in 1.0-10 as well; it now
+            reaches the fits as written directly.
       \item \code{bartc(crossvalidate = TRUE)} given \code{power},
             \code{base} or \code{split.probs} now cross-validates under
             them, where the development builds dropped them from the

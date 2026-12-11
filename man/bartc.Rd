@@ -16,9 +16,9 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
       args.rsp = list(), args.trt = list(),
       p.scoreAsCovariate = TRUE, use.ranef = TRUE, group.effects = FALSE,
       crossvalidate = FALSE,
-      keepCall = TRUE, verbose = TRUE,
+      verbose = TRUE,
       seed = NULL,
-      \dots)
+      \dots, keepCall = TRUE)
 }
 \arguments{
   \item{response}{
@@ -192,6 +192,8 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   }
   \item{keepCall}{
     A logical such that when \code{FALSE}, the call to \code{bartc} is not kept.
+    It follows \code{\dots} and so is matched by its full name only: \code{k},
+    written for the tree prior, is never read as \code{keepCall}.
     This can reduce the  amount of information printed by
     \code{\link[=summary.bartcFit]{summary}} when passing in data as literals.
   }
@@ -402,11 +404,16 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
           \code{family} and \code{seed} that replace them.
           Giving one with its replacement, in the call or in the same one of
           \code{args.rsp} and \code{args.trt}, is an error. \code{tree.prior}
-          is not an argument of \code{bartc} and is refused. Where
+          is not an argument of \code{bartc} and is refused, in the call
+          or in \code{args.rsp} or \code{args.trt}. Where
           \code{args.rsp} or \code{args.trt} gives one and the call the
           other, the list's entry governs, and \code{seed} governs
           \code{rngSeed}; the argument that does not govern is named in a
-          warning, as is any other that does not reach a sampler.
+          warning, as is any other that does not reach a sampler: one the
+          call writes that \code{args.rsp} takes the place of where no
+          propensity fit reads it, and an \code{args.trt} entry that a
+          \code{"glm"} propensity model has no argument for. A call gives one
+          warning.
     \item For \code{method.rsp == "tmle"}, a special \code{arg.trt} of
           \code{posteriorOfTMLE} determines if the TMLE correction should be
           applied to each posterior sample (\code{TRUE}), or just the posterior

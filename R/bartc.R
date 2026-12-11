@@ -9,8 +9,8 @@ bartc <- function(
   args.rsp = list(), args.trt = list(),
   p.scoreAsCovariate = TRUE, use.ranef = TRUE, group.effects = FALSE,
   crossvalidate = FALSE,
-  keepCall = TRUE, verbose = TRUE,
-  seed = NULL, ...
+  verbose = TRUE,
+  seed = NULL, ..., keepCall = TRUE
 )
 {
   matchedCall <- match.call()
@@ -96,8 +96,12 @@ bartc <- function(
     set.seed(seed)
   }
   
-  ## an argument taken out of a fit's call because another governs is named
-  ## once, with the reason, in a warning before the response model is fit
+  ## what the fits report as unused is gathered with what is taken out of a
+  ## fit's call because another governs, and named once, with the reason, in
+  ## one warning when the fits are done
+  previousReports <- argumentReports$gathered
+  argumentReports$gathered <- character()
+  on.exit(argumentReports$gathered <- previousReports, add = TRUE)
   overridden <- character()
   takeOverridden <- function(call) {
     overridden <<- c(overridden, attr(call, "overridden"))
@@ -128,6 +132,12 @@ bartc <- function(
     if (!is.null(z)) stopIfNoWeight(popWeights$value, z, estimand)
   }
   argsRspNames <- if (hasArgsList(matchedCall[["args.rsp"]], args.rsp)) argsListNames(matchedCall[["args.rsp"]], args.rsp) else character()
+  ## tree.prior is refused wherever it is written, as dbarts::bart refuses it
+  refuseRetiredTreePriorInList(matchedCall[["args.rsp"]], args.rsp)
+  refuseRetiredTreePriorInList(matchedCall[["args.trt"]], args.trt)
+  ## the argument names are read from the call as matched, so a prior written
+  ## as k = chi(1.25, Inf) is never evaluated here
+  if (method.rsp == "bcf") refuseKForBCF(c(names(matchedCall), argsRspNames))
   familyGiven <- !is.null(matchedCall[["family"]]) || "family" %in% argsRspNames
   if (!is.null(rspWeights) && length(rspWeights$value) > 0L && !all(rspWeights$value %in% c(0, 1)) &&
       !familyGiven && responseIsZeroOne(matchedCall, callingEnv))
@@ -226,8 +236,15 @@ bartc <- function(
           message("the propensity score model is fit unweighted by BART, so its scores are the sample's; ",
                   "if sampling depended on treatment, method.trt = \"glm\" fits it with the weights")
       }
-      if (hasArgsList(matchedCall[["args.trt"]], args.trt))
+      if (hasArgsList(matchedCall[["args.trt"]], args.trt)) {
         treatmentCall <- takeOverridden(addArgsList(treatmentCall, matchedCall[["args.trt"]], args.trt, "args.trt"))
+        ## a glm fit takes the arguments of glm, and the others of the list
+        ## are dropped by the call's builder
+        if (method.trt == "glm") {
+          unread <- setdiff(argsListNames(matchedCall[["args.trt"]], args.trt), glmTreatmentArguments(matchedCall, use.ranef))
+          overridden <- c(overridden, structure(rep.int("not an argument of the glm propensity model", length(unread)), names = unread))
+        }
+      }
       treatmentCall <- dropRngSeed(treatmentCall)
     
       if (!is.null(treatmentCall[["crossvalidate"]]))
@@ -317,8 +334,20 @@ bartc <- function(
     if (!is.null(matchedCall[["weights.rsp"]])) responseCall[["weights"]] <- matchedCall[["weights.rsp"]]
   }
   responseCall <- dropRngSeed(responseCall)
-  ## each argument is named once for each reason, though both fits dropped it
-  warnArgumentsNotUsed(overridden[!duplicated(paste(names(overridden), overridden))])
+  ## a value written in the call that a list takes the place of in the response
+  ## fit reaches no fit where the propensity fit does not read it either: a glm
+  ## fit, which reads only glm's arguments, or a BART fit whose own list names it
+  argsTrtNames <- if (hasArgsList(matchedCall[["args.trt"]], args.trt)) argsListNames(matchedCall[["args.trt"]], args.trt) else character()
+  trtReads <- switch(method.trt,
+    bart = bartTreatmentArguments(),
+    glm  = glmTreatmentArguments(matchedCall, use.ranef),
+    character())
+  for (name in intersect(setdiff(names(matchedCall)[-1L], c("", names(formals(bartc)))), argsRspNames)) {
+    if (name %in% trtReads && name %not_in% argsTrtNames) next
+    overridden <- c(overridden, structure(paste0("args.rsp gives '", name, "', which governs in the response fit"), names = name))
+    if (method.trt == "bart" && name %in% argsTrtNames && name %in% trtReads)
+      overridden <- c(overridden, structure(paste0("args.trt gives '", name, "', which governs in the propensity fit"), names = name))
+  }
   
   ## crossvalidation tunes the tree prior with xbart, which has no multi-forest
   ## form; refuse it here rather than let the argument reach the fitter as a
@@ -337,6 +366,10 @@ bartc <- function(
   fit <- data <- mu.hat.obs <- mu.hat.cf <- name.trt <- name.p.score <- trt <- sd.obs <-
     sd.cf <- commonSup.sub <- missingRows <- newGroup <- groupColumns <- est <- fitPars <- NULL
   assignAll(eval(responseCall, envir = evalEnv))
+  ## each argument is named once for each reason, though both fits dropped it
+  reports <- c(overridden[!duplicated(paste(names(overridden), overridden))], argumentReports$gathered)
+  argumentReports$gathered <- NULL
+  warnArgumentsNotUsed(mergeArgumentReports(reports))
 
   ## name.p.score is the design column the response fitter actually put the
   ## propensity score in, carried out the same way name.trt is: predict must

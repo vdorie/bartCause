@@ -29,7 +29,7 @@ bcf(formula, data, subset, weights, offset,
     tau.blocks = NULL,
     n.samples = 500L, n.burn = 500L, n.chains = 4L,
     n.threads = min(dbarts::guessNumCores(), n.chains), combineChains = TRUE,
-    keepSampler = FALSE, verbose = TRUE, seed = NULL, \dots)
+    verbose = TRUE, seed = NULL, \dots, keepSampler = FALSE)
 
 \method{print}{bartBCF}(x, digits = max(3L, getOption("digits") - 3L), \dots)
 
@@ -139,7 +139,7 @@ bcf(formula, data, subset, weights, offset,
     into the sample margin. The fit always stores per-chain arrays.
   }
   \item{keepSampler}{
-    Whether to keep the \code{\link[dbarts]{dbartsSampler-class}} object on the
+    Matched by its full name only, as it follows \code{\dots}. Whether to keep the \code{\link[dbarts]{dbartsSampler-class}} object on the
     result, which allows the current-state per-forest variable counts to be
     read.
   }
@@ -265,6 +265,9 @@ bcf(formula, data, subset, weights, offset,
   Finally, a prognostic-forest \code{blocks} partition is refused: a block
   partition covers the full design and would have to include the treatment
   column the prognostic forest is masked out of. Use \code{tau.blocks}.
+  \code{k} is not an argument of \code{bcf}, which sets its forests' prior
+  size with \code{sd.control} and \code{sd.moderate}; a \code{k} written in
+  the call, by \code{bartc} with \code{method.rsp = "bcf"} as well, is refused.
 }
 \value{
   \code{bcf} returns an object of class \code{bartBCF}, a list whose posterior

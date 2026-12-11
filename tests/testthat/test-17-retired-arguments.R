@@ -12,10 +12,13 @@ y.binary <- as.integer(y > median(y))
 ## argument handling does not resolve; a list for args.rsp or args.trt, and an
 ## expression for family, are passed quoted
 smallFit <- function(response = y, ...)
-  eval(as.call(c(list(quote(bartCause::bartc), response, quote(z), quote(x),
-                      n.chains = 1L, n.threads = 1L, n.burn = 3L, n.samples = 6L,
-                      n.trees = 10L, keepTrees = TRUE, verbose = FALSE),
-                 list(...))))
+{
+  given <- list(...)
+  defaults <- list(n.chains = 1L, n.threads = 1L, n.burn = 3L, n.samples = 6L,
+                   n.trees = 10L, keepTrees = TRUE, verbose = FALSE)
+  eval(as.call(c(list(quote(bartCause::bartc), response, quote(z), quote(x)),
+                 defaults[!(names(defaults) %in% names(given))], given)))
+}
 
 ## the fit and the warnings of a call
 fitAndWarn <- function(...) {
@@ -108,6 +111,77 @@ test_that("tree.prior is refused with the plain arguments it translates to", {
                "write the tree prior as plain arguments, power, base and split.probs", fixed = TRUE)
 })
 
+test_that("tree.prior = NULL is told to be left out, as dbarts::bart tells it", {
+  expect_error(smallFit(method.trt = "none", tree.prior = NULL),
+               "'tree.prior' is not an argument of 'bartc': leave it out", fixed = TRUE)
+})
+
+test_that("a tree.prior in args.rsp or args.trt is refused as at the top level, whatever the route", {
+  for (list in c("args.rsp", "args.trt")) {
+    for (method.trt in c("bart", "glm")) {
+      args <- function(value) {
+        a <- list(bquote(list(tree.prior = .(value))))
+        names(a) <- list
+        c(list(method.trt = method.trt), a)
+      }
+      expect_error(do.call(smallFit, args(quote(cgm(power = 3, base = 0.5))), quote = TRUE),
+                   "'tree.prior' is not an argument of 'bartc': write the tree prior as plain arguments, power = 3, base = 0.5",
+                   fixed = TRUE, info = paste(list, method.trt))
+      expect_error(do.call(smallFit, args(NULL), quote = TRUE),
+                   "'tree.prior' is not an argument of 'bartc': leave it out", fixed = TRUE, info = paste(list, method.trt))
+    }
+  }
+  ## a list held in a variable, and the bcf route
+  held <- list(tree.prior = quote(cgm(power = 3)))
+  expect_error(smallFit(args.rsp = held), "plain arguments, power = 3", fixed = TRUE)
+  expect_error(smallFit(method.rsp = "bcf", args.rsp = quote(list(tree.prior = NULL))), "leave it out", fixed = TRUE)
+})
+
+test_that("a call's argument reaches no fit when a list takes its place, and is named once", {
+  rsp20 <- quote(list(n.trees = 20L))
+  ## a glm propensity model reads no tree count
+  fitted <- fitAndWarn(method.trt = "glm", n.trees = 50L, args.rsp = rsp20)
+  expect_equal(fitted$warned, "arguments not used: 'n.trees' (args.rsp gives 'n.trees', which governs in the response fit)")
+  expect_equal(fitted$fit$fit.rsp$fit$control@n.trees, 20L)
+  expect_equal(fitAndWarn(method.trt = "none", n.trees = 50L, args.rsp = rsp20)$warned,
+               "arguments not used: 'n.trees' (args.rsp gives 'n.trees', which governs in the response fit)")
+  ## a BART propensity model whose own list also takes it
+  expect_equal(fitAndWarn(n.trees = 50L, args.rsp = rsp20, args.trt = quote(list(n.trees = 30L)))$warned,
+               paste0("arguments not used: 'n.trees' (args.rsp gives 'n.trees', which governs in the response fit); ",
+                      "'n.trees' (args.trt gives 'n.trees', which governs in the propensity fit)"))
+  ## where the propensity fit reads it, or no list takes it, nothing is said
+  expect_equal(fitAndWarn(n.trees = 50L, args.rsp = rsp20)$warned, character())
+  expect_equal(fitAndWarn(n.trees = 50L, args.trt = quote(list(n.trees = 30L)))$warned, character())
+  expect_equal(fitAndWarn(method.trt = "glm", n.trees = 50L)$warned, character())
+  ## an argument glm reads is read
+  expect_equal(fitAndWarn(method.trt = "glm", family = quote(binomial(link = "probit")),
+                          args.rsp = quote(list(family = dbarts::dbartsFamilies$gaussian())))$warned, character())
+})
+
+test_that("an args.trt entry a glm propensity model does not read is named", {
+  expect_equal(fitAndWarn(method.trt = "glm", args.trt = quote(list(foo = 1)))$warned,
+               "arguments not used: 'foo' (not an argument of the glm propensity model)")
+  expect_equal(fitAndWarn(method.trt = "glm", args.trt = quote(list(n.trees = 30L)))$warned,
+               "arguments not used: 'n.trees' (not an argument of the glm propensity model)")
+  expect_equal(fitAndWarn(method.trt = "glm", args.trt = quote(list(family = binomial(link = "probit"))))$warned, character())
+})
+
+test_that("an argument no fit takes is named in one warning for the call, whichever route", {
+  for (method.trt in c("bart", "glm", "none")) {
+    warned <- fitAndWarn(method.trt = method.trt, foo = 1)$warned
+    expect_equal(length(warned), 1L, info = method.trt)
+    expect_equal(warned, "arguments not used: 'foo' (not an argument of dbarts::bart or dbartsControl)", info = method.trt)
+  }
+  warned <- fitAndWarn(method.rsp = "bcf", bases = 1)$warned
+  expect_equal(length(warned), 1L)
+  expect_match(warned, "'bases'")
+  ## two reasons for one argument stay two parts of the one warning
+  warned <- fitAndWarn(foo = 1, seed = 3L, rngSeed = 4L)$warned
+  expect_equal(length(warned), 1L)
+  expect_match(warned, "'foo'", fixed = TRUE)
+  expect_match(warned, "'rngSeed'", fixed = TRUE)
+})
+
 test_that("a retired name beside its successor in args.rsp or args.trt is overridden by the list entry, and named", {
   listOf <- function(...) str2lang(sprintf("list(%s)", paste0(c(...), collapse = ", ")))
   
@@ -121,7 +195,7 @@ test_that("a retired name beside its successor in args.rsp or args.trt is overri
   expect_match(both$warned, "args.trt gives 'seed', which governs in the propensity fit", all = FALSE)
   
   ## nothing is said where nothing is overridden
-  expect_equal(fitAndWarn(method.trt = "none", power = 1.5, args.rsp = quote(list(n.trees = 11L)))$warned, character())
+  expect_equal(fitAndWarn(method.trt = "none", power = 1.5, args.rsp = quote(list(base = 0.7)))$warned, character())
   
   ## each set of retired names has its successor, in either direction
   drop <- bartCause:::dropOverriddenSpellings

@@ -86,6 +86,14 @@ bcfObsCfToTrtCtl <- function(obs, cf, trt) {
 bcfGlueDifference <- function(glue)
   if (length(dim(glue)) > 2L) glue[, , "b.1"] - glue[, , "b.0"] else glue[, "b.1"] - glue[, "b.0"]
 
+## bcf sets its forests' prior size with sd.control and sd.moderate and has no
+## k; one written reaches nothing, so it is refused by name, from the call
+## as matched, which reads no value
+refuseKForBCF <- function(argNames)
+  if ("k" %in% argNames)
+    stop("'k' is not an argument of bcf: bcf sets its forests' prior size with sd.control and sd.moderate",
+         call. = FALSE)
+
 fitBCF <- function(dbartsDataCall, evalEnv, z, treatmentName,
                    p.scoreName = NULL, moderators = NULL,
                    n.trees = 200L, base = 0.95, power = 2.0,
@@ -97,8 +105,8 @@ fitBCF <- function(dbartsDataCall, evalEnv, z, treatmentName,
                    tau.blocks = NULL,
                    n.samples = 500L, n.burn = 500L, n.chains = 4L,
                    n.threads = min(dbarts::guessNumCores(), n.chains), combineChains = TRUE,
-                   keepSampler = FALSE, verbose = TRUE, seed = NULL,
-                   call = NULL, ...)
+                   verbose = TRUE, seed = NULL,
+                   call = NULL, ..., keepSampler = FALSE)
 {
   n.samples <- coerceOrError(n.samples, "integer")[1L]
   n.burn    <- coerceOrError(n.burn,    "integer")[1L]
@@ -426,11 +434,12 @@ bcf <- function(formula, data, subset, weights, offset,
                 tau.blocks = NULL,
                 n.samples = 500L, n.burn = 500L, n.chains = 4L,
                 n.threads = min(dbarts::guessNumCores(), n.chains), combineChains = TRUE,
-                keepSampler = FALSE, verbose = TRUE, seed = NULL, ...)
+                verbose = TRUE, seed = NULL, ..., keepSampler = FALSE)
 {
   matchedCall <- match.call()
   callingEnv  <- parent.frame(1L)
 
+  refuseKForBCF(names(matchedCall))
   seed <- resolveSeedNA(seed, "bcf")
 
   dataAreMissing    <- missing(data)
