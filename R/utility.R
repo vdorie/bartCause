@@ -483,3 +483,18 @@ storedFitCall <- function(x) {
 getCallOfFit <- function(x, ...) {
   storedFitCall(x[["call"]])
 }
+
+## Earlier versions took seed = NA for no seed. NA is a missing value, so the
+## fitters read it as NULL for one release after saying so, once per session
+## and fitter.
+seedNAWarned <- new.env(parent = emptyenv())
+resolveSeedNA <- function(seed, caller) {
+  if (length(seed) != 1L || !is.na(seed) || (is.numeric(seed) && is.nan(seed))) return(seed)
+  if (!isTRUE(seedNAWarned[[caller]])) {
+    seedNAWarned[[caller]] <- TRUE
+    warning("'seed = NA' is now 'seed = NULL' on '", caller, "'; the NA was read as NULL. ",
+            "NA is a missing value, and reading it as absent is removed in bartCause 1.2-0.",
+            call. = FALSE)
+  }
+  NULL
+}

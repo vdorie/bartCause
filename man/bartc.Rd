@@ -17,7 +17,7 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
       p.scoreAsCovariate = TRUE, use.ranef = TRUE, group.effects = FALSE,
       crossvalidate = FALSE,
       keepCall = TRUE, verbose = TRUE,
-      seed = NA_integer_,
+      seed = NULL,
       \dots)
 }
 \arguments{
@@ -207,7 +207,9 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     A logical that when \code{TRUE} prints information as the model is fit.
   }
   \item{seed}{
-    Optional integer specifying the desired pRNG \link[=set.seed]{seed}. It should not be needed
+    Optional integer specifying the desired pRNG \link[=set.seed]{seed}; \code{NULL}, the
+    default, sets none. \code{NA}, which set none in earlier versions, is read as \code{NULL}
+    with a warning and is refused from 1.2-0 on. It should not be needed
     when running single-threaded - \code{\link{set.seed}} will suffice, and can be used to
     obtain reproducible results when multi-threaded. See the Reproducibility section of
     \code{\link[dbarts]{bartBT}}.

@@ -29,7 +29,7 @@ bcf(formula, data, subset, weights, offset,
     tau.blocks = NULL,
     n.samples = 500L, n.burn = 500L, n.chains = 4L,
     n.threads = min(dbarts::guessNumCores(), n.chains), combineChains = TRUE,
-    keepSampler = FALSE, verbose = TRUE, seed = NA_integer_, \dots)
+    keepSampler = FALSE, verbose = TRUE, seed = NULL, \dots)
 
 \method{print}{bartBCF}(x, digits = max(3L, getOption("digits") - 3L), \dots)
 
@@ -148,7 +148,9 @@ bcf(formula, data, subset, weights, offset,
   }
   \item{seed}{
     An optional integer seed for the sampler's own random number generators,
-    making a fit reproducible independently of the number of threads.
+    making a fit reproducible independently of the number of threads;
+    \code{NULL}, the default, sets none. \code{NA} is read as \code{NULL}
+    with a warning and is refused from 1.2-0 on.
   }
   \item{x}{
     An object of class \code{bartBCF}.

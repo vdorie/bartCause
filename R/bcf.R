@@ -97,7 +97,7 @@ fitBCF <- function(dbartsDataCall, evalEnv, z, treatmentName,
                    tau.blocks = NULL,
                    n.samples = 500L, n.burn = 500L, n.chains = 4L,
                    n.threads = min(dbarts::guessNumCores(), n.chains), combineChains = TRUE,
-                   keepSampler = FALSE, verbose = TRUE, seed = NA_integer_,
+                   keepSampler = FALSE, verbose = TRUE, seed = NULL,
                    call = NULL, ...)
 {
   n.samples <- coerceOrError(n.samples, "integer")[1L]
@@ -207,7 +207,7 @@ fitBCF <- function(dbartsDataCall, evalEnv, z, treatmentName,
   ## the sampler: four calls, mirroring bart's standard path. Every per-draw
   ## channel arrives batched from the second run, so there is no per-sweep loop
   extraArgs <- list(...)
-  seed <- coerceOrError(seed, "integer")[1L]
+  if (!is.null(seed)) seed <- coerceOrError(seed, "integer")[1L]
   ## the cut count and rule are the data's: they ride the sampler call below,
   ## not the control, where they are deprecated
   controlFormals <- setdiff(names(formals(dbarts::dbartsControl)),
@@ -215,7 +215,7 @@ fitBCF <- function(dbartsDataCall, evalEnv, z, treatmentName,
   controlArgs <- list(n.chains = n.chains, n.threads = n.threads,
                       n.burn = n.burn, n.samples = n.samples,
                       verbose = as.logical(verbose)[1L],
-                      updateState = FALSE, seed = if (is.na(seed)) NULL else seed)
+                      updateState = FALSE, seed = seed)
   extraControl <- extraArgs[names(extraArgs) %in% controlFormals &
                             names(extraArgs) %not_in% names(controlArgs)]
   control <- do.call(dbarts::dbartsControl, c(controlArgs, extraControl))
@@ -426,10 +426,12 @@ bcf <- function(formula, data, subset, weights, offset,
                 tau.blocks = NULL,
                 n.samples = 500L, n.burn = 500L, n.chains = 4L,
                 n.threads = min(dbarts::guessNumCores(), n.chains), combineChains = TRUE,
-                keepSampler = FALSE, verbose = TRUE, seed = NA_integer_, ...)
+                keepSampler = FALSE, verbose = TRUE, seed = NULL, ...)
 {
   matchedCall <- match.call()
   callingEnv  <- parent.frame(1L)
+
+  seed <- resolveSeedNA(seed, "bcf")
 
   dataAreMissing    <- missing(data)
   subsetIsMissing   <- missing(subset)

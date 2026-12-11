@@ -46,3 +46,41 @@ test_that("bartc with fixed seed is reproducible", {
   expect_true(any(fit1$mu.hat.obs != fit5$mu.hat.obs))
   expect_true(any(fit1$p.score != fit5$p.score))
 })
+
+test_that("seed defaults to NULL, and seed = NA reads as NULL with one warning", {
+  expect_null(formals(bartc)$seed)
+  expect_null(formals(bcf)$seed)
+
+  fitBartc <- function(...)
+    bartc(y, z, x, data = testData, verbose = FALSE, n.samples = 5L, n.burn = 0L,
+          n.trees = 7L, n.chains = 2L, n.threads = 1L, ...)
+
+  # the default and seed = NULL fit without a warning, on every method route
+  expect_warning(fitDefault <- fitBartc(), NA)
+  expect_warning(fitBartc(seed = NULL), NA)
+  expect_warning(fitBartc(method.trt = "glm", seed = NULL), NA)
+  expect_warning(fitBartc(method.trt = "none", seed = NULL), NA)
+  expect_warning(fitBartc(method.rsp = "tmle", method.trt = "glm", seed = NULL), NA)
+  expect_warning(fitBartc(method.rsp = "p.weight", seed = NULL), NA)
+  expect_warning(fitBartc(method.rsp = "bcf", method.trt = "glm", seed = NULL), NA)
+  expect_warning(fitBCF <- bcf(y ~ x, testData, treatment = z, n.samples = 5L, n.burn = 0L,
+                               n.trees = 7L, n.chains = 2L, n.threads = 1L, verbose = FALSE),
+                 NA)
+
+  # seed = NA warns once, naming NULL and the release that removes it, and
+  # fits as NULL
+  warned <- bartCause:::seedNAWarned
+  rm(list = ls(warned), envir = warned)
+  set.seed(7L)
+  expect_warning(fitNA <- fitBartc(seed = NA_integer_),
+                 "'seed = NA' is now 'seed = NULL' on 'bartc'.*removed in bartCause 1.2-0")
+  expect_warning(fitBartc(seed = NA_integer_), NA)
+  set.seed(7L)
+  fitNull <- fitBartc(seed = NULL)
+  expect_equal(fitNA$mu.hat.obs, fitNull$mu.hat.obs)
+
+  expect_warning(bcf(y ~ x, testData, treatment = z, n.samples = 5L, n.burn = 0L,
+                     n.trees = 7L, n.chains = 2L, n.threads = 1L, verbose = FALSE,
+                     seed = NA_integer_),
+                 "'seed = NA' is now 'seed = NULL' on 'bcf'.*removed in bartCause 1.2-0")
+})

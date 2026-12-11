@@ -10,7 +10,7 @@ bartc <- function(
   p.scoreAsCovariate = TRUE, use.ranef = TRUE, group.effects = FALSE,
   crossvalidate = FALSE,
   keepCall = TRUE, verbose = TRUE,
-  seed = NA_integer_, ...
+  seed = NULL, ...
 )
 {
   matchedCall <- match.call()
@@ -90,7 +90,8 @@ bartc <- function(
   # the fits below get their own seeds, and dbarts reads seed = NA as a
   # retired spelling, so the forwarded call never carries this one
   if (!is.null(matchedCall[["seed"]])) matchedCall[["seed"]] <- NULL
-  if (!is.na(seed)) {
+  seed <- resolveSeedNA(seed, "bartc")
+  if (!is.null(seed)) {
     oldSeed <- .GlobalEnv[[".Random.seed"]]
     set.seed(seed)
   }
@@ -106,7 +107,7 @@ bartc <- function(
   ## each fit is given a seed drawn from this one, which governs where an
   ## rngSeed is also given, as in 1.0-10; the fits would refuse the pair
   dropRngSeed <- function(call) {
-    if (is.na(seed) || is.null(call[["rngSeed"]])) return(call)
+    if (is.null(seed) || is.null(call[["rngSeed"]])) return(call)
     overridden <<- c(overridden, c(rngSeed = "seed gives each fit its own seed, which governs"))
     call[["rngSeed"]] <- NULL
     call
@@ -232,7 +233,7 @@ bartc <- function(
       if (!is.null(treatmentCall[["crossvalidate"]]))
         treatmentCall[["crossvalidate"]] <- if (is.logical(crossvalidate)) crossvalidate else crossvalidate == "trt"
       
-      if (!is.na(seed) && method.trt == "bart")
+      if (!is.null(seed) && method.trt == "bart")
         treatmentCall$seed <- sample.int(.Machine$integer.max, 1L)
       
       if (verbose) cat("fitting treatment model via method '", method.trt, "'\n", sep = "")
@@ -328,7 +329,7 @@ bartc <- function(
   if (!is.null(responseCall[["crossvalidate"]]))
     responseCall[["crossvalidate"]] <- if (is.logical(crossvalidate)) crossvalidate else crossvalidate == "rsp"
   
-  if (!is.na(seed))
+  if (!is.null(seed))
     responseCall$seed <- sample.int(.Machine$integer.max, 1L)
   
   if (verbose) cat("fitting response model via method '", method.rsp, "'\n", sep = "")
@@ -392,7 +393,7 @@ bartc <- function(
   result$n.chains <- if (!is.null(fit[["n.chains"]])) fit[["n.chains"]]
                       else if (length(dim(mu.hat.obs)) > 2L) dim(mu.hat.obs)[1L] else 1L
   
-  if (!is.na(seed)) {
+  if (!is.null(seed)) {
     result$seed <- .GlobalEnv$.Random.seed
     
     if (!is.null(oldSeed))
