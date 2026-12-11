@@ -489,7 +489,9 @@ getCallOfFit <- function(x, ...) {
 ## and fitter.
 seedNAWarned <- new.env(parent = emptyenv())
 resolveSeedNA <- function(seed, caller) {
-  if (length(seed) != 1L || !is.na(seed) || (is.numeric(seed) && is.nan(seed))) return(seed)
+  if (is.numeric(seed) && length(seed) == 1L && is.nan(seed))
+    stop("'seed' must be a number or NULL on '", caller, "'; NaN is neither", call. = FALSE)
+  if (length(seed) != 1L || !is.na(seed)) return(seed)
   if (!isTRUE(seedNAWarned[[caller]])) {
     seedNAWarned[[caller]] <- TRUE
     warning("'seed = NA' is now 'seed = NULL' on '", caller, "'; the NA was read as NULL. ",

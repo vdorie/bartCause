@@ -84,3 +84,10 @@ test_that("seed defaults to NULL, and seed = NA reads as NULL with one warning",
                      seed = NA_integer_),
                  "'seed = NA' is now 'seed = NULL' on 'bcf'.*removed in bartCause 1.2-0")
 })
+
+test_that("seed = NaN is refused by name on each fitter", {
+  expect_error(bartc(y, z, x, data = testData, verbose = FALSE, seed = NaN),
+               "'seed' must be a number or NULL on 'bartc'; NaN is neither", fixed = TRUE)
+  expect_error(bcf(y ~ x, testData, treatment = z, verbose = FALSE, seed = NaN),
+               "'seed' must be a number or NULL on 'bcf'; NaN is neither", fixed = TRUE)
+})

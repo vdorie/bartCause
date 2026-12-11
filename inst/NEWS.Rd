@@ -31,10 +31,11 @@
     \itemize{
       \item \code{bartc} and \code{bcf} default to \code{seed = NULL}, which
             sets no seed. \code{bartc(seed = NULL)} stopped with
-            \dQuote{argument is of length zero} before, and now fits on every
+            \dQuote{argument is of length zero} in 1.0-10, and now fits on every
             route. \code{seed = NA}, which earlier versions took for no seed, still fits
             unseeded, as \code{NULL}, with a warning once per session; it is
             refused from 1.2-0 on, since NA is a missing value.
+            \code{seed = NaN}, which ran as no seed, is now an error.
       \item A treatment that is a factor of two levels, the second being
             treated, or logical, is read as binary by every route
             (\code{method.trt} \code{"bart"}, \code{"glm"}, \code{"none"} and
