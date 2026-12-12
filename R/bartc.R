@@ -194,6 +194,13 @@ bartc <- function(
   if (method.rsp != "bcf") stopIfParametricMissing(matchedCall, callingEnv, use.ranef)
   
   fit.trt <- p.score <- samples.p.score <- groupColumns.trt <- NULL
+  ## an args.trt entry reaches no fit where there is no propensity model to fit
+  reportUnusedArgsTrt <- function(reason) {
+    if (hasArgsList(matchedCall[["args.trt"]], args.trt)) {
+      unread <- argsListNames(matchedCall[["args.trt"]], args.trt)
+      overridden <<- c(overridden, structure(rep.int(reason, length(unread)), names = unread))
+    }
+  }
   if (is.numeric(method.trt)) {
     method.trt <- givenScoresOnRowsKept(method.trt, matchedCall, callingEnv)
     if (!is.null(dim(method.trt))) {
@@ -203,11 +210,13 @@ bartc <- function(
       p.score <- method.trt
     }
     method.trt <- "given"
+    reportUnusedArgsTrt("the propensity scores are given, so no propensity model is fit")
   } else if (is.character(method.trt)) {
     method.trt <- method.trt[1L]
     if (method.trt %not_in% eval(formals(bartCause::bartc)$method.trt))
       stop("method.trt must be in '", paste0(eval(formals(bartCause::bartc)$method.trt), collapse = "', '"), "'")
     
+    if (method.trt == "none") reportUnusedArgsTrt("method.trt = \"none\" fits no propensity model")
     treatmentCall <- switch(method.trt,
       glm       = redirectCall(matchedCall, quoteInNamespace(getGLMTreatmentFit)),
       bart      = redirectCall(matchedCall, quoteInNamespace(getBartTreatmentFit)),
@@ -222,6 +231,10 @@ bartc <- function(
       ## weights.type says how the response fit reads its weights; the
       ## propensity fit is not given them
       if (!is.null(treatmentCall[["weights.type"]])) treatmentCall[["weights.type"]] <- NULL
+      ## a family written in the call is the response fit's; the propensity
+      ## fit's comes from args.trt, and is a probit BART or a binomial glm
+      ## without one
+      if (!is.null(treatmentCall[["family"]])) treatmentCall[["family"]] <- NULL
       if (method.trt == "glm" && !is.null(popWeights)) {
         ## glm's prior weights, at mean 1 over the rows modeled: its starting
         ## values are taken from the weights, and at a survey's scale it
@@ -231,7 +244,8 @@ bartc <- function(
         trtEnv[[weightsName]] <- popWeights$full / mean(popWeights$value)
         treatmentCall[["weights"]] <- as.symbol(weightsName)
       } else if (!is.null(treatmentCall[["weights"]])) {
-        ## a BART propensity model is a probit, which has no weighted form
+        ## a BART propensity model is a probit unless args.trt gives it a
+        ## family, and neither has a weighted form
         treatmentCall[["weights"]] <- NULL
         if (method.rsp %in% c("p.weight", "tmle"))
           message("the propensity score model is fit unweighted by BART, so its scores are the sample's; ",
@@ -343,6 +357,8 @@ bartc <- function(
     bart = bartTreatmentArguments(),
     glm  = glmTreatmentArguments(matchedCall, use.ranef),
     character())
+  ## the propensity fit reads no family written in the call, only args.trt's
+  trtReads <- setdiff(trtReads, "family")
   for (name in intersect(setdiff(names(matchedCall)[-1L], c("", names(formals(bartc)))), argsRspNames)) {
     if (name %in% trtReads && name %not_in% argsTrtNames) next
     overridden <- c(overridden, structure(paste0("args.rsp gives '", name, "', which governs in the response fit"), names = name))

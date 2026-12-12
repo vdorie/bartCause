@@ -767,7 +767,8 @@ argumentReports <- new.env(parent = emptyenv())
 mergeArgumentReports <- function(notUsed)
 {
   notTaken <- startsWith(notUsed, "not an argument of")
-  keep <- !duplicated(paste(names(notUsed), ifelse(notTaken, "", notUsed)))
+  ## the response fit reports after the propensity fit, and its wording is kept
+  keep <- !duplicated(paste(names(notUsed), ifelse(notTaken, "", notUsed)), fromLast = TRUE)
   notUsed[keep]
 }
 

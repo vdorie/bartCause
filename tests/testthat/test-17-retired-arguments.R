@@ -160,9 +160,11 @@ test_that("a call's argument reaches no fit when a list takes its place, and is 
   expect_equal(fitAndWarn(n.trees = 50L, args.rsp = rsp20)$warned, character())
   expect_equal(fitAndWarn(n.trees = 50L, args.trt = quote(list(n.trees = 30L)))$warned, character())
   expect_equal(fitAndWarn(method.trt = "glm", n.trees = 50L)$warned, character())
-  ## an argument glm reads is read
+  ## a family in the call is the response fit's alone, which args.rsp takes the place of: no
+  ## propensity fit reads it, a glm one included
   expect_equal(fitAndWarn(method.trt = "glm", family = quote(binomial(link = "probit")),
-                          args.rsp = quote(list(family = dbarts::dbartsFamilies$gaussian())))$warned, character())
+                          args.rsp = quote(list(family = dbarts::dbartsFamilies$gaussian())))$warned,
+               "arguments not used: 'family' (args.rsp gives 'family', which governs in the response fit)")
 })
 
 test_that("an args.trt entry a glm propensity model does not read is named", {

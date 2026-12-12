@@ -29,6 +29,18 @@
   }
   \subsection{USER-VISIBLE CHANGES}{
     \itemize{
+      \item \code{family} in a \code{bartc} call sets the response model only.
+            It went to the propensity model as well, which fit a gaussian
+            forest to the 0/1 treatment under \code{family = "gaussian"}, a
+            logistic one under \code{"logistic"}, and, with
+            \code{method.trt = "glm"}, a linear probability model or the stop
+            \dQuote{object 'logistic' of mode 'function' was not found}. The
+            propensity model is a probit BART, or a binomial \code{glm}, unless
+            \code{args.trt = list(family = ...)} says otherwise. An
+            \code{args.trt} entry where \code{method.trt} is \code{"none"} or
+            propensity scores are given reaches no fit and is now named in the
+            \dQuote{arguments not used} warning, as is an argument
+            \code{method.rsp = "bcf"} does not take, in bcf's own wording.
       \item A confounder missing in every row whose response is missing, and
             in some other row, now fits with \code{method.rsp = "bart"}, where
             it stopped with "predictor columns cannot be entirely missing". A

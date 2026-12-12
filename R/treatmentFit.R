@@ -249,10 +249,10 @@ getBartTreatmentFit <- function(response, treatment, confounders, parametric, da
   ## redirect carries over is dropped rather than fit as a test set
   if (bartMethod %in% "stan4bart") bartCall[["treatment"]] <- NULL
 
-  ## the treatment is binary, so every BART-backed propensity model is a probit,
-  ## and dbarts refuses a weighted probit (no tractable latent form) whether it
-  ## is reached directly or through stan4bart; the weights carry the design
-  ## information in the treatment-effect estimators (p.weights, tmle).
+  ## the treatment is binary, so a BART-backed propensity model is a probit
+  ## unless args.trt gives it another family, and dbarts refuses a weighted
+  ## probit (no tractable latent form) whether it is reached directly or
+  ## through stan4bart; the weights carry the design information in the treatment-effect estimators (p.weights, tmle).
   if (bartMethod %in% c("bart", "stan4bart") && !is.null(bartCall[["weights"]])) {
     bartCall[["weights"]] <- NULL
     message("propensity score model is fit unweighted: BART's probit has no weighted form")

@@ -218,7 +218,10 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   }
   \item{args.rsp, args.trt, \dots}{
     Further arguments to the treatment and response model fitting algorithms.
-    Arguments passed to the main function as \dots will be used in both models.
+    Arguments passed to the main function as \dots will be used in both models,
+    except \code{family}, which sets the response model only. The propensity
+    model is a probit BART, or a binomial \code{glm}, unless \code{args.trt}
+    gives \code{family}.
     \code{args.rsp} and \code{args.trt} can be used to set parameters in a
     single fit, and will override other values. Each is a named list, written
     out in the call or held in a variable or an expression that evaluates to
@@ -411,9 +414,11 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
           \code{rngSeed}; the argument that does not govern is named in a
           warning, as is any other that does not reach a sampler: one the
           call writes that \code{args.rsp} takes the place of where no
-          propensity fit reads it, and an \code{args.trt} entry that a
-          \code{"glm"} propensity model has no argument for. A call gives one
-          warning.
+          propensity fit reads it, an \code{args.trt} entry that a
+          \code{"glm"} propensity model has no argument for, and one given
+          where \code{method.trt} is \code{"none"} or propensity scores. A
+          \code{family} in the call is read by the response fit alone. A
+          call gives one warning.
     \item For \code{method.rsp == "tmle"}, a special \code{arg.trt} of
           \code{posteriorOfTMLE} determines if the TMLE correction should be
           applied to each posterior sample (\code{TRUE}), or just the posterior
