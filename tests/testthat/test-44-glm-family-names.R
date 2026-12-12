@@ -51,3 +51,21 @@ test_that("the grouped glmer propensity fit reads the same spellings", {
   expect_true(inherits(grouped$fit.trt, "glmerMod"))
   expect_equal(trtFamily(grouped), "binomial probit")
 })
+
+familyCalls <- new.env()
+countingFamily <- function() {
+  familyCalls$n <- familyCalls$n + 1L
+  binomial("probit")
+}
+
+test_that("a family expression is evaluated once, by the glm and glmer routes", {
+  skip_if_not_installed("lme4")
+  familyCalls$n <- 0L
+  fitted <- fitTrt(quote(list(family = countingFamily())))
+  expect_equal(familyCalls$n, 1L)
+  expect_equal(trtFamily(fitted), "binomial probit")
+  familyCalls$n <- 0L
+  grouped <- fitTrt(quote(list(family = countingFamily())), group.by = quote(g))
+  expect_equal(familyCalls$n, 1L)
+  expect_equal(trtFamily(grouped), "binomial probit")
+})
