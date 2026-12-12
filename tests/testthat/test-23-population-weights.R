@@ -724,9 +724,10 @@ test_that("a two-value character response is read as binary by the weights.rsp c
     noFit(NULL)
     expect_error(pwFit(weights.rsp = half, data = bdata), "a 0/1 response is fit by probit BART")
   })
-  ## three values are not binary
+  ## three values are not binary: they are categories, refused before the
+  ## weights are read
   bdata$y[1:2] <- c("maybe", "maybe")
-  expect_error(pwFit(weights.rsp = out, data = bdata), "have weights.rsp 0 but a positive population weight")
+  expect_error(pwFit(weights.rsp = out, data = bdata), "bartc cannot fit a response of 3 categories")
 })
 
 test_that("a two-level factor or logical treatment is binary on every route, a character one is refused", {
