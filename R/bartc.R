@@ -80,8 +80,12 @@ bartc <- function(
   }
   
   ## a response of categories is refused before anything is fit, but at two
-  ## under family = "ordinal", which is fit as the probit model it is there
-  category <- categoryResponseCall(matchedCall, args.rsp, callingEnv, forwarded$written)
+  ## under family = "ordinal", which is fit as the probit model it is there;
+  ## stan4bart, which fits a parametric part or a varying intercept, reads a
+  ## two-category response only as 0/1
+  stan4bartRoute <- method.rsp != "bcf" &&
+    (!is.null(matchedCall[["parametric"]]) || (!is.null(matchedCall[["group.by"]]) && isTRUE(use.ranef)))
+  category <- categoryResponseCall(matchedCall, args.rsp, callingEnv, forwarded$written, stan4bartRoute)
   matchedCall <- category$call
   callingEnv  <- category$env
   if ("args.rsp" %in% names(category)) args.rsp <- category$args.rsp
@@ -484,15 +488,16 @@ responseKind <- function(object) {
   if (hasSigma) "continuous" else if (named) "other" else "binary"
 }
 
-## The refusal of what needs draws of the outcome ('what', where it is named)
-## of a response fit bartc does not draw them for
-stopIfNoOutcomeDraws <- function(object, what = NULL)
+## The refusal of what needs draws of the outcome of a response fit bartc
+## does not draw them for: the summary 'target' named, or else any result
+stopIfNoOutcomeDraws <- function(object, target = NULL)
 {
   if (responseKind(object) != "other") return(invisible(NULL))
-  stop("bartc does not draw outcomes of a ", object$fit.rsp[["family"]], " response",
-       if (!is.null(what)) paste0(", which ", what, " needs"),
-       ". Its expected outcomes are available, as in type = \"mu.1\", and so is target = \"cate\"",
-       call. = FALSE)
+  stop("bartc cannot draw outcomes of a ", object$fit.rsp[["family"]], " fit",
+       if (!is.null(target)) paste0(", which target = \"", target, "\" needs"),
+       ". Use target = \"cate\"",
+       if (identical(target, "pate")) ", or pate.style = \"var.exp\" with ci.style = \"norm\"",
+       ", or extract(fit, \"mu.1\") for expected outcomes", call. = FALSE)
 }
 
 responseIsBinary <- function(object) responseKind(object) == "binary"

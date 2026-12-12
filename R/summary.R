@@ -232,8 +232,12 @@ getATEEstimates <- function(object, target, ci.style, ci.level, pate.style)
                               atc = object$trt <= 0)
   keepSubset <- object$commonSup.sub
   
-  if (target %in% c("pate", "sate") && object$method.rsp %in% c("bart", "bcf"))
-    stopIfNoOutcomeDraws(object, paste0("target = \"", target, "\""))
+  ## the sate, a ppd-style pate and the draws of quant and hpd intervals need
+  ## draws of the outcome; a var.exp pate with a normal interval reads only
+  ## the expected values
+  if (object$method.rsp %in% c("bart", "bcf") &&
+      (target == "sate" || (target == "pate" && (pate.style == "ppd" || ci.style != "norm"))))
+    stopIfNoOutcomeDraws(object, target)
   if (!responseHasSigma(object))
     estimateVariables <- setdiff(estimateVariables, "sigma")
   

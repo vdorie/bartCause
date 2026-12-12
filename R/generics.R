@@ -472,8 +472,11 @@ extract.bartcFit <-
 sigmaDraws <- function(object, n.samples)
 {
   if (!responseHasSigma(object))
-    stop(switch(responseKind(object), binary = "binary", count = "count", object$fit.rsp[["family"]]),
-         " response model does not have a residual standard deviation parameter (sigma)")
+    stop(switch(responseKind(object),
+                binary = "binary response model does not have a residual standard deviation parameter (sigma)",
+                count  = "count response model does not have a residual standard deviation parameter (sigma)",
+                paste0("bartc does not extract a residual standard deviation (sigma) from a ",
+                       object$fit.rsp[["family"]], " fit")))
   n.chains <- object$n.chains
   held <- heldSigma(object)
   if (!is.null(held)) {
@@ -627,7 +630,8 @@ extractBartcFit <-
   
   if (is.null(result)) return(NULL)
   
-  if (combineChains) result <- combineChains(result, n.chains)
+  ## a fit made with combineChains = TRUE holds its draws combined already
+  if (combineChains && length(dim(result)) > 2L) result <- combineChains(result, n.chains)
   
   ## a score without samples (method.trt = "glm") gives weights with no draws
   subset <- rep_len(TRUE, if (is.null(dim(result))) length(result) else dim(result)[length(dim(result))])

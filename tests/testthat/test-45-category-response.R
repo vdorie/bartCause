@@ -9,6 +9,9 @@ catData$y3  <- as.integer(cut(catData$y, quantile(catData$y, c(0, 1 / 3, 2 / 3, 
 catData$o3  <- factor(catData$y3, labels = c("lo", "mid", "hi"), ordered = TRUE)
 catData$f3  <- factor(catData$y3, labels = c("lo", "mid", "hi"))
 catData$yn  <- rnbinom(nrow(catData), size = 3, mu = exp(1 + 0.5 * catData$x1 + 0.3 * catData$z))
+catData$nf  <- 1L - catData$yb
+## an ordered factor declaring a level no row holds
+catData$o2u <- factor(c("lo", "hi")[catData$yb + 1L], levels = c("lo", "mid", "hi"), ordered = TRUE)
 
 ## a fit on catData, the response and the other arguments written as a user
 ## writes them, quoted; an argument given replaces the small fit's
@@ -64,6 +67,16 @@ test_that("the two-category response is fit as probit by stan4bart", {
   ordinal <- fitCat(quote(y12), confounders = quote(x2), parametric = quote(x1), family = "ordinal", seed = 3L)
   expect_identical(summary(ordinal)$estimates, summary(probit)$estimates)
   expect_true(bartCause:::responseIsBinary(ordinal))
+  ## a two-category factor or character response is binary there without a
+  ## family, as on the dbarts route, with a parametric part or a varying
+  ## intercept
+  for (response in list(quote(fb), quote(cb))) {
+    binary <- fitCat(response, confounders = quote(x2), parametric = quote(x1), seed = 3L)
+    expect_identical(summary(binary)$estimates, summary(probit)$estimates, info = deparse(response))
+  }
+  probit <- fitCat(quote(yb), group.by = quote(country), seed = 3L)
+  binary <- fitCat(quote(fb), group.by = quote(country), seed = 3L)
+  expect_identical(summary(binary)$estimates, summary(probit)$estimates)
 })
 
 test_that("a response of three or more categories is refused before any model is fit", {
@@ -90,6 +103,28 @@ test_that("a response of three or more categories is refused before any model is
   }
   expect_error(fitCat(quote(o3), confounders = quote(x2), parametric = quote(x1)), ordered, fixed = TRUE)
   expect_error(fitCat(quote(x1), family = "ordinal"), "family = \"ordinal\" needs a response of categories")
+  ## the response is named as written
+  written <- tryCatch(eval(as.call(c(list(quote(bartCause::bartc), quote(catData$o3), quote(catData$z),
+                                          quote(catData$x1)), small))), error = identity)
+  expect_match(conditionMessage(written), "response = catData$o3 >= \"mid\"", fixed = TRUE)
+  ## the categories are those the factor declares, as dbarts counts them
+  for (family in list(NULL, "ordinal")) {
+    expect_error(do.call(fitCat, list(quote(o2u), family = family), quote = TRUE),
+                 "3 ordered categories (2 of its levels occur; droplevels() drops the others)", fixed = TRUE)
+  }
+  expect_identical(summary(fitCat(quote(droplevels(o2u)), family = "ordinal", seed = 3L))$estimates,
+                   summary(fitCat(quote(yb), seed = 3L))$estimates)
+})
+
+test_that("a matrix response is refused before any model is fit", {
+  for (family in list(NULL, "logistic")) {
+    printed <- capture.output(refused <- tryCatch(do.call(fitCat, list(quote(cbind(yb, nf)), family = family,
+                                                                       verbose = TRUE), quote = TRUE),
+                                                  error = identity))
+    expect_match(conditionMessage(refused), paste0("bartc takes a response of one column, and cbind(yb, nf) has 2 ",
+                                                   "columns. A matrix response is not supported"), fixed = TRUE)
+    expect_identical(printed, character())
+  }
 })
 
 test_that("a negative binomial fit draws counts from its posterior predictive distribution", {
@@ -102,6 +137,23 @@ test_that("a negative binomial fit draws counts from its posterior predictive di
     expect_true(all(y.1 >= 0 & y.1 == round(y.1)), info = info)
     expect_error(extract(fit, "sigma"), "count response model does not have a residual standard deviation",
                  info = info)
+    ## the draws are dbarts' own posterior predictive draws
+    set.seed(11)
+    drawn <- bartCause:::sampleFromPPD(fit, fit$mu.hat.obs)
+    set.seed(11)
+    expect_identical(unname(drawn), unname(extract(fit$fit.rsp, "ppd", combineChains = FALSE)), info = info)
+    ## the sds add the negative binomial variance mu + mu^2 / shape of each
+    ## draw to that of the average of the expected values
+    shape <- as.vector(extract(fit$fit.rsp, "shape", combineChains = TRUE))
+    mu.obs <- extract(fit, "mu.obs", "all")
+    mu.cf  <- extract(fit, "mu.cf", "all")
+    n.obs <- nrow(catData)
+    pate.sd <- sqrt(var(rowMeans(extract(fit, "icate", "all"))) +
+                    mean(colMeans(mu.obs + mu.obs^2 / shape + mu.cf + mu.cf^2 / shape)) / n.obs)
+    sate <- rowMeans(t((catData$yn - t(mu.cf)) * (2 * catData$z - 1)))
+    sate.sd <- sqrt(var(sate) + mean(colMeans(mu.cf + mu.cf^2 / shape)) / n.obs)
+    expect_equal(summary(fit, target = "pate")$estimates$sd, pate.sd, info = info)
+    expect_equal(summary(fit, target = "sate")$estimates$sd, sate.sd, info = info)
     ## the outcome's noise adds to the uncertainty of the expected values
     cate <- summary(fit, target = "cate")$estimates
     for (target in c("pate", "sate")) {
@@ -120,10 +172,37 @@ test_that("a hurdle fit, whose outcomes bartc does not draw, says so rather than
   fit <- eval(as.call(c(list(quote(bartCause::bartc), quote(yh), quote(z), quote(x1 + x2), data = quote(hurdleData)),
                         modifyList(small, list(family = "hurdle.lognormal", seed = 3L)))))
   expect_false(bartCause:::responseIsBinary(fit))
-  expect_true(is.finite(summary(fit, target = "cate")$estimates$estimate))
-  for (target in c("pate", "sate"))
-    expect_error(summary(fit, target = target),
-                 paste0("bartc does not draw outcomes of a hurdle.lognormal response, which target = \"", target,
-                        "\" needs"), fixed = TRUE)
-  expect_error(extract(fit, "y.1"), "bartc does not draw outcomes of a hurdle.lognormal response", fixed = TRUE)
+  cate <- summary(fit, target = "cate")$estimates
+  expect_true(is.finite(cate$estimate))
+  ## a pate read from the expected values alone needs no draws of the outcome
+  pate <- summary(fit, target = "pate", pate.style = "var.exp")$estimates
+  expect_equal(pate$estimate, cate$estimate)
+  expect_true(pate$sd > cate$sd)
+  refused <- "bartc cannot draw outcomes of a hurdle.lognormal fit, which target = "
+  expect_error(summary(fit), paste0(refused, "\"pate\" needs"), fixed = TRUE)
+  expect_error(summary(fit, target = "pate", pate.style = "var.exp", ci.style = "quant"),
+               paste0(refused, "\"pate\" needs"), fixed = TRUE)
+  for (ci.style in c("norm", "quant"))
+    expect_error(summary(fit, target = "sate", ci.style = ci.style), paste0(refused, "\"sate\" needs"), fixed = TRUE)
+  expect_error(extract(fit, "y.1"), "bartc cannot draw outcomes of a hurdle.lognormal fit. Use target", fixed = TRUE)
+  expect_error(extract(fit, "sigma"), "bartc does not extract a residual standard deviation (sigma) from a hurdle",
+               fixed = TRUE)
+})
+
+test_that("summary and extract read a fit made with combineChains = TRUE", {
+  for (response in list(quote(y), quote(yb), quote(yn))) {
+    info <- deparse(response)
+    family <- if (identical(response, quote(yn))) "nbinom"
+    apart <- do.call(fitCat, list(response, family = family, n.chains = 2L, seed = 3L), quote = TRUE)
+    together <- do.call(fitCat, list(response, family = family, n.chains = 2L, combineChains = TRUE, seed = 3L),
+                        quote = TRUE)
+    expect_equal(dim(extract(together, "icate", "all")), c(2L * small$n.samples, nrow(catData)), info = info)
+    expect_equal(extract(together, "icate", "all"), extract(apart, "icate", "all"), info = info)
+    for (target in c("pate", "sate", "cate"))
+      expect_equal(summary(together, target = target)$estimates, summary(apart, target = target)$estimates,
+                   info = paste(info, target))
+  }
+  ## a count's shape draws lie along combined draws as dbarts combines them
+  expect_identical(bartCause:::shapeAlong(together, together$mu.hat.obs),
+                   as.vector(extract(together$fit.rsp, "shape", combineChains = TRUE)))
 })
