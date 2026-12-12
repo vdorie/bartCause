@@ -23,7 +23,15 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
 \arguments{
   \item{response}{
     A vector of the outcome variable, or a reference to such in the \code{data}
-    argument. Can be continuous or binary.
+    argument. Can be continuous, binary, or a count fit with
+    \code{family = "nbinom"}. A response of two categories, such as a factor
+    of two levels, is binary: the effect is on the chance of the second
+    category. Under \code{family = "ordinal"} such a response is fit by the
+    probit model, which is the same model at two categories, so the fit
+    reports family \code{"probit"}. A response of three or more categories,
+    ordered or not, has no single treatment effect and is refused, as is
+    \code{family = "multinomial"}; give a binary response instead, such as
+    \code{y >= "mid"} for an ordered factor \code{y}.
   }
   \item{treatment}{
     A vector of the binary treatment variable, or a reference to \code{data}.
@@ -246,8 +254,8 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
 \details{
   \code{bartc} represents a collection of methods that primarily use the
   Bayesian Additive Regression Trees (BART) algorithm to estimate causal
-  treatment effects with binary treatment variables and continuous or binary
-  outcomes. This requires models to be fit to the response surface (distribution
+  treatment effects with binary treatment variables and continuous, binary or
+  count outcomes. This requires models to be fit to the response surface (distribution
   of the response as a function of treatment and confounders,
   \eqn{p(Y(1), Y(0) | X)} and optionally for treatment assignment mechanism
   (probability of receiving treatment, i.e. propensity score,

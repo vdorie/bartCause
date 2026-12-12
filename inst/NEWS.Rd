@@ -25,6 +25,14 @@
             grouped summary gives each group its own effective sample size, as
             an \code{n.eff} column beside \code{n}, and its own share of the
             weight cut, in the table of rows cut.
+      \item \code{bartc} fits a count response with \code{family = "nbinom"},
+            drawing counts for its posterior predictive estimates. A response
+            of two categories under \code{family = "ordinal"} is fit as binary,
+            by the probit model, which is the same model at two categories. A
+            response of three or more categories, and \code{family =
+            "multinomial"}, stop before any model is fit: such a response has
+            no single treatment effect, and the message shows a binary
+            comparison to give instead.
     }
   }
   \subsection{USER-VISIBLE CHANGES}{
