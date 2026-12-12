@@ -41,6 +41,12 @@
             propensity scores are given reaches no fit and is now named in the
             \dQuote{arguments not used} warning, as is an argument
             \code{method.rsp = "bcf"} does not take, in bcf's own wording.
+      \item With \code{method.trt = "glm"}, \code{args.trt = list(family = ...)}
+            reads \code{"logistic"} as \code{binomial()} and \code{"probit"} as
+            \code{binomial("probit")}, the models a BART propensity model fits
+            for them, where it stopped with \dQuote{object 'logistic' of mode
+            'function' was not found}. A \pkg{dbarts} family object is read
+            by its name in the same way. Other values are \code{glm}'s own.
       \item A confounder missing in every row whose response is missing, and
             in some other row, now fits with \code{method.rsp = "bart"}, where
             it stopped with "predictor columns cannot be entirely missing". A

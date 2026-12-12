@@ -87,6 +87,7 @@ getGLMTreatmentFit <- function(response, treatment, confounders, parametric, dat
   
   glmCall <- addCallArguments(glmCall, extraArgs)
   if (is.null(glmCall[["family"]])) glmCall[["family"]] <- quote(stats::binomial)
+  else glmCall[["family"]] <- readGLMFamily(glmCall[["family"]], evalEnv)
   
   refuseMissingInGLMFrame(glmCall, evalEnv)
   
@@ -98,6 +99,34 @@ getGLMTreatmentFit <- function(response, treatment, confounders, parametric, dat
   })
   
   list(fit = glmFit, p.score = fitted(glmFit), samples = NULL, groupColumns = NULL)
+}
+
+## The family args.trt gives a glm fit. The spellings the BART propensity
+## model reads, "logistic" and "probit", and dbarts's own family objects of
+## those tokens (and gaussian), name the model they name there; anything else
+## is glm's to read, so base R's families, functions, calls and its own stops
+## stand as they are.
+readGLMFamily <- function(family, evalEnv)
+{
+  fromToken <- function(token) {
+    switch(token,
+           logistic = quote(stats::binomial),
+           probit   = quote(stats::binomial("probit")),
+           gaussian = quote(stats::gaussian()),
+           NULL)
+  }
+  if (is.character(family)) {
+    if (length(family) == 1L && family %in% c("logistic", "probit")) return(fromToken(family))
+    return(family)
+  }
+  value <- family
+  if (is.language(family))
+    value <- tryCatch(eval(family, envir = evalEnv, enclos = parent.frame()), error = function(e) NULL)
+  if (!inherits(value, "dbartsFamily")) return(family)
+  mapped <- fromToken(value@token)
+  if (is.null(mapped))
+    stop(gettextf("family '%s' is not a family glm fits; see ?glm", value@token), call. = FALSE)
+  mapped
 }
 
 ## glm and glmer leave out a row with a missing value and score the rest, so
