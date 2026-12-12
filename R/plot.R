@@ -2,7 +2,7 @@ plot_sigma <- function(x, main = "Traceplot sigma", xlab = "iteration", ylab = "
   if (!inherits(x, "bartcFit"))
     stop("plot.sigma requires an object of class 'bartcFit'")
   
-  if (responseIsBinary(x))
+  if (!responseHasSigma(x))
     stop("residual standard deviation plot requires a continuous response")
   
   if (!is.null(heldSigma(x)))

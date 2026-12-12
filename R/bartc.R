@@ -79,6 +79,13 @@ bartc <- function(
     assign(argName, arg[1L])
   }
   
+  ## a response of categories is refused before anything is fit, but at two
+  ## under family = "ordinal", which is fit as the probit model it is there
+  category <- categoryResponseCall(matchedCall, args.rsp, callingEnv, forwarded$written)
+  matchedCall <- category$call
+  callingEnv  <- category$env
+  if ("args.rsp" %in% names(category)) args.rsp <- category$args.rsp
+
   ## weights with tmle need the package: say so before fitting anything
   if (method.rsp == "tmle" && !is.null(matchedCall[["weights"]])) getTMLEFunction(TRUE)
   
@@ -427,8 +434,8 @@ bartc <- function(
   
   ## a row out of a continuous response fit has no noise scale for its
   ## counterfactual, so it cannot be in an average; with a family given, the
-  ## fit says whether it is binary
-  if (!is.null(rspWeights) && !responseIsBinary(result))
+  ## fit says whether it is continuous
+  if (!is.null(rspWeights) && responseHasSigma(result))
     refuseRowsOutOfResponseFit(rspWeights, popWeights)
   if (!is.null(matchedCall[["group.by"]])) {
     result[["group.by"]] <- group.by
@@ -459,13 +466,37 @@ bartc <- function(
   result
 }
 
-responseIsBinary <- function(object) {
-  if (inherits(object$fit.rsp, "stan4bartFit")) {
-    object$fit.rsp$family$family != "gaussian"
-  } else {
-    ## a held sigma lives only in the fit's $fixed, so it is not binary
-    is.null(object$fit.rsp[["sigma"]]) && is.null(heldSigma(object))
+## What the response fit's outcome is, read from its family: "binary" (probit
+## or logistic), "count" (negative binomial), or "continuous", which has a
+## residual standard deviation. A fit that names no family, as one made before
+## dbarts 1.0-0, is binary where it has no sigma.
+responseKind <- function(object) {
+  fit <- object$fit.rsp
+  if (inherits(fit, "stan4bartFit"))
+    return(if (fit$family$family != "gaussian") "binary" else "continuous")
+  family <- fit[["family"]]
+  if (is.character(family) && length(family) == 1L) {
+    if (family %in% c("probit", "logistic")) return("binary")
+    if (family == "nbinom") return("count")
+    return("continuous")
   }
+  ## a held sigma lives only in the fit's $fixed, so it is not binary
+  if (is.null(fit[["sigma"]]) && is.null(heldSigma(object))) "binary" else "continuous"
+}
+
+responseIsBinary <- function(object) responseKind(object) == "binary"
+
+## Whether the response fit has a residual standard deviation, drawn or held
+responseHasSigma <- function(object) responseKind(object) == "continuous"
+
+## The negative binomial shape draws of a count response fit, in the layout
+## [n.chains, n.samples], a held shape repeated 'n.samples' times.
+shapeDraws <- function(object, n.samples)
+{
+  fit <- object$fit.rsp
+  held <- fit[["fixed"]][["shape"]]
+  if (!is.null(held)) return(matrix(held, object$n.chains, n.samples))
+  matrix(extract(fit, "shape", combineChains = FALSE), object$n.chains)
 }
 
 ## The residual standard deviation a dbarts response fit holds fixed

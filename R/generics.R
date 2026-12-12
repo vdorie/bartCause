@@ -471,8 +471,9 @@ extract.bartcFit <-
 ## sigma is one number, repeated 'n.samples' times.
 sigmaDraws <- function(object, n.samples)
 {
-  if (responseIsBinary(object))
-    stop("binary response model does not have a residual standard deviation parameter (sigma)")
+  if (!responseHasSigma(object))
+    stop(if (responseIsBinary(object)) "binary" else "count",
+         " response model does not have a residual standard deviation parameter (sigma)")
   n.chains <- object$n.chains
   held <- heldSigma(object)
   if (!is.null(held)) {
@@ -643,17 +644,36 @@ extractBartcFit <-
     result[,subset]
 }
 
+## A count response fit's shape draw for each draw of 'ev', which is
+## chains x samples x observations, or draws x observations with the chains
+## one after another.
+shapeAlong <- function(object, ev)
+{
+  dims <- dim(ev)
+  n.draws <- prod(dims[-length(dims)])
+  shape <- shapeDraws(object, n.draws %/% object$n.chains)
+  if (length(dims) > 2L) as.vector(shape) else as.vector(t(shape))
+}
+
 ## Posterior predictive draws at the expected values 'ev', the observation
 ## margin last. A continuous draw's noise is sigma times 'scale', one factor
 ## per observation (see noiseScale), NA giving NA draws; NULL is sigma for
-## every observation, as at new rows.
+## every observation, as at new rows. A binary draw is a 0/1 at its
+## probability and a count a negative binomial at its mean and the draw's
+## shape, neither read on a scale.
 sampleFromPPD <- function(object, ev, scale = NULL)
 {
-  if (responseIsBinary(object)) {
-    if (length(dim(ev)) > 2L) {
-      result <- array(rbinom(length(ev), 1L, ev), dim(ev), dimnames = dimnames(ev))
+  kind <- responseKind(object)
+  if (kind != "continuous") {
+    values <- if (kind == "binary") {
+      rbinom(length(ev), 1L, ev)
     } else {
-      result <- matrix(rbinom(length(ev), 1L, ev), nrow(ev), ncol(ev), dimnames = list(rownames(ev), colnames(ev)))
+      rnbinom(length(ev), size = rep_len(shapeAlong(object, ev), length(ev)), mu = ev)
+    }
+    if (length(dim(ev)) > 2L) {
+      result <- array(values, dim(ev), dimnames = dimnames(ev))
+    } else {
+      result <- matrix(values, nrow(ev), ncol(ev), dimnames = list(rownames(ev), colnames(ev)))
     }
   } else {
     n.obs <- dim(ev)[length(dim(ev))]

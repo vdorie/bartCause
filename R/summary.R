@@ -88,8 +88,9 @@ getPATEEstimate.bart.var.exp = function(samples.icate, weights)
 ## 'weights' are the population weights' shares of the rows averaged over, NULL
 ## for equal shares, and 'noise.var' the noise variance of that average in
 ## units of sigma^2 (see averageNoiseVariance); the observed and the
-## counterfactual draw each add it.
-getPATEEstimate.bart.ppd = function(samples.icate, weights, sigma, samples.obs, samples.cf, noise.var)
+## counterfactual draw each add it. Without sigma, a draw's variance is that of
+## its outcome at its expected value, binary or, with a 'shape', a count.
+getPATEEstimate.bart.ppd = function(samples.icate, weights, sigma, shape, samples.obs, samples.cf, noise.var)
 {
   if (!is.null(weights)) {
     samples.cate <- as.vector(samples.icate %*% weights)
@@ -102,7 +103,7 @@ getPATEEstimate.bart.ppd = function(samples.icate, weights, sigma, samples.obs, 
     if (!is.null(sigma))
       2 * mean(sigma^2) * noise.var
     else {
-      samples.var <- samples.obs * (1 - samples.obs) + samples.cf * (1 - samples.cf)
+      samples.var <- outcomeVariance(samples.obs, shape) + outcomeVariance(samples.cf, shape)
       if (!is.null(weights))
         mean(samples.var %*% weights^2)
       else
@@ -122,8 +123,8 @@ getPATEIntervalFunction.bart = function(ci.style)
 ## As getPATEEstimate.bart.ppd, with one draw per row; a row with a missing
 ## response ('missing.obs') adds the noise of its observed draw as well, in
 ## units of sigma^2 'missing.noise.var'.
-getSATEEstimate.bart = function(samples.iscate, weights, sigma, samples.obs, samples.cf, noise.var, missing.obs,
-                                missing.noise.var)
+getSATEEstimate.bart = function(samples.iscate, weights, sigma, shape, samples.obs, samples.cf, noise.var,
+                                missing.obs, missing.noise.var)
 {
   if (!is.null(weights)) {
     samples.scate <- as.vector(samples.iscate %*% weights)
@@ -136,9 +137,10 @@ getSATEEstimate.bart = function(samples.iscate, weights, sigma, samples.obs, sam
     if (!is.null(sigma)) {
       mean(sigma^2) * (noise.var + missing.noise.var)
     } else {
-      samples.var <- samples.cf * (1 - samples.cf)
+      samples.var <- outcomeVariance(samples.cf, shape)
       if (any(missing.obs))
-        samples.var[,missing.obs] <- samples.var[,missing.obs] + samples.obs[,missing.obs] * (1 - samples.obs[,missing.obs])
+        samples.var[,missing.obs] <- samples.var[,missing.obs] +
+          outcomeVariance(samples.obs[,missing.obs, drop = FALSE], shape)
       if (!is.null(weights))
         mean(samples.var %*% weights^2)
       else
@@ -230,7 +232,7 @@ getATEEstimates <- function(object, target, ci.style, ci.level, pate.style)
                               atc = object$trt <= 0)
   keepSubset <- object$commonSup.sub
   
-  if (responseIsBinary(object))
+  if (!responseHasSigma(object))
     estimateVariables <- setdiff(estimateVariables, "sigma")
   
   # load whatever we might need
@@ -249,6 +251,7 @@ getATEEstimates <- function(object, target, ci.style, ci.level, pate.style)
              iscate
            },
            sigma         = extract(object, "sigma"),
+           shape         = NULL,
            samples.obs   = extract(object, "mu.obs", "all"),
            samples.cf    = extract(object, "mu.cf", "all"),
            weights       = NULL,
@@ -259,7 +262,12 @@ getATEEstimates <- function(object, target, ci.style, ci.level, pate.style)
     estimateCall[[i + 1L]] <- str2lang(varName)
   }
   
-  if (responseIsBinary(object) && "sigma" %in% names(formals(getATEEstimate)))
+  ## a count's shape draws, combined as the expected values are, the chains
+  ## one after another
+  if ("shape" %in% estimateVariables && responseKind(object) == "count")
+    shape <- as.vector(t(shapeDraws(object, nrow(samples.obs) %/% object$n.chains)))
+
+  if (!responseHasSigma(object) && "sigma" %in% names(formals(getATEEstimate)))
     estimateCall["sigma"] <- list(NULL)
   
   for (i in seq_along(intervalVariables)) {
@@ -532,3 +540,8 @@ print.bartcFit <- function(x, digits = max(3L, getOption("digits") - 3L), ...)
   invisible(x)
 }
 
+
+## The variance of an outcome at its expected values 'mu', draws by rows: a
+## 0/1 outcome's, or a negative binomial count's at the draws' 'shape'.
+outcomeVariance <- function(mu, shape = NULL)
+  if (is.null(shape)) mu * (1 - mu) else mu + mu^2 / shape
