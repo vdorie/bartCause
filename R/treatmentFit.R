@@ -120,16 +120,25 @@ readGLMFamily <- function(family, evalEnv)
     return(family)
   }
   if (!is.language(family) && !inherits(family, "dbartsFamily")) return(family)
-  ## a plain lookup is left to glm as written; any other expression is
-  ## evaluated here once and its value goes into the call, so it runs once
+  ## a plain lookup, and a call of a base family constructor on constants, are
+  ## pure to evaluate twice and are left to glm as written; any other
+  ## expression is evaluated here once and its value goes into the call
+  constructors <- c("binomial", "gaussian", "quasibinomial", "poisson", "Gamma",
+                    "inverse.gaussian", "quasi", "quasipoisson")
+  isConstant <- function(e) is.numeric(e) || is.character(e) || is.logical(e) || is.name(e)
+  head <- if (is.call(family)) family[[1L]]
+  if (is.call(head) && length(head) == 3L && identical(head[[1L]], as.name("::")) &&
+      identical(head[[2L]], as.name("stats")))
+    head <- head[[3L]]
   isLookup <- is.name(family) || (is.call(family) && length(family) == 3L &&
     (identical(family[[1L]], as.name("::")) || identical(family[[1L]], as.name(":::"))) &&
-    is.name(family[[2L]]) && is.name(family[[3L]]))
+    is.name(family[[2L]]) && is.name(family[[3L]])) ||
+    (is.name(head) && as.character(head) %in% constructors &&
+     all(vapply(as.list(family)[-1L], isConstant, NA)))
   value <- family
   if (is.language(family)) {
-    value <- tryCatch(eval(family, envir = evalEnv, enclos = parent.frame()), error = function(e) e)
-    ## an error is glm's to report, from the expression as written
-    if (inherits(value, "error")) return(family)
+    ## an error stands as it was raised, before anything runs twice
+    value <- eval(family, envir = evalEnv, enclos = parent.frame())
   }
   if (is.character(value)) return(readGLMFamily(value, evalEnv))
   if (!inherits(value, "dbartsFamily")) return(if (isLookup) family else value)

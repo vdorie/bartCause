@@ -69,3 +69,21 @@ test_that("a family expression is evaluated once, by the glm and glmer routes", 
   expect_equal(familyCalls$n, 1L)
   expect_equal(trtFamily(grouped), "binomial probit")
 })
+
+test_that("a base family call on constants stays as written in the fit's call", {
+  given <- fitTrt(quote(list(family = binomial("probit"))))
+  expect_identical(given$fit.trt$call$family, quote(binomial("probit")))
+  expect_identical(fitTrt(quote(list(family = stats::binomial(link = probit))))$fit.trt$call$family,
+                   quote(stats::binomial(link = probit)))
+})
+
+failing <- function() {
+  familyCalls$n <- familyCalls$n + 1L
+  stop("no such family")
+}
+
+test_that("an error in a family expression is raised once, as it is", {
+  familyCalls$n <- 0L
+  expect_error(fitTrt(quote(list(family = failing()))), "no such family")
+  expect_equal(familyCalls$n, 1L)
+})
