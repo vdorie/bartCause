@@ -265,7 +265,7 @@ getATEEstimates <- function(object, target, ci.style, ci.level, pate.style)
   ## a count's shape draws, combined as the expected values are, the chains
   ## one after another
   if ("shape" %in% estimateVariables && responseKind(object) == "count")
-    shape <- as.vector(t(shapeDraws(object, nrow(samples.obs) %/% object$n.chains)))
+    shape <- as.vector(t(shapeDraws(object, nrow(get("samples.obs")) %/% object$n.chains)))
 
   if (!responseHasSigma(object) && "sigma" %in% names(formals(getATEEstimate)))
     estimateCall["sigma"] <- list(NULL)

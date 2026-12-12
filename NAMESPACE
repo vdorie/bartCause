@@ -26,7 +26,7 @@ export(extract)
 importFrom(methods, "slot<-")
 importFrom(stats, glm, binomial, fitted, predict, residuals, sd)
 importFrom(stats, plogis, pnorm, qlogis, qnorm, qchisq)
-importFrom(stats, runif, rbinom, rnorm)
+importFrom(stats, runif, rbinom, rnbinom, rnorm)
 importFrom(stats, quantile, setNames, coef, getCall)
 
 importFrom(graphics, abline, hist, lines, plot)
