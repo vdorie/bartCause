@@ -32,7 +32,12 @@
             response of three or more categories, and \code{family =
             "multinomial"}, stop before any model is fit: such a response has
             no single treatment effect, and the message shows a binary
-            comparison to give instead.
+            comparison to give instead. A matrix response stops before any
+            model is fit as well. A \code{family = "hurdle.lognormal"} fit
+            gives \code{target = "cate"}, and \code{target = "pate"} with
+            \code{pate.style = "var.exp"} and \code{ci.style = "norm"};
+            \code{summary}'s default target, which needs draws of the
+            outcome, stops for it.
     }
   }
   \subsection{USER-VISIBLE CHANGES}{

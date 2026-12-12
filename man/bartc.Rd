@@ -31,7 +31,12 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     reports family \code{"probit"}. A response of three or more categories,
     ordered or not, has no single treatment effect and is refused, as is
     \code{family = "multinomial"}; give a binary response instead, such as
-    \code{y >= "mid"} for an ordered factor \code{y}.
+    \code{y >= "mid"} for an ordered factor \code{y}. A matrix response, such
+    as successes and failures, is refused. bartc does not draw outcomes of a
+    \code{family = "hurdle.lognormal"} fit, so \code{summary}'s default target
+    is refused for it; \code{target = "cate"} works, and so does
+    \code{target = "pate"} with \code{pate.style = "var.exp"} and
+    \code{ci.style = "norm"}.
   }
   \item{treatment}{
     A vector of the binary treatment variable, or a reference to \code{data}.
