@@ -113,3 +113,17 @@ test_that("a negative binomial fit draws counts from its posterior predictive di
     expect_true(summary(fit, target = "pate")$estimates$sd > cate$sd, info = info)
   }
 })
+
+test_that("a hurdle fit, whose outcomes bartc does not draw, says so rather than draw them as binary", {
+  hurdleData <- catData
+  hurdleData$yh <- ifelse(hurdleData$y > 0, exp(hurdleData$y), 0)
+  fit <- eval(as.call(c(list(quote(bartCause::bartc), quote(yh), quote(z), quote(x1 + x2), data = quote(hurdleData)),
+                        modifyList(small, list(family = "hurdle.lognormal", seed = 3L)))))
+  expect_false(bartCause:::responseIsBinary(fit))
+  expect_true(is.finite(summary(fit, target = "cate")$estimates$estimate))
+  for (target in c("pate", "sate"))
+    expect_error(summary(fit, target = target),
+                 paste0("bartc does not draw outcomes of a hurdle.lognormal response, which target = \"", target,
+                        "\" needs"), fixed = TRUE)
+  expect_error(extract(fit, "y.1"), "bartc does not draw outcomes of a hurdle.lognormal response", fixed = TRUE)
+})

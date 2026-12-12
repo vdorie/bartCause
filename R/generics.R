@@ -472,7 +472,7 @@ extract.bartcFit <-
 sigmaDraws <- function(object, n.samples)
 {
   if (!responseHasSigma(object))
-    stop(if (responseIsBinary(object)) "binary" else "count",
+    stop(switch(responseKind(object), binary = "binary", count = "count", object$fit.rsp[["family"]]),
          " response model does not have a residual standard deviation parameter (sigma)")
   n.chains <- object$n.chains
   held <- heldSigma(object)
@@ -663,6 +663,7 @@ shapeAlong <- function(object, ev)
 ## shape, neither read on a scale.
 sampleFromPPD <- function(object, ev, scale = NULL)
 {
+  stopIfNoOutcomeDraws(object)
   kind <- responseKind(object)
   if (kind != "continuous") {
     values <- if (kind == "binary") {

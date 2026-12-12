@@ -467,21 +467,32 @@ bartc <- function(
 }
 
 ## What the response fit's outcome is, read from its family: "binary" (probit
-## or logistic), "count" (negative binomial), or "continuous", which has a
-## residual standard deviation. A fit that names no family, as one made before
-## dbarts 1.0-0, is binary where it has no sigma.
+## or logistic), "count" (negative binomial), "continuous", which has a
+## residual standard deviation, drawn or held, or "other", whose outcomes
+## bartc does not draw (a two-part hurdle model). A fit that names no family,
+## as one made before dbarts 1.0-0, is binary where it has no sigma.
 responseKind <- function(object) {
   fit <- object$fit.rsp
   if (inherits(fit, "stan4bartFit"))
     return(if (fit$family$family != "gaussian") "binary" else "continuous")
   family <- fit[["family"]]
-  if (is.character(family) && length(family) == 1L) {
-    if (family %in% c("probit", "logistic")) return("binary")
-    if (family == "nbinom") return("count")
-    return("continuous")
-  }
-  ## a held sigma lives only in the fit's $fixed, so it is not binary
-  if (is.null(fit[["sigma"]]) && is.null(heldSigma(object))) "binary" else "continuous"
+  named <- is.character(family) && length(family) == 1L
+  if (named && family %in% c("probit", "logistic")) return("binary")
+  if (named && family == "nbinom") return("count")
+  ## a held sigma lives only in the fit's $fixed
+  hasSigma <- !is.null(fit[["sigma"]]) || !is.null(heldSigma(object))
+  if (hasSigma) "continuous" else if (named) "other" else "binary"
+}
+
+## The refusal of what needs draws of the outcome ('what', where it is named)
+## of a response fit bartc does not draw them for
+stopIfNoOutcomeDraws <- function(object, what = NULL)
+{
+  if (responseKind(object) != "other") return(invisible(NULL))
+  stop("bartc does not draw outcomes of a ", object$fit.rsp[["family"]], " response",
+       if (!is.null(what)) paste0(", which ", what, " needs"),
+       ". Its expected outcomes are available, as in type = \"mu.1\", and so is target = \"cate\"",
+       call. = FALSE)
 }
 
 responseIsBinary <- function(object) responseKind(object) == "binary"

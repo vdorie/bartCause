@@ -232,6 +232,8 @@ getATEEstimates <- function(object, target, ci.style, ci.level, pate.style)
                               atc = object$trt <= 0)
   keepSubset <- object$commonSup.sub
   
+  if (target %in% c("pate", "sate") && object$method.rsp %in% c("bart", "bcf"))
+    stopIfNoOutcomeDraws(object, paste0("target = \"", target, "\""))
   if (!responseHasSigma(object))
     estimateVariables <- setdiff(estimateVariables, "sigma")
   
