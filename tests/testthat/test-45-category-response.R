@@ -184,7 +184,14 @@ test_that("a hurdle fit, whose outcomes bartc does not draw, says so rather than
                paste0(refused, "\"pate\" needs"), fixed = TRUE)
   for (ci.style in c("norm", "quant"))
     expect_error(summary(fit, target = "sate", ci.style = ci.style), paste0(refused, "\"sate\" needs"), fixed = TRUE)
-  expect_error(extract(fit, "y.1"), "bartc cannot draw outcomes of a hurdle.lognormal fit. Use target", fixed = TRUE)
+  expect_error(summary(fit), paste0(refused, "\"pate\" needs. Use target = \"cate\", or pate.style = \"var.exp\" ",
+                                    "with ci.style = \"norm\", or extract(fit, \"mu.1\") for expected outcomes"),
+               fixed = TRUE)
+  ## without a target, the message names no argument the call does not take
+  untargeted <- paste0("bartc cannot draw outcomes of a hurdle.lognormal fit. Use extract(fit, \"mu.1\") for ",
+                       "expected outcomes, or summary(fit, target = \"cate\")")
+  expect_error(extract(fit, "y.1"), untargeted, fixed = TRUE)
+  expect_error(fitted(fit), untargeted, fixed = TRUE)
   expect_error(extract(fit, "sigma"), "bartc does not extract a residual standard deviation (sigma) from a hurdle",
                fixed = TRUE)
 })

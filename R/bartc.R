@@ -493,9 +493,12 @@ responseKind <- function(object) {
 stopIfNoOutcomeDraws <- function(object, target = NULL)
 {
   if (responseKind(object) != "other") return(invisible(NULL))
-  stop("bartc cannot draw outcomes of a ", object$fit.rsp[["family"]], " fit",
-       if (!is.null(target)) paste0(", which target = \"", target, "\" needs"),
-       ". Use target = \"cate\"",
+  family <- object$fit.rsp[["family"]]
+  if (is.null(target))
+    stop("bartc cannot draw outcomes of a ", family, " fit. Use extract(fit, \"mu.1\") for expected outcomes, ",
+         "or summary(fit, target = \"cate\")", call. = FALSE)
+  stop("bartc cannot draw outcomes of a ", family, " fit, which target = \"", target, "\" needs. ",
+       "Use target = \"cate\"",
        if (identical(target, "pate")) ", or pate.style = \"var.exp\" with ci.style = \"norm\"",
        ", or extract(fit, \"mu.1\") for expected outcomes", call. = FALSE)
 }
