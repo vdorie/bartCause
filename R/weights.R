@@ -688,6 +688,23 @@ stopIfNoWeight <- function(weights, trt, estimand)
     stop("the population weights are 0 on every row the estimate averages over", call. = FALSE)
 }
 
+## tmle's targeting of the att and the atc divides by the weight of the treated
+## rows, and fails where either arm has none: for the att with weight 0 on the
+## controls it stops with a message about an object it cannot find, and for the
+## atc it prints errors and returns the untargeted estimate. Refused before any
+## fit, naming the arm and the estimand.
+stopIfTMLECannotTarget <- function(weights, trt, estimand)
+{
+  if (is.null(weights) || estimand[1L] == "ate") return(invisible(NULL))
+  for (arm in c("treated", "control")) {
+    rows <- if (arm == "treated") trt > 0 else trt <= 0
+    if (!(sum(weights[rows]) > 0))
+      stop("method.rsp = \"tmle\" cannot target the ", estimand[1L], " when the population weights are 0 on every ",
+           arm, " row. Use method.rsp = \"bart\", which can", call. = FALSE)
+  }
+  invisible(NULL)
+}
+
 ## The estimates of a grouped propensity-weighted fit, NULL for the groups of
 ## no weight, given NA draws in the shape of the others; every group of no
 ## weight is an estimand of no weight, an error.

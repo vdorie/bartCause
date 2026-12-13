@@ -141,7 +141,10 @@ bartc <- function(
   ## before anything is fit; a common support rule that leaves none, after
   if (!is.null(popWeights)) {
     z <- treatmentBeforeFit(matchedCall, callingEnv, length(popWeights$full), popWeights$rows)
-    if (!is.null(z)) stopIfNoWeight(popWeights$value, z, estimand)
+    if (!is.null(z)) {
+      stopIfNoWeight(popWeights$value, z, estimand)
+      if (method.rsp == "tmle") stopIfTMLECannotTarget(popWeights$value, z, estimand)
+    }
   }
   argsRspNames <- if (hasArgsList(matchedCall[["args.rsp"]], args.rsp)) argsListNames(matchedCall[["args.rsp"]], args.rsp) else character()
   ## tree.prior is refused wherever it is written, as dbarts::bart refuses it

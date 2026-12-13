@@ -529,8 +529,20 @@ test_that("an estimate that the weights and treatment leave no weight is refused
       expect_error(pwFit(weights = noWeightOnTreated, estimand = "att", method.rsp = method, method.trt = "glm"),
                    message, label = method)
     })
-    ## the other estimand has weight
-    expect_is(pwFit(weights = noWeightOnTreated, estimand = "atc", method.rsp = method, n.chains = 1L), "bartcFit")
+    ## the other estimand has weight, and tmle, which cannot target it, says so before any fit
+    if (method == "tmle") {
+      for (estimand in c("att", "atc")) {
+        weights <- if (estimand == "atc") noWeightOnTreated else noWeightOnControls
+        arm <- if (estimand == "atc") "treated" else "control"
+        expect_error(pwFit(weights = weights, estimand = estimand, method.rsp = method, n.chains = 1L),
+                     paste0("method.rsp = \"tmle\" cannot target the ", estimand, " when the population weights are 0 on every ",
+                            arm, " row. Use method.rsp = \"bart\", which can"), fixed = TRUE)
+      }
+      expect_is(pwFit(weights = noWeightOnTreated, estimand = "atc", method.rsp = "bart", n.chains = 1L), "bartcFit")
+      expect_is(pwFit(weights = noWeightOnControls, estimand = "att", method.rsp = "bart", n.chains = 1L), "bartcFit")
+    } else {
+      expect_is(pwFit(weights = noWeightOnTreated, estimand = "atc", method.rsp = method, n.chains = 1L), "bartcFit")
+    }
   }
   ## the rows modeled are those of the subset
   expect_error(pwFit(weights = noWeightOnTreated, estimand = "att", subset = x1 > -1, method.rsp = "bart"), message)
