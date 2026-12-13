@@ -274,8 +274,15 @@ bartc <- function(
           message("the propensity score model is fit unweighted by BART, so its scores are the sample's; ",
                   "if sampling depended on treatment, method.trt = \"glm\" fits it with the weights")
       }
+      ## a propensity score model with a parametric part or a varying
+      ## intercept is fit by stan4bart, which reads no family: one it fits
+      ## the same way is not handed on, and any other is refused here
+      trtByStan4bart <- method.trt == "bart" &&
+        (!is.null(matchedCall[["parametric"]]) || (!is.null(matchedCall[["group.by"]]) && isTRUE(use.ranef)))
+      if (trtByStan4bart) refuseTreatmentFamilyOnStan4bart(matchedCall, args.trt, callingEnv)
       if (hasArgsList(matchedCall[["args.trt"]], args.trt)) {
         treatmentCall <- takeOverridden(addArgsList(treatmentCall, matchedCall[["args.trt"]], args.trt, "args.trt"))
+        if (trtByStan4bart && !is.null(treatmentCall[["family"]])) treatmentCall[["family"]] <- NULL
         ## a glm fit takes the arguments of glm, and the others of the list
         ## are dropped by the call's builder
         if (method.trt == "glm") {
@@ -371,6 +378,8 @@ bartc <- function(
     responseCall[["weights"]] <- NULL
     if (!is.null(matchedCall[["weights.rsp"]])) responseCall[["weights"]] <- matchedCall[["weights.rsp"]]
   }
+  ## stan4bart reads no family, and one it fits the same way is not handed on
+  if (stan4bartRoute && !is.null(responseCall[["family"]])) responseCall[["family"]] <- NULL
   responseCall <- dropRngSeed(responseCall)
   ## a value written in the call that a list takes the place of in the response
   ## fit reaches no fit where the propensity fit does not read it either: a glm

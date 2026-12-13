@@ -88,9 +88,11 @@ test_that("an argument bcf does not take is named in bcf's wording", {
   expect_equal(once, "arguments not used: 'rngKind' (dbarts 1.0-0 has no choice of random number generator)")
 })
 
-test_that("a family given with group.by is named as one stan4bart does not take, once", {
+test_that("a family given with group.by that stan4bart fits as given is not named as unused", {
   skip_on_cran()
   skip_if_not_installed("stan4bart")
   warned <- fitWarned(group.by = quote(country), family = "gaussian", n.chains = 1L)$warned
-  expect_equal(warned, "arguments not used: 'family' (not an argument of stan4bart)")
+  expect_equal(warned, character())
+  warned <- fitWarned(group.by = quote(country), family = "probit", n.chains = 1L, binary = TRUE)$warned
+  expect_equal(warned, character())
 })

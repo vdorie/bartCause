@@ -38,9 +38,15 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     With \code{family = "student"}, the noise is Student t. The outcomes of a
     hurdle or Student t fit are drawn by \pkg{dbarts}. A family other than a
     continuous (gaussian) or binary one is fit by \pkg{dbarts} alone: it is
-    refused, before any fit, with \code{method.rsp = "bcf"}, a
-    \code{parametric} part, a \code{group.by} with \code{use.ranef = TRUE},
-    or \code{crossvalidate} of the response model.
+    refused, before any fit, with \code{method.rsp = "bcf"} or
+    \code{crossvalidate} of the response model. A \code{parametric} part, or a
+    \code{group.by} with \code{use.ranef = TRUE}, is fit by
+    \pkg{stan4bart}, which fits a 0/1 response by probit and any other
+    response by gaussian. There, a family is refused before any fit unless it
+    is that one: \code{"probit"} or \code{binomial("probit")} for a 0/1
+    response, \code{"gaussian"} or \code{gaussian()} for any other, or
+    \code{"auto"}. The same holds for the propensity score model, which takes
+    a family in \code{args.trt} of \code{"probit"} alone there.
   }
   \item{treatment}{
     A vector of the binary treatment variable, or a reference to \code{data}.

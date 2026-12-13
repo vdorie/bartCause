@@ -41,9 +41,14 @@
             of freedom or fewer. A count, hurdle or Student t response is fit
             with \code{method.rsp = "bart"}, \code{"tmle"} or
             \code{"p.weight"}, without a \code{parametric} part, a varying
-            intercept or \code{crossvalidate} of the response model; those
-            fit a continuous or binary response only, and refuse any other
-            family before fitting.
+            intercept or \code{crossvalidate} of the response model.
+            \code{method.rsp = "bcf"} and \code{crossvalidate} fit a
+            continuous or binary response only. A \code{parametric} part or a
+            varying intercept fits a 0/1 response and the propensity score
+            model by probit, and any other response by gaussian. Any other
+            family, in \code{family}, \code{args.rsp} or \code{args.trt}, is
+            refused before fitting, \code{"logistic"} and \code{binomial}
+            with a 0/1 response included.
     }
   }
   \subsection{USER-VISIBLE CHANGES}{

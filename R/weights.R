@@ -92,17 +92,24 @@ familyIsPlainlyGaussian <- function(family, env)
   FALSE
 }
 
-## The family the response fit is given, as written, through 'family' or
-## args.rsp; NULL where it is not given.
+## The family the response fit is given, as written, through args.rsp, which
+## governs, or 'family'; NULL where it is not given.
 givenResponseFamily <- function(matchedCall, args.rsp)
 {
-  if (!is.null(matchedCall[["family"]])) return(matchedCall[["family"]])
-  argsExpr <- matchedCall[["args.rsp"]]
+  family <- argsListFamily(matchedCall[["args.rsp"]], args.rsp)
+  if (!is.null(family)) return(family)
+  matchedCall[["family"]]
+}
+
+## The family a list of arguments (args.rsp or args.trt) gives, as written
+## where the list is written in the call, or its value; NULL for none.
+argsListFamily <- function(argsExpr, args)
+{
   if (is.call(argsExpr) && identical(argsExpr[[1L]], quote(list))) {
     if ("family" %in% names(argsExpr)) return(argsExpr[["family"]])
     return(NULL)
   }
-  if (is.list(args.rsp) && "family" %in% names(args.rsp)) return(args.rsp[["family"]])
+  if (is.list(args) && "family" %in% names(args)) return(args[["family"]])
   NULL
 }
 
