@@ -446,10 +446,10 @@ bartc <- function(
   if (length(groupColumns) > 0L) result[["groupColumns"]] <- groupColumns[!duplicated(names(groupColumns))]
   
   ## a row out of a continuous response fit has no noise scale for its
-  ## counterfactual, so it cannot be in an average; with a family given, the
-  ## fit says whether it is continuous
-  if (!is.null(rspWeights) && responseHasSigma(result))
-    refuseRowsOutOfResponseFit(rspWeights, popWeights)
+  ## counterfactual, and one out of a hurdle fit no draws of its outcomes, so
+  ## it cannot be in an average; with a family given, the fit says which it is
+  if (!is.null(rspWeights) && responseKind(result) %in% c("continuous", "hurdle"))
+    refuseRowsOutOfResponseFit(rspWeights, popWeights, responseKind(result) == "hurdle")
   if (!is.null(matchedCall[["group.by"]])) {
     result[["group.by"]] <- group.by
     if (use.ranef) result[["use.ranef"]] <- use.ranef
@@ -480,10 +480,11 @@ bartc <- function(
 }
 
 ## What the response fit's outcome is, read from its family: "binary" (probit
-## or logistic), "count" (negative binomial), "continuous", which has a
-## residual standard deviation, drawn or held, or "other", whose outcomes
-## bartc does not draw (a two-part hurdle model). A fit that names no family,
-## as one made before dbarts 1.0-0, is binary where it has no sigma.
+## or logistic), "count" (negative binomial), "hurdle" (a zero part and a
+## lognormal positive part, whose outcomes dbarts draws), "continuous", which
+## has a residual standard deviation, drawn or held, or "other", whose
+## outcomes bartc does not draw. A fit that names no family, as one made
+## before dbarts 1.0-0, is binary where it has no sigma.
 responseKind <- function(object) {
   fit <- object$fit.rsp
   if (inherits(fit, "stan4bartFit"))
@@ -492,13 +493,15 @@ responseKind <- function(object) {
   named <- is.character(family) && length(family) == 1L
   if (named && family %in% c("probit", "logistic")) return("binary")
   if (named && family == "nbinom") return("count")
+  if (inherits(fit, "bartHurdle")) return("hurdle")
   ## a held sigma lives only in the fit's $fixed
   hasSigma <- !is.null(fit[["sigma"]]) || !is.null(heldSigma(object))
   if (hasSigma) "continuous" else if (named) "other" else "binary"
 }
 
 ## The refusal of what needs draws of the outcome of a response fit bartc
-## does not draw them for: the summary 'target' named, or else any result
+## does not draw them for: the summary 'target' named, or else any result.
+## Every family bartc fits is drawn; a fit of another kind is refused here.
 stopIfNoOutcomeDraws <- function(object, target = NULL)
 {
   if (responseKind(object) != "other") return(invisible(NULL))
@@ -538,8 +541,9 @@ heldSigma <- function(object) {
 
 ## A row with weights.rsp 0 is out of a continuous response fit, so it has no
 ## noise scale for its counterfactual and cannot be in an average its
-## population weight is positive in.
-refuseRowsOutOfResponseFit <- function(rspWeights, popWeights)
+## population weight is positive in; out of a hurdle fit ('hurdle'), it has no
+## draws of its outcomes.
+refuseRowsOutOfResponseFit <- function(rspWeights, popWeights, hurdle = FALSE)
 {
   outOfFit <- rspWeights$value <= 0 & (if (is.null(popWeights)) TRUE else popWeights$value > 0)
   if (!any(outOfFit)) return(invisible(NULL))
@@ -548,7 +552,8 @@ refuseRowsOutOfResponseFit <- function(rspWeights, popWeights)
        if (length(bad) > 5L) paste0(" and ", length(bad) - 5L, " more") else "",
        if (length(bad) > 1L) " have" else " has",
        " weights.rsp 0 but a positive population weight: a row out of the response fit has no ",
-       "noise scale for its counterfactual; give it a positive weights.rsp, or a population weight of 0; a row ",
-       "that is to be in the treatment model only is given an NA response and a population weight of 0",
+       if (hurdle) "draws of its outcomes" else "noise scale for its counterfactual",
+       "; give it a positive weights.rsp, or a population weight of 0; a row that is to be in the treatment ",
+       "model only is given an NA response and a population weight of 0",
        call. = FALSE)
 }

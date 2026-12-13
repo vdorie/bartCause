@@ -89,8 +89,9 @@ getPATEEstimate.bart.var.exp = function(samples.icate, weights)
 ## for equal shares, and 'noise.var' the noise variance of that average in
 ## units of sigma^2 (see averageNoiseVariance); the observed and the
 ## counterfactual draw each add it. Without sigma, a draw's variance is that of
-## its outcome at its expected value, binary or, with a 'shape', a count.
-getPATEEstimate.bart.ppd = function(samples.icate, weights, sigma, shape, samples.obs, samples.cf, noise.var)
+## its outcome at the draw's parameters, 'var.obs' and 'var.cf' (see
+## outcomeVarianceDraws).
+getPATEEstimate.bart.ppd = function(samples.icate, weights, sigma, var.obs, var.cf, noise.var)
 {
   if (!is.null(weights)) {
     samples.cate <- as.vector(samples.icate %*% weights)
@@ -103,7 +104,7 @@ getPATEEstimate.bart.ppd = function(samples.icate, weights, sigma, shape, sample
     if (!is.null(sigma))
       2 * mean(sigma^2) * noise.var
     else {
-      samples.var <- outcomeVariance(samples.obs, shape) + outcomeVariance(samples.cf, shape)
+      samples.var <- var.obs + var.cf
       if (!is.null(weights))
         mean(samples.var %*% weights^2)
       else
@@ -123,7 +124,7 @@ getPATEIntervalFunction.bart = function(ci.style)
 ## As getPATEEstimate.bart.ppd, with one draw per row; a row with a missing
 ## response ('missing.obs') adds the noise of its observed draw as well, in
 ## units of sigma^2 'missing.noise.var'.
-getSATEEstimate.bart = function(samples.iscate, weights, sigma, shape, samples.obs, samples.cf, noise.var,
+getSATEEstimate.bart = function(samples.iscate, weights, sigma, var.obs, var.cf, noise.var,
                                 missing.obs, missing.noise.var)
 {
   if (!is.null(weights)) {
@@ -137,10 +138,9 @@ getSATEEstimate.bart = function(samples.iscate, weights, sigma, shape, samples.o
     if (!is.null(sigma)) {
       mean(sigma^2) * (noise.var + missing.noise.var)
     } else {
-      samples.var <- outcomeVariance(samples.cf, shape)
+      samples.var <- var.cf
       if (any(missing.obs))
-        samples.var[,missing.obs] <- samples.var[,missing.obs] +
-          outcomeVariance(samples.obs[,missing.obs, drop = FALSE], shape)
+        samples.var[,missing.obs] <- samples.var[,missing.obs] + var.obs[,missing.obs, drop = FALSE]
       if (!is.null(weights))
         mean(samples.var %*% weights^2)
       else
@@ -257,9 +257,8 @@ getATEEstimates <- function(object, target, ci.style, ci.level, pate.style)
              iscate
            },
            sigma         = extract(object, "sigma"),
-           shape         = NULL,
-           samples.obs   = extract(object, "mu.obs", "all"),
-           samples.cf    = extract(object, "mu.cf", "all"),
+           var.obs       = if (!responseHasSigma(object)) outcomeVarianceDraws(object, "obs"),
+           var.cf        = if (!responseHasSigma(object)) outcomeVarianceDraws(object, "cf"),
            weights       = NULL,
            noise.var     = NULL,
            missing.obs   = NULL,
@@ -268,11 +267,6 @@ getATEEstimates <- function(object, target, ci.style, ci.level, pate.style)
     estimateCall[[i + 1L]] <- str2lang(varName)
   }
   
-  ## a count's shape draws, combined as the expected values are, the chains
-  ## one after another
-  if ("shape" %in% estimateVariables && responseKind(object) == "count")
-    shape <- as.vector(t(shapeDraws(object, nrow(get("samples.obs")) %/% object$n.chains)))
-
   if (!responseHasSigma(object) && "sigma" %in% names(formals(getATEEstimate)))
     estimateCall["sigma"] <- list(NULL)
   
@@ -285,7 +279,8 @@ getATEEstimates <- function(object, target, ci.style, ci.level, pate.style)
     intervalCall[[i + 1L]] <- str2lang(varName)
   }
   
-  rowVariables <- intersect(estimateVariables, c("samples.icate", "samples.obs", "samples.cf", "samples.iscate"))
+  rowVariables <- intersect(estimateVariables, c("samples.icate", "var.obs", "var.cf", "samples.iscate"))
+  rowVariables <- rowVariables[!vapply(rowVariables, function(name) is.null(get(name)), NA)]
   ## the estimate over a set of rows (a logical vector over every row): the
   ## population weights' shares of those rows, and the noise of their average
   ## in the response fit as fit
@@ -547,7 +542,37 @@ print.bartcFit <- function(x, digits = max(3L, getOption("digits") - 3L), ...)
 }
 
 
-## The variance of an outcome at its expected values 'mu', draws by rows: a
-## 0/1 outcome's, or a negative binomial count's at the draws' 'shape'.
-outcomeVariance <- function(mu, shape = NULL)
-  if (is.null(shape)) mu * (1 - mu) else mu + mu^2 / shape
+## The variance of the outcome of a response fit that has no sigma, at each
+## draw's parameters, at the treatment each row got ('at' = "obs") or at the
+## other one ("cf"): draws by rows, the chains one after another, as the
+## expected values are combined. A 0/1 outcome's is mu (1 - mu) at its
+## expected value mu, a negative binomial count's mu + mu^2 / shape at the
+## draw's shape, and a hurdle outcome's that of its two parts.
+outcomeVarianceDraws <- function(object, at = c("obs", "cf"))
+{
+  at <- match.arg(at)
+  kind <- responseKind(object)
+  if (kind == "hurdle") {
+    fit <- object$fit.rsp
+    part <- function(type) bartResponseDraws(fit, TRUE, object$missingRows, type)[[paste0("mu.hat.", at)]]
+    return(hurdleOutcomeVariance(part("prob"), part("bart"), as.vector(extract(fit, "sigma", combineChains = TRUE))))
+  }
+  mu <- extract(object, paste0("mu.", at), "all")
+  if (kind == "binary") return(mu * (1 - mu))
+  ## the shape draws, combined as the expected values are
+  shape <- as.vector(t(shapeDraws(object, nrow(mu) %/% object$n.chains)))
+  mu + mu^2 / shape
+}
+
+## The variance of a hurdle outcome Y, 0 with probability 1 - p and otherwise
+## lognormal, exp(N(f, sigma^2)), of mean m = exp(f + sigma^2 / 2) and
+## variance (exp(sigma^2) - 1) m^2: within the parts and between them,
+##   Var(Y) = E[Var(Y | part)] + Var(E[Y | part])
+##          = p (exp(sigma^2) - 1) m^2 + p (1 - p) m^2.
+## 'p' (the zero part's probability of a positive outcome) and 'f' (the
+## lognormal part's log-scale mean) are draws by rows, 'sigma' one per draw.
+hurdleOutcomeVariance <- function(p, f, sigma)
+{
+  m <- exp(f + sigma^2 / 2)
+  p * (exp(sigma^2) - 1) * m^2 + p * (1 - p) * m^2
+}

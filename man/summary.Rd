@@ -47,6 +47,13 @@
   value, in order to provide consistent results \code{summary} only uses those simulations to derive
   credible intervals. Thus the estimates for CATE, SATE, and PATE all should be reported as the same
   but with increasing degrees of uncertainty.
+
+  For a response with no residual standard deviation, the SATE and PATE uncertainty adds the variance
+  of the outcome in each posterior draw: \eqn{\mu (1 - \mu)} for a binary response of mean \eqn{\mu},
+  \eqn{\mu + \mu^2 / r} for a count fit with \code{family = "nbinom"} of shape \eqn{r}, and
+  \eqn{p m^2 (e^{\sigma^2} - p)} for \code{family = "hurdle.lognormal"}, where \eqn{p} is the chance
+  of a positive outcome and \eqn{m = e^{f + \sigma^2 / 2}} the mean of a positive one, \eqn{f} and
+  \eqn{\sigma} being the mean and the standard deviation of its log.
   
   \strong{Weights}
 

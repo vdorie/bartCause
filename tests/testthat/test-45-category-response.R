@@ -10,6 +10,7 @@ catData$o3  <- factor(catData$y3, labels = c("lo", "mid", "hi"), ordered = TRUE)
 catData$f3  <- factor(catData$y3, labels = c("lo", "mid", "hi"))
 catData$yn  <- rnbinom(nrow(catData), size = 3, mu = exp(1 + 0.5 * catData$x1 + 0.3 * catData$z))
 catData$nf  <- 1L - catData$yb
+catData$yh  <- ifelse(catData$y > 0, exp(catData$y), 0)
 ## an ordered factor declaring a level no row holds
 catData$o2u <- factor(c("lo", "hi")[catData$yb + 1L], levels = c("lo", "mid", "hi"), ordered = TRUE)
 
@@ -201,40 +202,123 @@ test_that("a negative binomial fit draws counts from its posterior predictive di
   }
 })
 
-test_that("a hurdle fit, whose outcomes bartc does not draw, says so rather than draw them as binary", {
-  hurdleData <- catData
-  hurdleData$yh <- ifelse(hurdleData$y > 0, exp(hurdleData$y), 0)
-  fit <- eval(as.call(c(list(quote(bartCause::bartc), quote(yh), quote(z), quote(x1 + x2), data = quote(hurdleData)),
-                        modifyList(small, list(family = "hurdle.lognormal", seed = 3L)))))
+test_that("a hurdle fit draws its outcomes from dbarts' posterior predictive distribution", {
+  fit <- fitCat(quote(yh), family = "hurdle.lognormal", n.chains = 2L, n.samples = 25L, seed = 3L)
+  fit.rsp <- fit$fit.rsp
   expect_false(bartCause:::responseIsBinary(fit))
+  y.1 <- extract(fit, "y.1")
+  expect_false(anyNA(y.1))
+  expect_true(all(y.1 >= 0) && any(y.1 == 0) && any(y.1 > 0))
+  ## the draws are dbarts' own, at the training rows and at the counterfactual
+  ## rows of the test set
+  set.seed(11)
+  drawn <- bartCause:::hurdleOutcomeDraws(fit)
+  set.seed(11)
+  expect_identical(unname(drawn$y.obs), unname(extract(fit.rsp, "ppd", combineChains = FALSE)))
+  expect_identical(unname(drawn$y.cf), unname(extract(fit.rsp, "ppd", sample = "test", combineChains = FALSE)))
+  
+  ## the sds add the variance of the outcome at each draw's parameters, the
+  ## zero part's probability p and the lognormal part's log mean f and sigma,
+  ## E[Y^2] - E[Y]^2 = p exp(2 f + 2 sigma^2) - p^2 exp(2 f + sigma^2), to that
+  ## of the average of the expected values
+  sigma <- as.vector(extract(fit.rsp, "sigma"))
+  outcomeVariance <- function(sample) {
+    p <- extract(fit.rsp, "prob", sample = sample)
+    f <- extract(fit.rsp, "bart", sample = sample)
+    p * exp(2 * f + 2 * sigma^2) - p^2 * exp(2 * f + sigma^2)
+  }
+  var.obs <- outcomeVariance("train")
+  var.cf  <- outcomeVariance("test")
+  n.obs <- nrow(catData)
+  pate.sd <- sqrt(var(rowMeans(extract(fit, "icate", "all"))) + mean(colMeans(var.obs + var.cf)) / n.obs)
+  mu.cf <- extract(fit, "mu.cf", "all")
+  sate <- rowMeans(t((catData$yh - t(mu.cf)) * (2 * catData$z - 1)))
+  sate.sd <- sqrt(var(sate) + mean(colMeans(var.cf)) / n.obs)
+  expect_equal(summary(fit, target = "pate")$estimates$sd, pate.sd)
+  expect_equal(summary(fit, target = "sate")$estimates$sd, sate.sd)
   cate <- summary(fit, target = "cate")$estimates
-  expect_true(is.finite(cate$estimate))
-  ## a pate read from the expected values alone needs no draws of the outcome
+  for (target in c("pate", "sate")) {
+    for (ci.style in c("norm", "quant", "hpd")) {
+      estimates <- summary(fit, target = target, ci.style = ci.style)$estimates
+      expect_true(all(is.finite(unlist(estimates))), info = paste(target, ci.style))
+    }
+  }
+  expect_true(summary(fit, target = "pate")$estimates$sd > cate$sd)
+  ## a pate read from the expected values alone is as it was
   pate <- summary(fit, target = "pate", pate.style = "var.exp")$estimates
   expect_equal(pate$estimate, cate$estimate)
-  expect_true(pate$sd > cate$sd)
-  refused <- "bartc cannot draw outcomes of a hurdle.lognormal fit, which target = "
-  expect_error(summary(fit), paste0(refused, "\"pate\" needs"), fixed = TRUE)
-  expect_error(summary(fit, target = "pate", pate.style = "var.exp", ci.style = "quant"),
-               paste0(refused, "\"pate\" needs"), fixed = TRUE)
-  for (ci.style in c("norm", "quant"))
-    expect_error(summary(fit, target = "sate", ci.style = ci.style), paste0(refused, "\"sate\" needs"), fixed = TRUE)
+  expect_error(extract(fit, "sigma"), paste0("bartc does not extract a residual standard deviation (sigma) from a ",
+                                             "hurdle.lognormal fit"), fixed = TRUE)
+  
+  ## a row out of the fit (weights.rsp 0) has no draws of its outcomes, so it
+  ## can be in no average
+  catData$w01 <- rep(c(1, 1, 1, 0), length.out = nrow(catData))
+  expect_error(fitCat(quote(yh), family = "hurdle.lognormal", weights.rsp = quote(w01)),
+               "weights.rsp 0 but a positive population weight: a row out of the response fit has no draws of its outcomes",
+               fixed = TRUE)
+  weighted <- fitCat(quote(yh), family = "hurdle.lognormal", weights.rsp = quote(w01), weights = quote(w01), seed = 3L)
+  expect_true(all(is.na(extract(weighted, "y.cf", "all")[, catData$w01 == 0])))
+  for (target in c("pate", "sate"))
+    expect_true(all(is.finite(unlist(summary(weighted, target = target, ci.style = "quant")$estimates))), info = target)
+})
+
+test_that("a fit whose outcomes bartc does not draw says so", {
+  ## no family bartc fits is such a fit today; one is made by naming another
+  ## family in a fit without sigma
+  fit <- fitCat(quote(yb), seed = 3L)
+  fit$fit.rsp$family <- "hazard.probit"
+  expect_identical(bartCause:::responseKind(fit), "other")
+  refused <- "bartc cannot draw outcomes of a hazard.probit fit, which target = "
   expect_error(summary(fit), paste0(refused, "\"pate\" needs. Use target = \"cate\", or pate.style = \"var.exp\" ",
                                     "with ci.style = \"norm\", or extract(fit, \"mu.1\") for expected outcomes"),
                fixed = TRUE)
+  expect_error(summary(fit, target = "pate", pate.style = "var.exp", ci.style = "quant"),
+               paste0(refused, "\"pate\" needs"), fixed = TRUE)
+  expect_error(summary(fit, target = "sate"), paste0(refused, "\"sate\" needs"), fixed = TRUE)
+  expect_true(is.finite(summary(fit, target = "pate", pate.style = "var.exp")$estimates$sd))
   ## without a target, the message names no argument the call does not take
-  untargeted <- paste0("bartc cannot draw outcomes of a hurdle.lognormal fit. Use extract(fit, \"mu.1\") for ",
+  untargeted <- paste0("bartc cannot draw outcomes of a hazard.probit fit. Use extract(fit, \"mu.1\") for ",
                        "expected outcomes, or summary(fit, target = \"cate\")")
   expect_error(extract(fit, "y.1"), untargeted, fixed = TRUE)
   expect_error(fitted(fit), untargeted, fixed = TRUE)
-  expect_error(extract(fit, "sigma"), "bartc does not extract a residual standard deviation (sigma) from a hurdle",
-               fixed = TRUE)
+})
+
+test_that("a hurdle fit draws at new rows by dbarts, of the variance it has at fixed parameters", {
+  ## without a propensity score among the response model's columns, dbarts
+  ## predicts at the rows as bartc does
+  bartcFit <- fitCat(quote(yh), family = "hurdle.lognormal", method.trt = "none", n.chains = 2L, n.samples = 4L,
+                     seed = 3L)
+  fit <- bartcFit$fit.rsp
+  newRows <- catData[1:5, ]
+  newRows$z <- 1
+  set.seed(11)
+  predicted <- predict(bartcFit, newRows, type = "y.1")
+  set.seed(11)
+  expect_equal(unname(predicted), unname(predict(fit, newRows, type = "ppd")))
+  expect_equal(dim(predict(bartcFit, newRows, type = "ite")), c(2L * 4L, 5L))
+  expect_equal(dim(predict(bartcFit, newRows, type = "y")), c(2L * 4L, 5L))
+  
+  ## each posterior draw's parameters are fixed over the copies of a row, so
+  ## the draws across the copies are of one hurdle outcome
+  copies <- 100000L
+  rows <- catData[rep(c(1L, 2L, 3L), each = copies), ]
+  set.seed(5)
+  draws <- predict(fit, rows, type = "ppd")
+  p <- predict(fit, rows, type = "prob")
+  f <- predict(fit, rows, type = "bart")
+  sigma <- as.vector(extract(fit, "sigma"))
+  for (row in 1:3) {
+    columns <- (row - 1L) * copies + seq_len(copies)
+    expected <- bartCause:::hurdleOutcomeVariance(p[, columns[1L]], f[, columns[1L]], sigma)
+    observed <- apply(draws[, columns], 1L, var)
+    expect_equal(observed, expected, tolerance = 0.05, info = paste("row", row))
+  }
 })
 
 test_that("summary and extract read a fit made with combineChains = TRUE", {
-  for (response in list(quote(y), quote(yb), quote(yn))) {
+  for (response in list(quote(y), quote(yb), quote(yh), quote(yn))) {
     info <- deparse(response)
-    family <- if (identical(response, quote(yn))) "nbinom"
+    family <- if (identical(response, quote(yn))) "nbinom" else if (identical(response, quote(yh))) "hurdle.lognormal"
     apart <- do.call(fitCat, list(response, family = family, n.chains = 2L, seed = 3L), quote = TRUE)
     together <- do.call(fitCat, list(response, family = family, n.chains = 2L, combineChains = TRUE, seed = 3L),
                         quote = TRUE)

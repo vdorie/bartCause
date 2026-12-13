@@ -136,7 +136,11 @@ predict.bartcFit <-
     if (object$method.rsp != "bart")
       stop("predict(type = '", type, "', ...) requires method.rsp == 'bart'; other methods not designed to make individual predictions")
     
-    if (is.null(if (inherits(object$fit.rsp, "stan4bartFit")) object$fit.rsp$sampler.bart else object$fit.rsp$fit))
+    ## a hurdle fit keeps its trees in its two parts
+    trees <- if (inherits(object$fit.rsp, "stan4bartFit")) object$fit.rsp$sampler.bart
+             else if (inherits(object$fit.rsp, "bartHurdle")) object$fit.rsp$zero$fit
+             else object$fit.rsp$fit
+    if (is.null(trees))
       stop(noTreesMessage("response", "method.rsp = 'bart'"))
     
     ## the column the response fitter put the score in, taken from the fit
@@ -346,6 +350,11 @@ predict.bartcFit <-
     predictArgs[[2L]] <- withNewGroups(withGroupColumns(predictArgs[[2L]], object[["groupColumns"]]),
                                        formula(predictArgs[[1L]]), fittedGroupLevels(predictArgs[[1L]]))
   
+  ## dbarts draws a hurdle fit's outcomes itself, in place of the expected
+  ## values the draws are otherwise made at
+  drawn <- type %in% c("y", "y.0", "y.1", "ite") && responseKind(object) == "hurdle"
+  if (drawn) predictArgs[["type"]] <- "ppd"
+  
   if (type %in% c("mu", "y")) {
     if (is.null(x.new[[object$name.trt]]) || anyNA(x.new[[object$name.trt]]))
       stop("for predict type '", type, "', newdata must have '", object$name.trt, "' column filled")
@@ -353,7 +362,7 @@ predict.bartcFit <-
     mu <- responseDraws(do.call("predict", predictArgs))
 
     if (type == "y")
-      y <- sampleFromPPD(object, mu)
+      y <- if (drawn) mu else sampleFromPPD(object, mu)
   }
 
   if (type %in% c("mu.0", "y.0")) {
@@ -365,9 +374,9 @@ predict.bartcFit <-
   }
   
   if (type %in% c("y.0", "ite"))
-    y.0 <- sampleFromPPD(object, mu.0)
+    y.0 <- if (drawn) mu.0 else sampleFromPPD(object, mu.0)
   if (type %in% c("y.1", "ite"))
-    y.1 <- sampleFromPPD(object, mu.1)
+    y.1 <- if (drawn) mu.1 else sampleFromPPD(object, mu.1)
   
   result <-
     switch(type,
@@ -475,6 +484,9 @@ sigmaDraws <- function(object, n.samples)
     stop(switch(responseKind(object),
                 binary = "binary response model does not have a residual standard deviation parameter (sigma)",
                 count  = "count response model does not have a residual standard deviation parameter (sigma)",
+                hurdle = paste0("bartc does not extract a residual standard deviation (sigma) from a ",
+                                "hurdle.lognormal fit, whose outcome has none. Its positive part's, on the log ",
+                                "scale, is extract(fit$fit.rsp, \"sigma\")"),
                 paste0("bartc does not extract a residual standard deviation (sigma) from a ",
                        object$fit.rsp[["family"]], " fit")))
   n.chains <- object$n.chains
@@ -555,13 +567,21 @@ extractBartcFit <-
   mu.hat.obs <- draws$mu.hat.obs
   mu.hat.cf  <- draws$mu.hat.cf
   samples.p.score <- draws$samples.p.score
+  ## dbarts draws a hurdle fit's outcomes itself, from the parts the expected
+  ## values are made of
+  hurdle <- responseKind(object) == "hurdle"
   if (type %in% c("pate", "sate", "y.cf", "y.0", "y.1", "ite")) {
     y.obs <- observedResponse(object)
-    y.cf <- sampleFromPPD(object, mu.hat.cf, noise)
+    if (hurdle) {
+      drawn <- hurdleOutcomeDraws(object)
+      y.cf <- drawn$y.cf
+    } else {
+      y.cf <- sampleFromPPD(object, mu.hat.cf, noise)
+    }
   }
   
   if (type == "pate" || (type %in% c("sate", "y.0", "y.1", "ite") && anyNA(y.obs)))
-    y.obs.ppd <- sampleFromPPD(object, mu.hat.obs, noise)
+    y.obs.ppd <- if (hurdle) drawn$y.obs else sampleFromPPD(object, mu.hat.obs, noise)
   ## a missing response is drawn from its posterior predictive, as a
   ## counterfactual is
   if (type %in% c("sate", "y.0", "y.1", "ite") && anyNA(y.obs)) {
@@ -664,11 +684,13 @@ shapeAlong <- function(object, ev)
 ## per observation (see noiseScale), NA giving NA draws; NULL is sigma for
 ## every observation, as at new rows. A binary draw is a 0/1 at its
 ## probability and a count a negative binomial at its mean and the draw's
-## shape, neither read on a scale.
+## shape, neither read on a scale. A hurdle outcome is not a function of its
+## expected value alone, and is drawn by dbarts (hurdleOutcomeDraws).
 sampleFromPPD <- function(object, ev, scale = NULL)
 {
   stopIfNoOutcomeDraws(object)
   kind <- responseKind(object)
+  if (kind == "hurdle") stop("a hurdle fit's outcomes are drawn by dbarts, not from expected values")
   if (kind != "continuous") {
     values <- if (kind == "binary") {
       rbinom(length(ev), 1L, ev)

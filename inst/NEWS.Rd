@@ -33,11 +33,10 @@
             "multinomial"}, stop before any model is fit: such a response has
             no single treatment effect, and the message shows a binary
             comparison to give instead. A matrix response stops before any
-            model is fit as well. A \code{family = "hurdle.lognormal"} fit
-            gives \code{target = "cate"}, and \code{target = "pate"} with
-            \code{pate.style = "var.exp"} and \code{ci.style = "norm"};
-            \code{summary}'s default target, which needs draws of the
-            outcome, stops for it.
+            model is fit as well. A response of zeros and positive values
+            is fit with \code{family = "hurdle.lognormal"}; its outcomes are
+            drawn by \pkg{dbarts}, so every target and \code{predict} type
+            works for it.
     }
   }
   \subsection{USER-VISIBLE CHANGES}{

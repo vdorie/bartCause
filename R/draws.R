@@ -9,11 +9,13 @@
 ## samples by observations, or samples by observations when combined. Rows with
 ## a missing response were left out of the training data and ride the test
 ## set after the counterfactual rows, which is where their expected outcome
-## comes from; missingRows says which rows they were.
-bartResponseDraws <- function(bartFit, combineChains, missingRows)
+## comes from; missingRows says which rows they were. 'type' is the channel
+## extract() reads, "ev" the expected outcomes; "ppd" draws the outcomes, at
+## the training rows and then at the test rows, missing at a row of weight 0.
+bartResponseDraws <- function(bartFit, combineChains, missingRows, type = "ev")
 {
-  mu.hat.train <- extract(bartFit, sample = "train", combineChains = combineChains)
-  mu.hat.test  <- extract(bartFit, sample = "test",  combineChains = combineChains)
+  mu.hat.train <- extract(bartFit, type = type, sample = "train", combineChains = combineChains)
+  mu.hat.test  <- extract(bartFit, type = type, sample = "test",  combineChains = combineChains)
 
   if (!combineChains) {
     ## dbarts >= 1.0-0 keeps the one-chain margin extract() used to drop
@@ -146,6 +148,16 @@ combineChainsRecord <- function(mu.hat.obs, samples.p.score)
 
 ## The elements a bartc fit does not hold: read out of the fits when asked for
 computedElements <- c("mu.hat.obs", "mu.hat.cf", "samples.p.score")
+
+## The draws of the outcome of a hurdle response fit, dbarts' posterior
+## predictive ones, at the treatment each row got ('y.obs') and at the other
+## one ('y.cf'), laid out as bartcDraws lays out the expected values.
+hurdleOutcomeDraws <- function(object)
+{
+  draws <- bartResponseDraws(.subset2(object, "fit.rsp"), .subset2(object, "combineChains")[["rsp"]],
+                             .subset2(object, "missingRows"), "ppd")
+  list(y.obs = draws$mu.hat.obs, y.cf = draws$mu.hat.cf)
+}
 
 ## The draws, read out of the fits once. 'which' is "mu" for mu.hat.obs and
 ## mu.hat.cf together (they share the extract calls) and "p.score" for
