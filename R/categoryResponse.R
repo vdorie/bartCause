@@ -36,6 +36,19 @@ familyToken <- function(family, env)
   NA_character_
 }
 
+## Whether a family as written is binomial: the string, the name, or a call of it.
+isBinomialFamily <- function(family)
+{
+  if (is.character(family)) return(identical(family, "binomial"))
+  if (is.symbol(family)) return(identical(as.character(family), "binomial"))
+  if (is.call(family)) {
+    fn <- family[[1L]]
+    if (is.call(fn) && (identical(fn[[1L]], quote(`::`)) || identical(fn[[1L]], quote(`:::`)))) fn <- fn[[3L]]
+    return(identical(fn, quote(binomial)))
+  }
+  FALSE
+}
+
 ## The response as written, over every row; NULL where it cannot be read here
 ## (the fits then find any problem with it).
 responseAsWritten <- function(matchedCall, env)
@@ -129,6 +142,8 @@ categoryResponseCall <- function(matchedCall, args.rsp, env, written = list(), s
            else if (!argsWritten && is.list(args.rsp) && "family" %in% names(args.rsp)) args.rsp[["family"]]
            else matchedCall[["family"]]
   token <- if (is.null(given)) "auto" else familyToken(given, env)
+  ## binomial is the binary family of glm, read by dbarts as logistic
+  if (is.na(token) && !is.null(given) && isBinomialFamily(given)) token <- "logistic"
   if (is.na(token) || token %not_in% c("auto", "probit", "logistic", "ordinal", "multinomial")) return(result)
   y <- responseOnRowsKept(matchedCall, env)
   if (is.null(y)) return(result)

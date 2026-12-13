@@ -127,6 +127,17 @@ test_that("a factor outcome's categories are the levels in use among the rows fi
     binary <- do.call(fitCat, list(quote(yhi), subset = quote(f3s != "mid"), seed = 3L), quote = TRUE)
     expect_identical(summary(fromSubset)$estimates, summary(binary)$estimates, info = info)
   }
+  ## binomial, glm's binary family, reads the levels in use as the others do
+  for (family in list("binomial", quote(binomial()), quote(binomial("probit")))) {
+    viaBinomial <- do.call(fitCat, list(quote(f3s), family = family, subset = quote(f3s != "mid"), seed = 3L), quote = TRUE)
+    plain <- do.call(fitCat, list(quote(f3s), family = "logistic", subset = quote(f3s != "mid"), seed = 3L), quote = TRUE)
+    expect_equal(dim(extract(viaBinomial, "icate")), dim(extract(plain, "icate")), info = deparse(family))
+    expect_true(bartCause:::responseIsBinary(viaBinomial), info = deparse(family))
+  }
+  ## a character response of one value is left to the fit, as it was
+  catData$c1 <- "a"
+  one <- tryCatch(suppressWarnings(fitCat(quote(c1), seed = 3L)), error = conditionMessage)
+  expect_false(is.character(one) && grepl("has one category among the rows fit", one, fixed = TRUE))
   ## three in use are refused as before, without the hint that no longer applies
   refused <- tryCatch(fitCat(quote(f3s)), error = conditionMessage)
   expect_match(refused, "bartc cannot fit a response of 3 categories, which has no single treatment effect", fixed = TRUE)
