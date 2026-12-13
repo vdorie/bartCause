@@ -151,3 +151,23 @@ test_that("a BART propensity model checks a function or a call once, and shows i
                seed = 3L)
   expect_identical(fnFit$p.score, fit(method.trt = "bart", seed = 3L)$p.score)
 })
+
+stringCalls <- new.env()
+stringCalls$n <- 0L
+stringFamily <- function(name) {
+  stringCalls$n <- stringCalls$n + 1L
+  name
+}
+
+test_that("a BART propensity model's family call that returns a string runs once", {
+  stringCalls$n <- 0L
+  given <- fit(method.trt = "bart", args.trt = quote(list(family = stringFamily("logistic"))), seed = 3L)
+  expect_equal(stringCalls$n, 1L)
+  expect_identical(given$fit.trt$call$family, quote(stringFamily("logistic")))
+  expect_identical(given$p.score, fit(method.trt = "bart", args.trt = quote(list(family = "logistic")), seed = 3L)$p.score)
+  stringCalls$n <- 0L
+  refused <- tryCatch(fit(method.trt = "bart", args.trt = quote(list(family = stringFamily("gaussian"))), seed = 3L),
+                      error = conditionMessage)
+  expect_equal(stringCalls$n, 1L)
+  expect_match(refused, binaryHint, fixed = TRUE)
+})

@@ -191,7 +191,7 @@ readBartFamily <- function(family, env)
              if (is.symbol(expr)) NULL else stop(e)
            })
   if (is.function(value)) value <- value()
-  if (is.null(value) || is.character(value) || is.language(value)) return(list(value = family, shown = NULL))
+  if (is.null(value) || is.language(value)) return(list(value = family, shown = NULL))
   check(bartTreatmentFamilyName(value, env))
   list(value = value, shown = family)
 }
