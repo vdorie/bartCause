@@ -64,12 +64,13 @@ responseOnRowsKept <- function(matchedCall, env)
   }, error = function(e) NULL)
 }
 
-## The categories of a response, as dbarts counts them for a category family:
-## the levels of a factor, and the distinct values of anything else, sorted.
-## NULL for a numeric response that is not whole numbers.
+## The categories of a response, over the rows modeled: the levels of a factor
+## that some row holds, as the treatment's are read, and the distinct values
+## of anything else, sorted. NULL for a numeric response that is not whole
+## numbers.
 responseCategories <- function(y)
 {
-  if (is.factor(y)) return(levels(y))
+  if (is.factor(y)) return(levels(droplevels(y)))
   values <- sort(unique(y[!is.na(y)]))
   if (is.numeric(values) && any(values != round(values))) return(NULL)
   values
@@ -85,9 +86,8 @@ responseLabel <- function(response, written = list())
 }
 
 ## The refusal of a response of three or more categories, with the comparison
-## that makes it binary, or of the multinomial family at fewer. 'used' is the
-## number of categories the rows hold, where fewer than a factor declares.
-categoryResponseMessage <- function(categories, ordered, name, used = length(categories))
+## that makes it binary, or of the multinomial family at fewer.
+categoryResponseMessage <- function(categories, ordered, name)
 {
   code <- function(value) if (is.numeric(value)) format(value) else paste0(deparse(value), collapse = "")
   n <- length(categories)
@@ -97,7 +97,6 @@ categoryResponseMessage <- function(categories, ordered, name, used = length(cat
                   "give family = \"logistic\""))
   example <- if (ordered) paste0(name, " >= ", code(categories[2L])) else paste0(name, " == ", code(categories[n]))
   paste0("bartc cannot fit a response of ", n, if (ordered) " ordered" else "", " categories",
-         if (used < n) paste0(" (", used, " of its levels occur; droplevels() drops the others)"),
          ", which has no single treatment effect. It fits a continuous, count or binary response. ",
          if (ordered) "To compare the higher categories with the lower ones" else "To compare one category with the others",
          ", give a binary response, such as response = ", example)
@@ -134,7 +133,11 @@ categoryResponseCall <- function(matchedCall, args.rsp, env, written = list(), s
   y <- responseOnRowsKept(matchedCall, env)
   if (is.null(y)) return(result)
   categories <- responseCategories(y)
-  used <- if (is.factor(y)) length(unique(y[!is.na(y)])) else length(categories)
+  ## a factor of one category among the rows fit has no effect to estimate
+  onlyOne <- function()
+    if (is.factor(y) && length(categories) == 1L)
+      stop("the response ", name, " has one category among the rows fit, ", deparse(categories),
+           ". bartc needs two", call. = FALSE)
   coded <- function(result) {
     result[c("call", "env")] <- responseCodedInData(matchedCall, env, as.numeric(whole == categories[[2L]]),
                                                     written)
@@ -145,19 +148,22 @@ categoryResponseCall <- function(matchedCall, args.rsp, env, written = list(), s
     if (!is.factor(y) && !is.character(y)) return(result)
     ## dbarts fits a factor or character response of three or more categories
     ## as one of them, ordinal where it is ordered
+    onlyOne()
     if (token == "auto" && length(categories) >= 3L)
-      stop(categoryResponseMessage(categories, is.ordered(y), name, used), call. = FALSE)
-    if (stan4bart && length(categories) == 2L) result <- coded(result)
+      stop(categoryResponseMessage(categories, is.ordered(y), name), call. = FALSE)
+    ## a factor declaring a level that no row fit holds is read by the two in use
+    if (length(categories) == 2L && (stan4bart || (is.factor(y) && nlevels(y) > 2L))) result <- coded(result)
     return(result)
   }
 
   if (token == "multinomial")
-    stop(categoryResponseMessage(if (is.null(categories)) character() else categories, is.ordered(y), name, used),
+    stop(categoryResponseMessage(if (is.null(categories)) character() else categories, is.ordered(y), name),
          call. = FALSE)
   if (is.null(categories))
     stop("family = \"ordinal\" needs a response of categories: a factor, or whole numbers", call. = FALSE)
+  onlyOne()
   if (length(categories) >= 3L)
-    stop(categoryResponseMessage(categories, TRUE, name, used), call. = FALSE)
+    stop(categoryResponseMessage(categories, TRUE, name), call. = FALSE)
   ## dbarts refuses fewer than two categories itself
   if (length(categories) < 2L) return(result)
 

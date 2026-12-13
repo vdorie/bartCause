@@ -107,13 +107,37 @@ test_that("a response of three or more categories is refused before any model is
   written <- tryCatch(eval(as.call(c(list(quote(bartCause::bartc), quote(catData$o3), quote(catData$z),
                                           quote(catData$x1)), small))), error = identity)
   expect_match(conditionMessage(written), "response = catData$o3 >= \"mid\"", fixed = TRUE)
-  ## the categories are those the factor declares, as dbarts counts them
-  for (family in list(NULL, "ordinal")) {
-    expect_error(do.call(fitCat, list(quote(o2u), family = family), quote = TRUE),
-                 "3 ordered categories (2 of its levels occur; droplevels() drops the others)", fixed = TRUE)
+})
+
+test_that("a factor outcome's categories are the levels in use among the rows fit", {
+  ## the declared level no row holds does not count, with or without a family
+  binaryFit <- function(family) fitCat(quote(yb), family = if (identical(family, "ordinal")) "probit" else family, seed = 3L)
+  for (family in list(NULL, "probit", "logistic", "ordinal")) {
+    info <- format(family)
+    declared <- fitCat(quote(o2u), family = family, seed = 3L)
+    expect_identical(summary(declared)$estimates, summary(binaryFit(family))$estimates, info = info)
+    expect_true(bartCause:::responseIsBinary(declared), info = info)
   }
-  expect_identical(summary(fitCat(quote(droplevels(o2u)), family = "ordinal", seed = 3L))$estimates,
-                   summary(fitCat(quote(yb), seed = 3L))$estimates)
+  ## a subset that leaves two of three levels in use fits as the effect on the second in use
+  catData$f3s <- factor(c("lo", "mid", "hi")[catData$y3 + 1L], levels = c("lo", "mid", "hi"))
+  catData$yhi <- as.integer(catData$f3s == "hi")
+  for (family in list(NULL, "ordinal")) {
+    info <- format(family)
+    fromSubset <- do.call(fitCat, list(quote(f3s), family = family, subset = quote(f3s != "mid"), seed = 3L), quote = TRUE)
+    binary <- do.call(fitCat, list(quote(yhi), subset = quote(f3s != "mid"), seed = 3L), quote = TRUE)
+    expect_identical(summary(fromSubset)$estimates, summary(binary)$estimates, info = info)
+  }
+  ## three in use are refused as before, without the hint that no longer applies
+  refused <- tryCatch(fitCat(quote(f3s)), error = conditionMessage)
+  expect_match(refused, "bartc cannot fit a response of 3 categories, which has no single treatment effect", fixed = TRUE)
+  expect_false(grepl("droplevels", refused, fixed = TRUE))
+  ## one in use has no effect to estimate, and says so
+  for (family in list(NULL, "ordinal")) {
+    one <- tryCatch(do.call(fitCat, list(quote(f3s), family = family, subset = quote(f3s == "lo")), quote = TRUE),
+                    error = conditionMessage)
+    expect_identical(one, "the response f3s has one category among the rows fit, \"lo\". bartc needs two",
+                     info = format(family))
+  }
 })
 
 test_that("a matrix response is refused before any model is fit", {
