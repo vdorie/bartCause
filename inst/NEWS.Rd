@@ -64,7 +64,7 @@
             binary while the treatment is binary: with \code{method.trt =
             "glm"}, a family other than \code{binomial} or
             \code{quasibinomial}, and with \code{"bart"}, one other than
-            \code{"probit"} or \code{"logistic"}, as an error that names the
+            \code{"probit"}, \code{"logistic"} or \code{binomial}, as an error that names the
             binary families, before the response model is fit.
             \code{args.trt = list(family = gaussian)} had fit a linear
             probability model, whose scores can lie outside 0 to 1.
