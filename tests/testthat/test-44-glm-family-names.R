@@ -23,8 +23,9 @@ test_that("a dbarts family object is read by its name", {
   probit <- fitTrt(quote(list(family = dbarts::dbartsFamilies$probit())))
   expect_equal(trtFamily(probit), "binomial probit")
   expect_equal(trtFamily(fitTrt(quote(list(family = dbarts::dbartsFamilies$logistic())))), "binomial logit")
-  expect_equal(trtFamily(fitTrt(quote(list(family = dbarts::dbartsFamilies$gaussian())))), "gaussian identity")
-  expect_error(fitTrt(quote(list(family = dbarts::dbartsFamilies$student()))), "not a family glm fits")
+  ## the others are not binary, and the treatment is
+  expect_error(fitTrt(quote(list(family = dbarts::dbartsFamilies$gaussian()))), "but the treatment is binary")
+  expect_error(fitTrt(quote(list(family = dbarts::dbartsFamilies$student()))), "but the treatment is binary")
 })
 
 test_that("what glm reads by itself is left as it is", {
@@ -35,8 +36,6 @@ test_that("what glm reads by itself is left as it is", {
     expect_equal(trtFamily(given), "binomial logit")
     expect_identical(given$p.score, default$p.score)
   }
-  expect_equal(trtFamily(fitTrt(quote(list(family = "gaussian")))), "gaussian identity")
-  expect_equal(trtFamily(fitTrt(quote(list(family = gaussian)))), "gaussian identity")
   expect_equal(trtFamily(fitTrt(quote(list(family = binomial(link = "probit"))))), "binomial probit")
 })
 

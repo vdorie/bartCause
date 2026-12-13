@@ -86,8 +86,13 @@ getGLMTreatmentFit <- function(response, treatment, confounders, parametric, dat
   extraArgs <- matchedCall[names(matchedCall) %not_in% names(glmCall) | names(matchedCall) == ""]
   
   glmCall <- addCallArguments(glmCall, extraArgs)
+  shownFamily <- NULL
   if (is.null(glmCall[["family"]])) glmCall[["family"]] <- quote(stats::binomial)
-  else glmCall[["family"]] <- readGLMFamily(glmCall[["family"]], evalEnv)
+  else {
+    read <- readGLMFamily(glmCall[["family"]], evalEnv)
+    glmCall[["family"]] <- read$fit
+    shownFamily <- read$shown
+  }
   
   refuseMissingInGLMFrame(glmCall, evalEnv)
   
@@ -98,54 +103,122 @@ getGLMTreatmentFit <- function(response, treatment, confounders, parametric, dat
       invokeRestart("muffleWarning")
   })
   
+  ## the fit's call reads as the user wrote the family, where it was not
+  ## translated
+  if (!is.null(shownFamily)) {
+    if (isS4(glmFit)) glmFit@call[["family"]] <- shownFamily
+    else glmFit$call[["family"]] <- shownFamily
+  }
+  
   list(fit = glmFit, p.score = fitted(glmFit), samples = NULL, groupColumns = NULL)
 }
 
-## The family args.trt gives a glm fit. The spellings the BART propensity
-## model reads, "logistic" and "probit", and dbarts's own family objects of
-## those tokens (and gaussian), name the model they name there; anything else
-## is glm's to read, so base R's families, functions, calls and its own stops
-## stand as they are.
-readGLMFamily <- function(family, evalEnv)
+## The treatment is binary, so its model's family must be: the message for a
+## family that is not, naming the families that are.
+refuseNonBinaryFamily <- function(name, bart)
+  stop(gettextf("args.trt gives the family '%s', but the treatment is binary. Use %s", name,
+                if (bart) "\"probit\" or \"logistic\"" else "\"probit\", \"logistic\", binomial or quasibinomial"),
+       call. = FALSE)
+
+## The names of the families a propensity fit reads in args.trt: dbarts's own,
+## and the ones base R's glm names.
+knownFamilyNames <- function()
+  unique(c(eval(formals(dbarts::bart)[["family"]]),
+           "binomial", "quasibinomial", "gaussian", "poisson", "Gamma", "inverse.gaussian", "quasi", "quasipoisson"))
+
+## The name of the family a BART propensity fit is given in args.trt, as dbarts
+## reads it, or NA where it is not read here and so left to the fit. Only a
+## plain name or a family object is evaluated, never a call, which the fit
+## evaluates once itself.
+bartTreatmentFamilyName <- function(family, env)
 {
-  fromToken <- function(token) {
+  known <- knownFamilyNames()
+  if (is.null(family)) return(NA_character_)
+  if (is.call(family) && identical(family[[1L]], quote(quote))) family <- family[[2L]]
+  if (is.character(family)) {
+    if (length(family) != 1L || is.na(family)) return(NA_character_)
+    tokens <- eval(formals(dbarts::bart)[["family"]])
+    hit <- pmatch(family, tokens)
+    if (!is.na(hit)) return(tokens[hit])
+    return(if (family %in% known) family else NA_character_)
+  }
+  if (inherits(family, "dbartsFamily")) return(methods::slot(family, "token"))
+  if (inherits(family, "family")) return(family$family)
+  if (is.function(family)) {
+    for (name in intersect(known, getNamespaceExports("stats")))
+      if (identical(family, get(name, envir = asNamespace("stats")))) return(name)
+    for (name in names(dbarts::dbartsFamilies))
+      if (identical(family, dbarts::dbartsFamilies[[name]])) return(name)
+    return(NA_character_)
+  }
+  if (is.symbol(family)) {
+    if (as.character(family) %in% known) return(as.character(family))
+    value <- tryCatch(eval(family, env), error = function(e) NULL)
+    if (is.language(value) || is.null(value)) return(NA_character_)
+    return(bartTreatmentFamilyName(value, env))
+  }
+  if (is.call(family)) {
+    fn <- family[[1L]]
+    if (is.call(fn) && length(fn) == 3L &&
+        (identical(fn[[1L]], quote(`::`)) || identical(fn[[1L]], quote(`:::`)) || identical(fn[[1L]], quote(`$`))))
+      fn <- fn[[3L]]
+    if (is.symbol(fn) && as.character(fn) %in% known) return(as.character(fn))
+  }
+  NA_character_
+}
+
+## A BART propensity fit is a probit or a logistic model; dbarts's binomial is
+## the logistic one.
+refuseNonBinaryBartFamily <- function(family, env)
+{
+  name <- bartTreatmentFamilyName(family, env)
+  if (!is.na(name) && name %not_in% c("probit", "logistic", "binomial"))
+    refuseNonBinaryFamily(name, bart = TRUE)
+  invisible(NULL)
+}
+
+## The family args.trt gives a glm fit, read once. The spellings the BART
+## propensity model reads, "logistic" and "probit", and dbarts's own family
+## objects of those tokens, name the model they name there; anything else is
+## glm's to read, so base R's families, functions, calls and its own stops
+## stand as they are, except that the treatment is binary and a family that is
+## not binomial (or quasibinomial) is refused. Returns what the fit is given,
+## and what the fit's call shows afterward: NULL where the fit's own call
+## stands, which is where bartc translated the spelling, since update() would
+## stop on the original.
+readGLMFamily <- function(family, evalEnv, shown = family)
+{
+  translated <- function(token)
     switch(token,
            logistic = quote(stats::binomial),
            probit   = quote(stats::binomial("probit")),
-           gaussian = quote(stats::gaussian()),
            NULL)
+  checked <- function(object) {
+    if (!inherits(object, "family")) return(object)
+    if (object$family %not_in% c("binomial", "quasibinomial")) refuseNonBinaryFamily(object$family, bart = FALSE)
+    object
   }
   if (is.character(family)) {
-    if (length(family) == 1L && family %in% c("logistic", "probit")) return(fromToken(family))
-    return(family)
+    if (length(family) == 1L && family %in% c("logistic", "probit"))
+      return(list(fit = translated(family), shown = NULL))
+    ## as glm reads a name: a function of that name, called
+    if (length(family) == 1L && !is.na(family)) {
+      object <- get(family, mode = "function", envir = evalEnv)()
+      return(list(fit = checked(object), shown = shown))
+    }
+    return(list(fit = family, shown = shown))
   }
-  if (!is.language(family) && !inherits(family, "dbartsFamily")) return(family)
-  ## a plain lookup, and a call of a base family constructor on constants, are
-  ## pure to evaluate twice and are left to glm as written; any other
-  ## expression is evaluated here once and its value goes into the call
-  constructors <- c("binomial", "gaussian", "quasibinomial", "poisson", "Gamma",
-                    "inverse.gaussian", "quasi", "quasipoisson")
-  isConstant <- function(e) is.numeric(e) || is.character(e) || is.logical(e) || is.name(e)
-  head <- if (is.call(family)) family[[1L]]
-  if (is.call(head) && length(head) == 3L && identical(head[[1L]], as.name("::")) &&
-      identical(head[[2L]], as.name("stats")))
-    head <- head[[3L]]
-  isLookup <- is.name(family) || (is.call(family) && length(family) == 3L &&
-    (identical(family[[1L]], as.name("::")) || identical(family[[1L]], as.name(":::"))) &&
-    is.name(family[[2L]]) && is.name(family[[3L]])) ||
-    (is.name(head) && as.character(head) %in% constructors &&
-     all(vapply(as.list(family)[-1L], isConstant, NA)))
-  value <- family
-  if (is.language(family)) {
-    ## an error stands as it was raised, before anything runs twice
-    value <- eval(family, envir = evalEnv, enclos = parent.frame())
+  if (is.function(family)) return(list(fit = checked(family()), shown = shown))
+  if (inherits(family, "dbartsFamily")) {
+    mapped <- translated(family@token)
+    if (is.null(mapped)) refuseNonBinaryFamily(family@token, bart = FALSE)
+    return(list(fit = mapped, shown = NULL))
   }
-  if (is.character(value)) return(readGLMFamily(value, evalEnv))
-  if (!inherits(value, "dbartsFamily")) return(if (isLookup) family else value)
-  mapped <- fromToken(value@token)
-  if (is.null(mapped))
-    stop(gettextf("family '%s' is not a family glm fits; see ?glm", value@token), call. = FALSE)
-  mapped
+  if (!is.language(family)) return(list(fit = checked(family), shown = shown))
+  ## any other expression is evaluated here once and its value goes into the
+  ## fit; an error stands as it was raised
+  value <- eval(family, envir = evalEnv, enclos = parent.frame())
+  readGLMFamily(value, evalEnv, shown = shown)
 }
 
 ## glm and glmer leave out a row with a missing value and score the rest, so
@@ -261,6 +334,9 @@ getBartTreatmentFit <- function(response, treatment, confounders, parametric, da
     evalEnv[["df"]] <- df
   }
   extraArgs <- matchedCall[names(matchedCall) %not_in% names(bartCall) | names(matchedCall) == ""]
+  
+  ## the treatment is binary, so its model's family must be
+  refuseNonBinaryBartFamily(extraArgs[["family"]], callingEnv)
   
   bartCall$verbose <- if (bartMethod %in% "stan4bart") -1L else FALSE
   

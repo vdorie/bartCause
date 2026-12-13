@@ -60,6 +60,14 @@
             for them, where it stopped with \dQuote{object 'logistic' of mode
             'function' was not found}. A \pkg{dbarts} family object is read
             by its name in the same way. Other values are \code{glm}'s own.
+      \item \code{bartc} refuses a propensity model whose family is not
+            binary while the treatment is binary: with \code{method.trt =
+            "glm"}, a family other than \code{binomial} or
+            \code{quasibinomial}, and with \code{"bart"}, one other than
+            \code{"probit"} or \code{"logistic"}, as an error that names the
+            binary families, before the response model is fit.
+            \code{args.trt = list(family = gaussian)} had fit a linear
+            probability model, whose scores can lie outside 0 to 1.
       \item A confounder missing in every row whose response is missing, and
             in some other row, now fits with \code{method.rsp = "bart"}, where
             it stopped with "predictor columns cannot be entirely missing". A
