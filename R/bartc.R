@@ -206,12 +206,14 @@ bartc <- function(
   
   fit.trt <- p.score <- samples.p.score <- groupColumns.trt <- NULL
   ## an args.trt entry reaches no fit where there is no propensity model to fit
+  ## an entry of NULL gives nothing, and is not among the names
+  argsTrtGiven <- function() {
+    given <- argsListNames(matchedCall[["args.trt"]], args.trt)
+    given[!vapply(given, function(name) argsListElementIsNull(matchedCall[["args.trt"]], args.trt, name), NA)]
+  }
   reportUnusedArgsTrt <- function(reason) {
     if (hasArgsList(matchedCall[["args.trt"]], args.trt)) {
-      unread <- argsListNames(matchedCall[["args.trt"]], args.trt)
-      ## an entry of NULL gives nothing
-      unread <- unread[!vapply(unread, function(name)
-        argsListElementIsNull(matchedCall[["args.trt"]], args.trt, name), NA)]
+      unread <- argsTrtGiven()
       overridden <<- c(overridden, structure(rep.int(reason, length(unread)), names = unread))
     }
   }
@@ -271,7 +273,7 @@ bartc <- function(
         ## a glm fit takes the arguments of glm, and the others of the list
         ## are dropped by the call's builder
         if (method.trt == "glm") {
-          unread <- setdiff(argsListNames(matchedCall[["args.trt"]], args.trt), glmTreatmentArguments(matchedCall, use.ranef))
+          unread <- setdiff(argsTrtGiven(), glmTreatmentArguments(matchedCall, use.ranef))
           overridden <- c(overridden, structure(rep.int("not an argument of the glm propensity model", length(unread)), names = unread))
         }
       }

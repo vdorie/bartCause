@@ -72,6 +72,10 @@ test_that("an args.trt entry where there is no propensity model to fit is named"
   expect_equal(fitWarned(method.trt = "none", args.trt = quote(list(n.trees = NULL)))$warned, character())
   expect_equal(fitWarned(method.trt = "none", args.trt = quote(list(n.trees = NULL, k = 2)))$warned,
                paste0("arguments not used: 'k' ", tree))
+  ## the same under a glm propensity model, which names the others
+  expect_equal(fitWarned(method.trt = "glm", args.trt = quote(list(n.trees = NULL)))$warned, character())
+  expect_equal(fitWarned(method.trt = "glm", args.trt = quote(list(n.trees = NULL, k = 2)))$warned,
+               "arguments not used: 'k' (not an argument of the glm propensity model)")
   ## an empty list has nothing to name
   expect_equal(fitWarned(method.trt = "none", args.trt = list())$warned, character())
 })
