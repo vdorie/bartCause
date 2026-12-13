@@ -14,6 +14,11 @@ test_that("given propensity scores outside 0 to 1 are refused, naming the range 
   expect_error(scoreFit(high), "from 0.5 to 1.5,", fixed = TRUE)
   expect_error(scoreFit(both), "from -0.25 to 1.5,", fixed = TRUE)
   expect_error(scoreFit(replace(scores, 1L, Inf)), "to Inf,", fixed = TRUE)
+  ## a bound broken by a little is not printed as the bound
+  just <- expect_error(scoreFit(replace(scores, 1L, 1 + 1e-12)), "but scores must be between 0 and 1")
+  expect_false(grepl("to 1,", conditionMessage(just), fixed = TRUE))
+  expect_match(conditionMessage(just), "to 1.000000000001,", fixed = TRUE)
+  expect_match(conditionMessage(expect_error(scoreFit(replace(scores, 1L, -1e-12)))), "from -1e-12 to", fixed = TRUE)
   ## draws are read as a whole, and by every response method
   expect_error(scoreFit(cbind(scores, high)), "from 0.5 to 1.5,", fixed = TRUE)
   expect_error(scoreFit(low, method.rsp = "p.weight"), "from -0.25 to 0.5,", fixed = TRUE)

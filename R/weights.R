@@ -376,8 +376,16 @@ refuseScoresOutOfRange <- function(scores)
   if (all(is.na(scores))) return(invisible(NULL))
   found <- range(scores, na.rm = TRUE)
   if (found[1L] >= 0 && found[2L] <= 1) return(invisible(NULL))
-  stop("method.trt gives propensity scores from ", format(found[1L], digits = 3L), " to ",
-       format(found[2L], digits = 3L), ", but scores must be between 0 and 1", call. = FALSE)
+  ## digits are added until a bound that breaks the rule does not print as 0 or 1
+  show <- function(value, bound) {
+    for (digits in 3:17) {
+      text <- format(value, digits = digits)
+      if (as.numeric(text) != bound || value == bound) break
+    }
+    text
+  }
+  stop("method.trt gives propensity scores from ", show(found[1L], 0), " to ", show(found[2L], 1),
+       ", but scores must be between 0 and 1", call. = FALSE)
 }
 
 ## Refuses a treatment that is not binary, over the rows 'subset' keeps, before
