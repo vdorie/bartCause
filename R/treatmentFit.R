@@ -168,13 +168,32 @@ bartTreatmentFamilyName <- function(family, env)
 }
 
 ## A BART propensity fit is a probit or a logistic model; dbarts's binomial is
-## the logistic one.
-refuseNonBinaryBartFamily <- function(family, env)
+## the logistic one. A name or family object dbarts reads is checked as it is.
+## A function, or a call that is not of a name dbarts reads, is evaluated here
+## once, as the glm route does, and its value is checked and given to the fit:
+## 'shown' is then the expression to put back in the fit's call.
+readBartFamily <- function(family, env)
 {
+  check <- function(name) {
+    if (!is.na(name) && name %not_in% c("probit", "logistic", "binomial"))
+      refuseNonBinaryFamily(name, bart = TRUE)
+  }
   name <- bartTreatmentFamilyName(family, env)
-  if (!is.na(name) && name %not_in% c("probit", "logistic", "binomial"))
-    refuseNonBinaryFamily(name, bart = TRUE)
-  invisible(NULL)
+  if (!is.na(name)) {
+    check(name)
+    return(list(value = family, shown = NULL))
+  }
+  expr <- family
+  if (is.call(expr) && identical(expr[[1L]], quote(quote))) expr <- expr[[2L]]
+  value <- if (is.function(expr)) expr
+           else if (is.call(expr) || is.symbol(expr)) tryCatch(eval(expr, env), error = function(e) {
+             ## a name that is not a value here is the fit's to read
+             if (is.symbol(expr)) NULL else stop(e)
+           })
+  if (is.function(value)) value <- value()
+  if (is.null(value) || is.character(value) || is.language(value)) return(list(value = family, shown = NULL))
+  check(bartTreatmentFamilyName(value, env))
+  list(value = value, shown = family)
 }
 
 ## The family args.trt gives a glm fit, read once. The spellings the BART
@@ -336,7 +355,17 @@ getBartTreatmentFit <- function(response, treatment, confounders, parametric, da
   extraArgs <- matchedCall[names(matchedCall) %not_in% names(bartCall) | names(matchedCall) == ""]
   
   ## the treatment is binary, so its model's family must be
-  refuseNonBinaryBartFamily(extraArgs[["family"]], callingEnv)
+  ## a function or a call that is not a name dbarts reads is evaluated here once,
+  ## its value checked and given to the fit, and the expression put back in the
+  ## fit's call afterward
+  shownFamily <- NULL
+  if (!is.null(extraArgs[["family"]])) {
+    read <- readBartFamily(extraArgs[["family"]], callingEnv)
+    if (!is.null(read$shown)) {
+      extraArgs[["family"]] <- read$value
+      shownFamily <- read$shown
+    }
+  }
   
   bartCall$verbose <- if (bartMethod %in% "stan4bart") -1L else FALSE
   
@@ -396,6 +425,7 @@ getBartTreatmentFit <- function(response, treatment, confounders, parametric, da
   }
   
   bartFit <- eval(bartCall, envir = evalEnv)
+  if (!is.null(shownFamily) && !is.null(bartFit[["call"]])) bartFit[["call"]][["family"]] <- shownFamily
   combineChains <- getDotsArgument(matchedCall, "combineChains", callingEnv, FALSE)
   
   samples <- treatmentDraws(bartFit, combineChains)

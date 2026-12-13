@@ -238,11 +238,13 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     except \code{family}, which sets the response model only. The propensity
     model is a probit BART, or a binomial \code{glm}, unless \code{args.trt}
     gives \code{family}.
-    With a \code{glm} propensity model, the \code{family} in \code{args.trt}
-    is a \code{\link{glm}} family, and \code{"logistic"} and \code{"probit"}
-    (or the \pkg{dbarts} families of those names) mean \code{binomial()} and
-    \code{binomial("probit")}; \code{gaussian()} is read as \code{gaussian}.
-    Other \pkg{dbarts} families stop.
+    The treatment is binary, so its model's family must be: a \code{glm}
+    propensity model takes \code{binomial} or \code{quasibinomial}, or
+    \code{"logistic"} or \code{"probit"} (or the \pkg{dbarts} families of those
+    names), which mean \code{binomial()} and \code{binomial("probit")}; a BART
+    propensity model takes \code{"probit"}, \code{"logistic"} or
+    \code{binomial}. Any other family is refused with an error, before the
+    response model is fit.
     \code{args.rsp} and \code{args.trt} can be used to set parameters in a
     single fit, and will override other values. Each is a named list, written
     out in the call or held in a variable or an expression that evaluates to

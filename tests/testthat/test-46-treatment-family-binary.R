@@ -124,3 +124,30 @@ test_that("a name bartc translated is kept translated, and the call reruns", {
     expect_equal(family(update(given$fit.trt))$link, family(given$fit.trt)$link, info = deparse(family)[1L])
   }
 })
+
+bartFamilyCalls <- new.env()
+bartFamilyCalls$n <- 0L
+makeFamily <- function(name = "probit") {
+  bartFamilyCalls$n <- bartFamilyCalls$n + 1L
+  switch(name, gaussian = dbarts::dbartsFamilies$gaussian(), probit = dbarts::dbartsFamilies$probit(),
+         logistic = dbarts::dbartsFamilies$logistic())
+}
+
+test_that("a BART propensity model checks a function or a call once, and shows it as written", {
+  for (family in list(function() dbarts::dbartsFamilies$gaussian(), function() gaussian(), quote(makeFamily("gaussian")),
+                      quote((function() gaussian())()))) {
+    bartFamilyCalls$n <- 0L
+    refused <- trtError(family, method.trt = "bart")
+    expect_match(refused, binaryHint, fixed = TRUE, info = deparse(family)[1L])
+    expect_lte(bartFamilyCalls$n, 1L)
+  }
+  bartFamilyCalls$n <- 0L
+  given <- fit(method.trt = "bart", args.trt = quote(list(family = makeFamily("logistic"))), seed = 3L)
+  expect_equal(bartFamilyCalls$n, 1L)
+  expect_identical(given$fit.trt$call$family, quote(makeFamily("logistic")))
+  expect_identical(given$p.score, fit(method.trt = "bart", args.trt = quote(list(family = "logistic")), seed = 3L)$p.score)
+  ## a function value that is binary
+  fnFit <- fit(method.trt = "bart", args.trt = quote(list(family = function() dbarts::dbartsFamilies$probit())),
+               seed = 3L)
+  expect_identical(fnFit$p.score, fit(method.trt = "bart", seed = 3L)$p.score)
+})

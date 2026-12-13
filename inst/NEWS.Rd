@@ -59,7 +59,8 @@
             \code{binomial("probit")}, the models a BART propensity model fits
             for them, where it stopped with \dQuote{object 'logistic' of mode
             'function' was not found}. A \pkg{dbarts} family object is read
-            by its name in the same way. Other values are \code{glm}'s own.
+            by its name in the same way. Other families are refused while the
+            treatment is binary.
       \item \code{bartc} refuses a propensity model whose family is not
             binary while the treatment is binary: with \code{method.trt =
             "glm"}, a family other than \code{binomial} or
@@ -71,6 +72,12 @@
       \item Given propensity scores (\code{method.trt} a vector or matrix)
             outside 0 to 1 are refused, with an error that names the range
             found. Scores of exactly 0 and 1 are taken.
+      \item \code{method.rsp = "tmle"} with \code{estimand = "att"} or \code{"atc"}
+            stops before any fit when the population weights are 0 on every
+            treated row or every control row, and says \code{"tmle"} cannot
+            target it; \code{method.rsp = "bart"} can. It had stopped with
+            \dQuote{object 'IC.ATC' not found} for the att, and printed
+            \pkg{tmle}'s errors and returned an untargeted estimate for the atc.
       \item A confounder missing in every row whose response is missing, and
             in some other row, now fits with \code{method.rsp = "bart"}, where
             it stopped with "predictor columns cannot be entirely missing". A
