@@ -146,7 +146,10 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     of the data, which \code{subset} cuts to the rows it keeps, or one for each
     row \code{subset} keeps, as a fit on that subset stores in \code{p.score};
     any other length is refused. Where \code{subset} keeps as many rows as the
-    data has, scores are read as one for each row of the data.
+    data has, scores are read as one for each row of the data. Scores must be
+    from 0 to 1, and a score outside that range is refused. The \code{"p.weight"}
+    and \code{"tmle"} response methods bound the scores to \code{p.scoreBounds},
+    0.025 to 0.975 by default, before using them.
   }
   \item{estimand}{
     A character string specifying which causal effect to target. Options are

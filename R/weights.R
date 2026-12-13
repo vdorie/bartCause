@@ -368,6 +368,18 @@ givenScoresOnRowsKept <- function(scores, matchedCall, env)
        call. = FALSE)
 }
 
+## Refuses given propensity scores outside 0 to 1, naming the range found. A
+## score of exactly 0 or 1 is taken, as the estimators bound the scores; a
+## missing score is not looked at here.
+refuseScoresOutOfRange <- function(scores)
+{
+  if (all(is.na(scores))) return(invisible(NULL))
+  found <- range(scores, na.rm = TRUE)
+  if (found[1L] >= 0 && found[2L] <= 1) return(invisible(NULL))
+  stop("method.trt gives propensity scores from ", format(found[1L], digits = 3L), " to ",
+       format(found[2L], digits = 3L), ", but scores must be between 0 and 1", call. = FALSE)
+}
+
 ## Refuses a treatment that is not binary, over the rows 'subset' keeps, before
 ## any propensity model is fit or given scores are used.
 stopIfTreatmentNotBinary <- function(matchedCall, env)
