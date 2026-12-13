@@ -149,10 +149,11 @@ combineChainsRecord <- function(mu.hat.obs, samples.p.score)
 ## The elements a bartc fit does not hold: read out of the fits when asked for
 computedElements <- c("mu.hat.obs", "mu.hat.cf", "samples.p.score")
 
-## The draws of the outcome of a hurdle response fit, dbarts' posterior
-## predictive ones, at the treatment each row got ('y.obs') and at the other
-## one ('y.cf'), laid out as bartcDraws lays out the expected values.
-hurdleOutcomeDraws <- function(object)
+## The draws of the outcome of a response fit whose outcomes dbarts draws (a
+## hurdle or a Student t fit), its posterior predictive ones, at the treatment
+## each row got ('y.obs') and at the other one ('y.cf'), laid out as
+## bartcDraws lays out the expected values.
+dbartsOutcomeDraws <- function(object)
 {
   draws <- bartResponseDraws(.subset2(object, "fit.rsp"), .subset2(object, "combineChains")[["rsp"]],
                              .subset2(object, "missingRows"), "ppd")

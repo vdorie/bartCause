@@ -48,6 +48,10 @@
   credible intervals. Thus the estimates for CATE, SATE, and PATE all should be reported as the same
   but with increasing degrees of uncertainty.
 
+  For a \code{family = "student"} fit, the noise variance is \eqn{\sigma^2 \nu / (\nu - 2)} in a draw of
+  \eqn{\nu} degrees of freedom. At \eqn{\nu \le 2}{nu <= 2} it is infinite, and so are the SATE and PATE
+  sd, with a warning; \code{ci.style = "quant"} still gives an interval from the draws.
+
   For a response with no residual standard deviation, the SATE and PATE uncertainty adds the variance
   of the outcome in each posterior draw: \eqn{\mu (1 - \mu)} for a binary response of mean \eqn{\mu},
   \eqn{\mu + \mu^2 / r} for a count fit with \code{family = "nbinom"} of shape \eqn{r}, and

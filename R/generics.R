@@ -350,10 +350,14 @@ predict.bartcFit <-
     predictArgs[[2L]] <- withNewGroups(withGroupColumns(predictArgs[[2L]], object[["groupColumns"]]),
                                        formula(predictArgs[[1L]]), fittedGroupLevels(predictArgs[[1L]]))
   
-  ## dbarts draws a hurdle fit's outcomes itself, in place of the expected
-  ## values the draws are otherwise made at
-  drawn <- type %in% c("y", "y.0", "y.1", "ite") && responseKind(object) == "hurdle"
-  if (drawn) predictArgs[["type"]] <- "ppd"
+  ## dbarts draws a hurdle or Student t fit's outcomes itself, in place of the
+  ## expected values the draws are otherwise made at; a new row is drawn at
+  ## weight 1, as bartc draws one
+  drawn <- type %in% c("y", "y.0", "y.1", "ite") && outcomesDrawnByDbarts(object)
+  if (drawn) {
+    predictArgs[["type"]] <- "ppd"
+    if (!is.null(object$fit.rsp[["weights"]])) predictArgs[["weights"]] <- 1
+  }
   
   if (type %in% c("mu", "y")) {
     if (is.null(x.new[[object$name.trt]]) || anyNA(x.new[[object$name.trt]]))
@@ -567,13 +571,19 @@ extractBartcFit <-
   mu.hat.obs <- draws$mu.hat.obs
   mu.hat.cf  <- draws$mu.hat.cf
   samples.p.score <- draws$samples.p.score
-  ## dbarts draws a hurdle fit's outcomes itself, from the parts the expected
-  ## values are made of
-  hurdle <- responseKind(object) == "hurdle"
+  ## dbarts draws a hurdle or a Student t fit's outcomes itself
+  byDbarts <- outcomesDrawnByDbarts(object)
   if (type %in% c("pate", "sate", "y.cf", "y.0", "y.1", "ite")) {
     y.obs <- observedResponse(object)
-    if (hurdle) {
-      drawn <- hurdleOutcomeDraws(object)
+    if (byDbarts) {
+      drawn <- dbartsOutcomeDraws(object)
+      ## dbarts draws a row of counts as one of its units; inside an average,
+      ## the row's noise is that of the average of its units, as for gaussian
+      ## noise (noiseScale)
+      if (responseIsStudent(object) && responseFitWeightsAreCounts(object) && !is.null(noise)) {
+        drawn$y.obs <- mu.hat.obs + multiplyArrayByVec(drawn$y.obs - mu.hat.obs, noise)
+        drawn$y.cf  <- mu.hat.cf  + multiplyArrayByVec(drawn$y.cf  - mu.hat.cf,  noise)
+      }
       y.cf <- drawn$y.cf
     } else {
       y.cf <- sampleFromPPD(object, mu.hat.cf, noise)
@@ -581,7 +591,7 @@ extractBartcFit <-
   }
   
   if (type == "pate" || (type %in% c("sate", "y.0", "y.1", "ite") && anyNA(y.obs)))
-    y.obs.ppd <- if (hurdle) drawn$y.obs else sampleFromPPD(object, mu.hat.obs, noise)
+    y.obs.ppd <- if (byDbarts) drawn$y.obs else sampleFromPPD(object, mu.hat.obs, noise)
   ## a missing response is drawn from its posterior predictive, as a
   ## counterfactual is
   if (type %in% c("sate", "y.0", "y.1", "ite") && anyNA(y.obs)) {
@@ -684,13 +694,13 @@ shapeAlong <- function(object, ev)
 ## per observation (see noiseScale), NA giving NA draws; NULL is sigma for
 ## every observation, as at new rows. A binary draw is a 0/1 at its
 ## probability and a count a negative binomial at its mean and the draw's
-## shape, neither read on a scale. A hurdle outcome is not a function of its
-## expected value alone, and is drawn by dbarts (hurdleOutcomeDraws).
+## shape, neither read on a scale. A hurdle or Student t outcome is drawn by
+## dbarts (dbartsOutcomeDraws).
 sampleFromPPD <- function(object, ev, scale = NULL)
 {
   stopIfNoOutcomeDraws(object)
   kind <- responseKind(object)
-  if (kind == "hurdle") stop("a hurdle fit's outcomes are drawn by dbarts, not from expected values")
+  if (outcomesDrawnByDbarts(object)) stop("this fit's outcomes are drawn by dbarts, not from expected values")
   if (kind != "continuous") {
     values <- if (kind == "binary") {
       rbinom(length(ev), 1L, ev)

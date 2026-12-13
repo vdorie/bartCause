@@ -35,7 +35,12 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     as successes and failures, is refused. A response of zeros and positive
     values can be fit with \code{family = "hurdle.lognormal"}: a probit model
     of whether it is positive, and a lognormal model of its positive values.
-    Its outcomes are drawn by \pkg{dbarts}.
+    With \code{family = "student"}, the noise is Student t. The outcomes of a
+    hurdle or Student t fit are drawn by \pkg{dbarts}. A family other than a
+    continuous (gaussian) or binary one is fit by \pkg{dbarts} alone: it is
+    refused, before any fit, with \code{method.rsp = "bcf"}, a
+    \code{parametric} part, a \code{group.by} with \code{use.ranef = TRUE},
+    or \code{crossvalidate} of the response model.
   }
   \item{treatment}{
     A vector of the binary treatment variable, or a reference to \code{data}.
@@ -113,7 +118,8 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     weights of 0 or 1 only; counts of identical rows are written out as
     repeated rows, or fit with \code{family = "logistic"} and
     \code{weights.type = "frequency"}. A row of weight 0 is out of
-    the response fit, which gives a continuous response no noise scale for it,
+    the response fit, which gives a continuous response no noise scale for it
+    and a \code{family = "hurdle.lognormal"} one no predicted outcomes,
     so it must have a population weight of 0; \code{bartc} refuses it before
     fitting when no \code{family} is given and the response is not 0/1, or
     when \code{family} plainly says gaussian (the string, a family object, or

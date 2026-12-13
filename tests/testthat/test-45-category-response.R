@@ -11,6 +11,9 @@ catData$f3  <- factor(catData$y3, labels = c("lo", "mid", "hi"))
 catData$yn  <- rnbinom(nrow(catData), size = 3, mu = exp(1 + 0.5 * catData$x1 + 0.3 * catData$z))
 catData$nf  <- 1L - catData$yb
 catData$yh  <- ifelse(catData$y > 0, exp(catData$y), 0)
+## a hurdle response missing at a few rows, and a response with t noise
+catData$yhm <- replace(catData$yh, c(3L, 8L, 21L), NA)
+catData$yt  <- catData$x1 + catData$z + 0.5 * rt(nrow(catData), 4)
 ## an ordered factor declaring a level no row holds
 catData$o2u <- factor(c("lo", "hi")[catData$yb + 1L], levels = c("lo", "mid", "hi"), ordered = TRUE)
 
@@ -212,7 +215,7 @@ test_that("a hurdle fit draws its outcomes from dbarts' posterior predictive dis
   ## the draws are dbarts' own, at the training rows and at the counterfactual
   ## rows of the test set
   set.seed(11)
-  drawn <- bartCause:::hurdleOutcomeDraws(fit)
+  drawn <- bartCause:::dbartsOutcomeDraws(fit)
   set.seed(11)
   expect_identical(unname(drawn$y.obs), unname(extract(fit.rsp, "ppd", combineChains = FALSE)))
   expect_identical(unname(drawn$y.cf), unname(extract(fit.rsp, "ppd", sample = "test", combineChains = FALSE)))
@@ -224,6 +227,13 @@ test_that("a hurdle fit draws its outcomes from dbarts' posterior predictive dis
   treated <- catData$z == 1
   cf[, treated] <- rep(catData$yh[treated], each = nrow(cf))
   expect_identical(unname(extract(fit, "y.1", "all")), unname(cf))
+  ## the pate's draws are the average of the observed rows' draws less the
+  ## counterfactual rows', the treated's sign kept
+  assign(".Random.seed", fit$seed, envir = globalenv())
+  obs <- extract(fit.rsp, "ppd")
+  cf  <- extract(fit.rsp, "ppd", sample = "test")
+  sign <- 2 * catData$z - 1
+  expect_equal(unname(extract(fit, "pate")), rowMeans(t(t(obs - cf) * sign)))
   
   ## the sds add the variance of the outcome at each draw's parameters, the
   ## zero part's probability p and the lognormal part's log mean f and sigma,
@@ -262,12 +272,34 @@ test_that("a hurdle fit draws its outcomes from dbarts' posterior predictive dis
   ## can be in no average
   catData$w01 <- rep(c(1, 1, 1, 0), length.out = nrow(catData))
   expect_error(fitCat(quote(yh), family = "hurdle.lognormal", weights.rsp = quote(w01)),
-               "weights.rsp 0 but a positive population weight: a row out of the response fit has no draws of its outcomes",
+               "weights.rsp 0 but a positive population weight: a row out of the response fit has no predicted outcomes",
                fixed = TRUE)
   weighted <- fitCat(quote(yh), family = "hurdle.lognormal", weights.rsp = quote(w01), weights = quote(w01), seed = 3L)
   expect_true(all(is.na(extract(weighted, "y.cf", "all")[, catData$w01 == 0])))
   for (target in c("pate", "sate"))
     expect_true(all(is.finite(unlist(summary(weighted, target = target, ci.style = "quant")$estimates))), info = target)
+})
+
+test_that("a hurdle fit draws the outcome of a row missing its response at its own treatment", {
+  fit <- fitCat(quote(yhm), family = "hurdle.lognormal", n.chains = 2L, seed = 3L)
+  missing <- is.na(catData$yhm)
+  n.obs <- nrow(catData)
+  ## dbarts draws a missing row's outcome at its treatment among the test rows,
+  ## after the counterfactual rows, and the outcome at the other one among them
+  assign(".Random.seed", fit$seed, envir = globalenv())
+  extract(fit$fit.rsp, "ppd")
+  test <- extract(fit$fit.rsp, "ppd", sample = "test")
+  own <- test[, n.obs + seq_len(sum(missing)), drop = FALSE]
+  other <- test[, which(missing), drop = FALSE]
+  treated <- catData$z[missing] == 1
+  y.1 <- extract(fit, "y.1", "all")[, missing, drop = FALSE]
+  y.0 <- extract(fit, "y.0", "all")[, missing, drop = FALSE]
+  expect_identical(unname(y.1[, treated]), unname(own[, treated]))
+  expect_identical(unname(y.1[, !treated]), unname(other[, !treated]))
+  expect_identical(unname(y.0[, treated]), unname(other[, treated]))
+  expect_identical(unname(y.0[, !treated]), unname(own[, !treated]))
+  for (target in c("pate", "sate"))
+    expect_true(all(is.finite(unlist(summary(fit, target = target, ci.style = "quant")$estimates))), info = target)
 })
 
 test_that("a fit whose outcomes bartc does not draw says so", {
@@ -303,6 +335,11 @@ test_that("a hurdle fit draws at new rows by dbarts, of the variance it has at f
   predicted <- predict(bartcFit, newRows, type = "y.1")
   set.seed(11)
   expect_equal(unname(predicted), unname(predict(fit, newRows, type = "ppd")))
+  newRows$z <- 0
+  set.seed(11)
+  predicted <- predict(bartcFit, newRows, type = "y.0")
+  set.seed(11)
+  expect_equal(unname(predicted), unname(predict(fit, newRows, type = "ppd")))
   expect_equal(dim(predict(bartcFit, newRows, type = "ite")), c(2L * 4L, 5L))
   expect_equal(dim(predict(bartcFit, newRows, type = "y")), c(2L * 4L, 5L))
   
@@ -321,6 +358,115 @@ test_that("a hurdle fit draws at new rows by dbarts, of the variance it has at f
     observed <- apply(draws[, columns], 1L, var)
     expect_equal(observed, expected, tolerance = 0.05, info = paste("row", row))
   }
+})
+
+test_that("a Student t fit draws its outcomes from dbarts' posterior predictive distribution", {
+  fit <- fitCat(quote(yt), family = "student", n.chains = 2L, n.samples = 25L, seed = 3L)
+  fit.rsp <- fit$fit.rsp
+  ## the draws are dbarts' own, from the fit's seed
+  assign(".Random.seed", fit$seed, envir = globalenv())
+  obs <- extract(fit.rsp, "ppd")
+  cf  <- extract(fit.rsp, "ppd", sample = "test")
+  expect_identical(unname(extract(fit, "y.cf", "all")), unname(cf))
+  sign <- 2 * catData$z - 1
+  expect_equal(unname(extract(fit, "pate")), rowMeans(t(t(obs - cf) * sign)))
+  
+  ## the sds add the variance of t noise, sigma^2 nu / (nu - 2) in a draw of
+  ## nu degrees of freedom, to that of the average of the expected values
+  outcomeVariance <- as.vector(extract(fit.rsp, "sigma"))^2 * fit.rsp$resid.df / (fit.rsp$resid.df - 2)
+  n.obs <- nrow(catData)
+  pate.sd <- sqrt(var(rowMeans(extract(fit, "icate", "all"))) + 2 * mean(outcomeVariance) / n.obs)
+  mu.cf <- extract(fit, "mu.cf", "all")
+  sate <- rowMeans(t((catData$yt - t(mu.cf)) * sign))
+  sate.sd <- sqrt(var(sate) + mean(outcomeVariance) / n.obs)
+  expect_equal(summary(fit, target = "pate")$estimates$sd, pate.sd)
+  expect_equal(summary(fit, target = "sate")$estimates$sd, sate.sd)
+  
+  ## a row of counts is drawn by dbarts as one of its units, and inside an
+  ## average as the average of its units, as gaussian noise is
+  catData$count <- rep(1:3, length.out = n.obs)
+  counted <- fitCat(quote(yt), family = "student", weights.rsp = quote(count), weights.type = "frequency",
+                    n.chains = 2L, seed = 3L)
+  assign(".Random.seed", counted$seed, envir = globalenv())
+  obs <- extract(counted$fit.rsp, "ppd")
+  cf  <- extract(counted$fit.rsp, "ppd", sample = "test")
+  mu.obs <- extract(counted, "mu.obs", "all")
+  mu.cf  <- extract(counted, "mu.cf", "all")
+  scale <- 1 / sqrt(catData$count)
+  average <- (mu.obs + t(t(obs - mu.obs) * scale)) - (mu.cf + t(t(cf - mu.cf) * scale))
+  expect_equal(unname(extract(counted, "pate")), rowMeans(t(t(average) * sign)))
+  expect_true(all(is.finite(unlist(summary(counted, ci.style = "quant")$estimates))))
+  
+  ## at 2 or fewer degrees of freedom the variance is infinite, and so is the sd
+  heavy <- fitCat(quote(yt), family = quote(student(df = 1.5)), seed = 3L)
+  expect_warning(estimates <- summary(heavy)$estimates,
+                 "the outcome's variance is infinite in 10 of 10 posterior draws, whose degrees of freedom are 2 or less")
+  expect_identical(estimates$sd, Inf)
+  expect_warning(estimates <- summary(heavy, ci.style = "quant")$estimates, "so the sd is infinite$")
+  expect_true(all(is.finite(c(estimates$ci.lower, estimates$ci.upper))))
+})
+
+test_that("a Student t fit draws at new rows by dbarts, of the variance it has at fixed parameters", {
+  bartcFit <- fitCat(quote(yt), family = quote(student(df = 10)), method.trt = "none", n.chains = 2L,
+                     n.samples = 4L, seed = 3L)
+  fit <- bartcFit$fit.rsp
+  newRows <- catData[1:5, ]
+  for (z in 0:1) {
+    newRows$z <- z
+    set.seed(11)
+    predicted <- predict(bartcFit, newRows, type = paste0("y.", z))
+    set.seed(11)
+    expect_equal(unname(predicted), unname(predict(fit, newRows, type = "ppd")), info = z)
+  }
+  copies <- 100000L
+  rows <- catData[rep(c(1L, 2L), each = copies), ]
+  set.seed(5)
+  draws <- predict(fit, rows, type = "ppd")
+  sigma <- as.vector(extract(fit, "sigma"))
+  expected <- sigma^2 * 10 / (10 - 2)
+  for (row in 1:2) {
+    observed <- apply(draws[, (row - 1L) * copies + seq_len(copies)], 1L, var)
+    expect_equal(observed, expected, tolerance = 0.03, info = paste("row", row))
+  }
+})
+
+test_that("a family the route fitting the response cannot fit is refused before any fit", {
+  responses <- list(nbinom = quote(yn), hurdle.lognormal = quote(yh), student = quote(yt))
+  refusedBy <- function(response, ...) {
+    printed <- capture.output(refused <- tryCatch(fitCat(response, verbose = TRUE, ...), error = conditionMessage))
+    expect_identical(printed, character())
+    refused
+  }
+  for (family in names(responses)) {
+    response <- responses[[family]]
+    named <- paste0("not family = \"", family, "\"")
+    expect_identical(refusedBy(response, family = family, confounders = quote(x2), parametric = quote(x1)),
+                     paste0("bartc fits a model with a parametric part by stan4bart, which fits a continuous or ",
+                            "binary response only, ", named, ". To fit it by dbarts, with method.rsp = \"bart\", ",
+                            "move the parametric terms into the confounders"), info = family)
+    expect_identical(refusedBy(response, family = family, group.by = quote(country)),
+                     paste0("bartc fits a model with a varying intercept (group.by, with use.ranef = TRUE) by ",
+                            "stan4bart, which fits a continuous or binary response only, ", named, ". To fit it ",
+                            "by dbarts, with method.rsp = \"bart\", give use.ranef = FALSE, so that group.by ",
+                            "enters as a fixed effect"), info = family)
+    expect_identical(refusedBy(response, family = family, method.rsp = "bcf"),
+                     paste0("method.rsp = \"bcf\" fits a continuous or binary response only, ", named,
+                            ". Use method.rsp = \"bart\""), info = family)
+    expect_identical(refusedBy(response, family = family, crossvalidate = TRUE),
+                     paste0("crossvalidate fits a continuous or binary response only, ", named, ". Leave out ",
+                            "crossvalidate, or give crossvalidate = \"trt\" for the treatment model alone"),
+                     info = family)
+  }
+  ## a family given in args.rsp, or as a call, is read the same way
+  expect_match(refusedBy(quote(yn), args.rsp = list(family = "nbinom"), group.by = quote(country)),
+               "not family = \"nbinom\"", fixed = TRUE)
+  expect_match(refusedBy(quote(yn), family = quote(poisson()), method.rsp = "bcf"), "not family = \"poisson\"",
+               fixed = TRUE)
+  ## a continuous or binary family is fit there, and the others elsewhere
+  expect_s3_class(fitCat(quote(yh), family = "hurdle.lognormal", group.by = quote(country), use.ranef = FALSE),
+                  "bartcFit")
+  expect_s3_class(fitCat(quote(yh), family = "hurdle.lognormal", crossvalidate = "trt"), "bartcFit")
+  expect_s3_class(fitCat(quote(yb), family = "logistic", method.rsp = "bcf"), "bartcFit")
 })
 
 test_that("summary and extract read a fit made with combineChains = TRUE", {

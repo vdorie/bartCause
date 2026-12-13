@@ -34,9 +34,16 @@
             no single treatment effect, and the message shows a binary
             comparison to give instead. A matrix response stops before any
             model is fit as well. A response of zeros and positive values
-            is fit with \code{family = "hurdle.lognormal"}; its outcomes are
-            drawn by \pkg{dbarts}, so every target and \code{predict} type
-            works for it.
+            is fit with \code{family = "hurdle.lognormal"}, and its outcomes
+            are drawn by \pkg{dbarts}. Under \code{family = "student"}, the
+            outcomes are drawn by \pkg{dbarts} with Student t noise, and the
+            pate and sate sd read its variance, which is infinite at 2 degrees
+            of freedom or fewer. A count, hurdle or Student t response is fit
+            with \code{method.rsp = "bart"}, \code{"tmle"} or
+            \code{"p.weight"}, without a \code{parametric} part, a varying
+            intercept or \code{crossvalidate} of the response model; those
+            fit a continuous or binary response only, and refuse any other
+            family before fitting.
     }
   }
   \subsection{USER-VISIBLE CHANGES}{
@@ -265,7 +272,9 @@
             for the treatment model only, an \code{NA} response and a
             population weight of 0. A logical response, or a factor of two
             levels, is a 0/1 response in these checks, as it is to
-            \pkg{dbarts}.
+            \pkg{dbarts}. A \code{family = "hurdle.lognormal"} fit, which
+            has no predicted outcomes for such a row, refuses it after the
+            fits.
       \item A fit saved by 1.0-10 or earlier cannot be used by \code{predict}
             in this version, whose \pkg{dbarts} cannot replay its saved trees;
             \code{predict} says so and asks for a refit, where it used to stop

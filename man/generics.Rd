@@ -113,7 +113,8 @@ refit(object, newresp, \dots)
                           \code{weights.rsp}; missing for an observation of weight 0). A binary or
                           count response is drawn at its expected value whatever its weight, and a
                           \code{family = "hurdle.lognormal"} response is drawn by \pkg{dbarts},
-                          zero or a lognormal value, missing for an observation of weight 0
+                          zero or a lognormal value, missing for an observation of weight 0; so is
+                          a \code{family = "student"} response, with t noise
     \item \code{"y.0"} - observed responses under the control together with predicted under the treated, i.e.
                          \eqn{\hat{y}_i(1) * z_i + y(0) * (1 - z_i)}
     \item \code{"y.1"} - observed responses under the treatment together with predicted under the control, i.e.

@@ -49,6 +49,45 @@ isBinomialFamily <- function(family)
   FALSE
 }
 
+## The family given to the response fit, by its name, where it is neither
+## continuous (gaussian) nor binary; NULL for one that is, for none given, and
+## for one not read here, which the fit then reads.
+offRouteFamily <- function(family, env)
+{
+  if (is.null(family) || isBinomialFamily(family) || familyIsPlainlyGaussian(family, env)) return(NULL)
+  token <- familyToken(family, env)
+  if (!is.na(token)) return(if (token %in% c("auto", "gaussian", "probit", "logistic")) NULL else token)
+  value <- if (is.language(family)) tryCatch(eval(family, env), error = function(e) NULL) else family
+  if (inherits(value, "family") && value$family %not_in% c("gaussian", "binomial")) return(value$family)
+  NULL
+}
+
+## The refusal, before any fit, of a response family that the route fitting
+## the response cannot fit: bcf, stan4bart (a parametric part, or a varying
+## intercept) and the crossvalidation of the response fit a continuous or a
+## binary response only.
+refuseFamilyOffRoute <- function(matchedCall, args.rsp, env, method.rsp, stan4bartRoute, crossvalidate)
+{
+  family <- offRouteFamily(givenResponseFamily(matchedCall, args.rsp), env)
+  if (is.null(family)) return(invisible(NULL))
+  named <- paste0("family = \"", family, "\"")
+  if (method.rsp == "bcf")
+    stop("method.rsp = \"bcf\" fits a continuous or binary response only, not ", named,
+         ". Use method.rsp = \"bart\"", call. = FALSE)
+  if (stan4bartRoute) {
+    parametric <- !is.null(matchedCall[["parametric"]])
+    stop("bartc fits a model with ",
+         if (parametric) "a parametric part" else "a varying intercept (group.by, with use.ranef = TRUE)", " by stan4bart, which fits a continuous or binary response only, not ", named, ". To fit it by ",
+         "dbarts, with method.rsp = \"bart\", ",
+         if (parametric) "move the parametric terms into the confounders"
+         else "give use.ranef = FALSE, so that group.by enters as a fixed effect", call. = FALSE)
+  }
+  if (isTRUE(crossvalidate) || identical(crossvalidate, "rsp"))
+    stop("crossvalidate fits a continuous or binary response only, not ", named, ". Leave out crossvalidate, ",
+         "or give crossvalidate = \"trt\" for the treatment model alone", call. = FALSE)
+  invisible(NULL)
+}
+
 ## The response as written, over every row; NULL where it cannot be read here
 ## (the fits then find any problem with it).
 responseAsWritten <- function(matchedCall, env)

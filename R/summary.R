@@ -269,6 +269,16 @@ getATEEstimates <- function(object, target, ci.style, ci.level, pate.style)
   
   if (!responseHasSigma(object) && "sigma" %in% names(formals(getATEEstimate)))
     estimateCall["sigma"] <- list(NULL)
+  ## a Student t outcome's sd is sigma sqrt(nu / (nu - 2)) in a draw of nu
+  ## degrees of freedom; at nu <= 2 its variance is infinite, and so is the sd
+  if ("sigma" %in% estimateVariables && responseIsStudent(object)) {
+    df <- studentDfDraws(object)
+    sigma <- sigma * ifelse(df > 2, sqrt(df / (df - 2)), Inf)
+    if (any(df <= 2))
+      warning("the outcome's variance is infinite in ", sum(df <= 2), " of ", length(df), " posterior draws, ",
+              "whose degrees of freedom are 2 or less, so the sd is infinite",
+              if (ci.style == "norm") "; ci.style = \"quant\" gives an interval from the draws", call. = FALSE)
+  }
   
   for (i in seq_along(intervalVariables)) {
     varName <- intervalVariables[i]

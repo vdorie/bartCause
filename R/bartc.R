@@ -98,6 +98,9 @@ bartc <- function(
       (is.logical(crossvalidate) && is.na(crossvalidate)) ||
       (is.character(crossvalidate) && crossvalidate %not_in% c("rsp", "trt")))
     stop("crossvalidate must be one of TRUE, FALSE, 'rsp', or 'trt'")
+  ## a family that the route fitting the response cannot fit is refused here,
+  ## before any fit
+  refuseFamilyOffRoute(matchedCall, args.rsp, callingEnv, method.rsp, stan4bartRoute, crossvalidate)
   
   # the fits below get their own seeds, and dbarts reads seed = NA as a
   # retired spelling, so the forwarded call never carries this one
@@ -446,7 +449,7 @@ bartc <- function(
   if (length(groupColumns) > 0L) result[["groupColumns"]] <- groupColumns[!duplicated(names(groupColumns))]
   
   ## a row out of a continuous response fit has no noise scale for its
-  ## counterfactual, and one out of a hurdle fit no draws of its outcomes, so
+  ## counterfactual, and one out of a hurdle fit no predicted outcomes, so
   ## it cannot be in an average; with a family given, the fit says which it is
   if (!is.null(rspWeights) && responseKind(result) %in% c("continuous", "hurdle"))
     refuseRowsOutOfResponseFit(rspWeights, popWeights, responseKind(result) == "hurdle")
@@ -517,6 +520,27 @@ stopIfNoOutcomeDraws <- function(object, target = NULL)
 
 responseIsBinary <- function(object) responseKind(object) == "binary"
 
+## Whether the response fit's residuals are Student t, whose scale is sigma
+## and whose degrees of freedom are drawn or held with it
+responseIsStudent <- function(object)
+  !inherits(object$fit.rsp, "stan4bartFit") && identical(object$fit.rsp[["family"]], "student")
+
+## Whether dbarts draws the response fit's outcomes, as its posterior
+## predictive distribution, rather than bartc from the expected values: those
+## of a hurdle fit, which are not a function of their expected value alone, and
+## those of a Student t fit, whose noise is t
+outcomesDrawnByDbarts <- function(object)
+  responseKind(object) == "hurdle" || responseIsStudent(object)
+
+## A Student t response fit's degrees of freedom, one per draw, the chains one
+## after another as summary combines sigma
+studentDfDraws <- function(object)
+{
+  df <- object$fit.rsp[["resid.df"]]
+  if (!is.null(dim(df))) df <- as.vector(t(df))
+  as.vector(df)
+}
+
 ## Whether the response fit has a residual standard deviation, drawn or held
 responseHasSigma <- function(object) responseKind(object) == "continuous"
 
@@ -542,7 +566,7 @@ heldSigma <- function(object) {
 ## A row with weights.rsp 0 is out of a continuous response fit, so it has no
 ## noise scale for its counterfactual and cannot be in an average its
 ## population weight is positive in; out of a hurdle fit ('hurdle'), it has no
-## draws of its outcomes.
+## predicted outcomes.
 refuseRowsOutOfResponseFit <- function(rspWeights, popWeights, hurdle = FALSE)
 {
   outOfFit <- rspWeights$value <= 0 & (if (is.null(popWeights)) TRUE else popWeights$value > 0)
@@ -552,7 +576,7 @@ refuseRowsOutOfResponseFit <- function(rspWeights, popWeights, hurdle = FALSE)
        if (length(bad) > 5L) paste0(" and ", length(bad) - 5L, " more") else "",
        if (length(bad) > 1L) " have" else " has",
        " weights.rsp 0 but a positive population weight: a row out of the response fit has no ",
-       if (hurdle) "draws of its outcomes" else "noise scale for its counterfactual",
+       if (hurdle) "predicted outcomes" else "noise scale for its counterfactual",
        "; give it a positive weights.rsp, or a population weight of 0; a row that is to be in the treatment ",
        "model only is given an NA response and a population weight of 0",
        call. = FALSE)
