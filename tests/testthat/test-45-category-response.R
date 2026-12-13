@@ -216,6 +216,14 @@ test_that("a hurdle fit draws its outcomes from dbarts' posterior predictive dis
   set.seed(11)
   expect_identical(unname(drawn$y.obs), unname(extract(fit.rsp, "ppd", combineChains = FALSE)))
   expect_identical(unname(drawn$y.cf), unname(extract(fit.rsp, "ppd", sample = "test", combineChains = FALSE)))
+  ## which are the draws extract reads, from the fit's own seed
+  assign(".Random.seed", fit$seed, envir = globalenv())
+  extract(fit.rsp, "ppd")
+  cf <- extract(fit.rsp, "ppd", sample = "test")
+  expect_identical(unname(extract(fit, "y.cf", "all")), unname(cf))
+  treated <- catData$z == 1
+  cf[, treated] <- rep(catData$yh[treated], each = nrow(cf))
+  expect_identical(unname(extract(fit, "y.1", "all")), unname(cf))
   
   ## the sds add the variance of the outcome at each draw's parameters, the
   ## zero part's probability p and the lognormal part's log mean f and sigma,
