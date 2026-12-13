@@ -117,8 +117,19 @@ stan4bartRouteFamily <- function(family, env)
   if (is.call(family)) {
     fn <- family[[1L]]
     if (is.call(fn) && (identical(fn[[1L]], quote(`::`)) || identical(fn[[1L]], quote(`:::`)))) fn <- fn[[3L]]
-    if (identical(fn, quote(gaussian)) || identical(fn, quote(probit)))
-      return(if (length(family) == 1L) as.character(fn) else "other")
+    if (identical(fn, quote(probit))) return(if (length(family) == 1L) "probit" else "other")
+    ## read as stats::gaussian reads it, so dbarts' gaussian(sigma = ) fails to
+    ## match and is refused
+    if (identical(fn, quote(gaussian))) {
+      matched <- tryCatch(match.call(stats::gaussian, family), error = function(e) NULL)
+      if (is.null(matched)) return("other")
+      link <- matched[["link"]]
+      if (is.null(link)) return("gaussian")
+      if (is.call(link)) link <- tryCatch(eval(link, env), error = function(e) NULL)
+      if (is.symbol(link)) link <- as.character(link)
+      if (inherits(link, "link-glm")) link <- link$name
+      return(if (identical(link, "identity")) "gaussian" else "other")
+    }
     if (identical(fn, quote(binomial))) {
       matched <- tryCatch(match.call(stats::binomial, family), error = function(e) NULL)
       if (is.null(matched) || is.null(matched[["link"]])) return("other")

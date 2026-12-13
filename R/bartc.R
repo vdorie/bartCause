@@ -101,6 +101,12 @@ bartc <- function(
   ## a family that the route fitting the response cannot fit is refused here,
   ## before any fit
   refuseFamilyOffRoute(matchedCall, args.rsp, callingEnv, method.rsp, stan4bartRoute, crossvalidate)
+  ## a propensity score model with a parametric part or a varying intercept is
+  ## fit by stan4bart, which reads no family: one it fits the same way is not
+  ## handed on, and any other is refused here
+  trtByStan4bart <- is.character(method.trt) && identical(method.trt[1L], "bart") &&
+    (!is.null(matchedCall[["parametric"]]) || (!is.null(matchedCall[["group.by"]]) && isTRUE(use.ranef)))
+  if (trtByStan4bart) refuseTreatmentFamilyOnStan4bart(matchedCall, args.trt, callingEnv)
   
   # the fits below get their own seeds, and dbarts reads seed = NA as a
   # retired spelling, so the forwarded call never carries this one
@@ -274,12 +280,6 @@ bartc <- function(
           message("the propensity score model is fit unweighted by BART, so its scores are the sample's; ",
                   "if sampling depended on treatment, method.trt = \"glm\" fits it with the weights")
       }
-      ## a propensity score model with a parametric part or a varying
-      ## intercept is fit by stan4bart, which reads no family: one it fits
-      ## the same way is not handed on, and any other is refused here
-      trtByStan4bart <- method.trt == "bart" &&
-        (!is.null(matchedCall[["parametric"]]) || (!is.null(matchedCall[["group.by"]]) && isTRUE(use.ranef)))
-      if (trtByStan4bart) refuseTreatmentFamilyOnStan4bart(matchedCall, args.trt, callingEnv)
       if (hasArgsList(matchedCall[["args.trt"]], args.trt)) {
         treatmentCall <- takeOverridden(addArgsList(treatmentCall, matchedCall[["args.trt"]], args.trt, "args.trt"))
         if (trtByStan4bart && !is.null(treatmentCall[["family"]])) treatmentCall[["family"]] <- NULL

@@ -523,6 +523,11 @@ test_that("stan4bart fits a 0/1 response by probit and any other by gaussian, an
                                quote = TRUE),
                        stan4bartRefusal(form, named, "gaussian"), info = paste(form, named))
     }
+    ## dbarts' gaussian family with a fixed sigma, held in a variable
+    sigmaFixed <- dbarts::dbartsFamilies$gaussian(sigma = dbarts::dbartsPriors$fixed(1))
+    expect_identical(do.call(refusedBy, c(list(quote(y), family = quote(sigmaFixed)), stan4bartForms[[form]]),
+                             quote = TRUE),
+                     stan4bartRefusal(form, "not family = sigmaFixed", "gaussian"), info = form)
     ## args.rsp, which governs, is read the same way
     expect_identical(do.call(refusedBy, c(list(quote(yb), family = "probit", args.rsp = quote(list(family = "logistic"))),
                                           stan4bartForms[[form]]), quote = TRUE),
@@ -553,7 +558,8 @@ test_that("stan4bart fits a 0/1 response by probit and any other by gaussian, an
   binaryAccepted <- list("auto", "probit", quote(binomial("probit")), quote(binomial(link = probit)),
                          quote(stats::binomial(link = "probit")), binomial("probit"), quote(probit()))
   continuousAccepted <- list("auto", "gaussian", quote(gaussian()), quote(stats::gaussian()), quote(gaussian),
-                             stats::gaussian())
+                             stats::gaussian(), quote(gaussian(link = "identity")),
+                             quote(stats::gaussian("identity")))
   for (form in names(stan4bartForms)) {
     plain <- do.call(quiet, c(list(quote(yb), seed = 3L), stan4bartForms[[form]]), quote = TRUE)
     for (family in binaryAccepted)
