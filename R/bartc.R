@@ -209,6 +209,9 @@ bartc <- function(
   reportUnusedArgsTrt <- function(reason) {
     if (hasArgsList(matchedCall[["args.trt"]], args.trt)) {
       unread <- argsListNames(matchedCall[["args.trt"]], args.trt)
+      ## an entry of NULL gives nothing
+      unread <- unread[!vapply(unread, function(name)
+        argsListElementIsNull(matchedCall[["args.trt"]], args.trt, name), NA)]
       overridden <<- c(overridden, structure(rep.int(reason, length(unread)), names = unread))
     }
   }

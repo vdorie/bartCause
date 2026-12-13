@@ -68,6 +68,10 @@ test_that("an args.trt entry where there is no propensity model to fit is named"
   given <- fitWarned(method.trt = rep(0.5, nrow(formData)), args.trt = quote(list(n.trees = 5L)))
   expect_equal(given$warned,
                "arguments not used: 'n.trees' (the propensity scores are given, so no propensity model is fit)")
+  ## an entry of NULL gives nothing, and is not named
+  expect_equal(fitWarned(method.trt = "none", args.trt = quote(list(n.trees = NULL)))$warned, character())
+  expect_equal(fitWarned(method.trt = "none", args.trt = quote(list(n.trees = NULL, k = 2)))$warned,
+               paste0("arguments not used: 'k' ", tree))
   ## an empty list has nothing to name
   expect_equal(fitWarned(method.trt = "none", args.trt = list())$warned, character())
 })
@@ -75,6 +79,9 @@ test_that("an args.trt entry where there is no propensity model to fit is named"
 test_that("an argument bcf does not take is named in bcf's wording", {
   warned <- fitWarned(method.rsp = "bcf", kappa = 1)$warned
   expect_equal(warned, "arguments not used: 'kappa' (not an argument of dbarts::dbarts or dbartsControl)")
+  ## named once where the BART propensity fit gives its own reason as well
+  once <- fitWarned(method.rsp = "bcf", rngKind = "Mersenne-Twister")$warned
+  expect_equal(once, "arguments not used: 'rngKind' (dbarts 1.0-0 has no choice of random number generator)")
 })
 
 test_that("a family given with group.by is named as one stan4bart does not take, once", {

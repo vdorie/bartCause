@@ -763,9 +763,14 @@ translateRetiredBartArguments <- function(call, binary)
 argumentReports <- new.env(parent = emptyenv())
 
 ## The reports gathered, each argument once for each reason. An argument no fit
-## takes is said so by each fit in words of its own, and is named once.
+## takes is said so by each fit in words of its own, and is named once; where
+## one fit gives a reason of its own, that is the one kept.
 mergeArgumentReports <- function(notUsed)
 {
+  notTaken <- startsWith(notUsed, "not an argument of")
+  ## a reason of its own says more than that no fit takes the argument
+  specific <- names(notUsed)[!notTaken]
+  notUsed <- notUsed[!(notTaken & names(notUsed) %in% specific)]
   notTaken <- startsWith(notUsed, "not an argument of")
   ## the response fit reports after the propensity fit, and its wording is kept
   keep <- !duplicated(paste(names(notUsed), ifelse(notTaken, "", notUsed)), fromLast = TRUE)
