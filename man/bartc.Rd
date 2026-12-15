@@ -501,9 +501,10 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   in probability, so that rows whose counts add to \eqn{w} are
   drawn as one row of count \eqn{w}. The cost grows with the counts: one
   random draw for each person in each posterior draw, and for each fraction
-  of a person and degrees of freedom drawn, about 0.01 to 0.1 seconds to
-  compute its distribution. No interval depends on the population weights'
-  scale.
+  of a person and degrees of freedom drawn, about 0.01 seconds to compute its
+  distribution (up to 0.4 seconds at very few degrees of freedom). At very
+  few degrees of freedom, as with the t itself, a draw too large for R's
+  numbers is infinite. No interval depends on the population weights' scale.
   \code{summary} prints their effective sample size, with \eqn{v_i} a row's
   population weight,
   \eqn{(\sum_i v_i)^2 / \sum_i v_i^2}{(sum_i v_i)^2 / sum_i v_i^2}, over the
