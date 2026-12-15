@@ -86,15 +86,20 @@ countedStudentNoise <- function(
   if (length(withFraction) > 0L) {
     fractionCells <- cell(withFraction)
     u <- runif(length(fractionCells))
-    cellNu <- rep(nu, times = length(withFraction))
-    cellFraction <- rep(fraction[withFraction], each = n.draws)
-    key <- sprintf("%.17g %.17g", cellNu, cellFraction)
-    for (group in split(seq_along(key), key)) {
+    ## the cells grouped by an integer code of their degrees of freedom and
+    ## fraction, one group for each table
+    nus <- unique(nu)
+    fractions <- unique(fraction[withFraction])
+    nuCode <- match(nu, nus)
+    fractionCode <- match(fraction[withFraction], fractions)
+    code <- rep(nuCode, times = length(withFraction)) +
+      length(nus) * rep(fractionCode - 1L, each = n.draws)
+    for (group in split(seq_along(code), code)) {
+      pair <- code[group[1L]] - 1L
       table <- cachedStudentFractionTable(
         tables,
-        key[group[1L]],
-        cellNu[group[1L]],
-        cellFraction[group[1L]]
+        nus[pair %% length(nus) + 1L],
+        fractions[pair %/% length(nus) + 1L]
       )
       total[fractionCells[group]] <- total[fractionCells[group]] +
         drawStudentFraction(u[group], table)
@@ -107,9 +112,10 @@ countedStudentNoise <- function(
   ev + noise
 }
 
-## The table of studentFractionTable(nu, f) held in the environment 'tables'
-## under 'key', built there the first time it is asked for.
-cachedStudentFractionTable <- function(tables, key, nu, f) {
+## The table of studentFractionTable(nu, f) held in the environment 'tables',
+## built there the first time it is asked for.
+cachedStudentFractionTable <- function(tables, nu, f) {
+  key <- sprintf("%.17g %.17g", nu, f)
   table <- tables[[key]]
   if (is.null(table)) {
     table <- studentFractionTable(nu, f)
