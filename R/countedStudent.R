@@ -236,10 +236,8 @@ studentFractionTable <- function(nu, f) {
 
   gl <- settings$panelNodes
   nodes <- length(gl$node)
-  edges <- low *
-    settings$panelRatio^(0:ceiling(
-      log(high / low) / log(settings$panelRatio)
-    ))
+  step <- log(settings$panelRatio)
+  edges <- exp(log(low) + step * 0:ceiling((log(high) - log(low)) / step))
   start <- edges[-length(edges)]
   span <- diff(edges)
   s <- as.vector(outer((gl$node + 1) / 2, span) + rep(start, each = nodes))
