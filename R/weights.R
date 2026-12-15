@@ -623,6 +623,37 @@ refuseScoresOutOfRange <- function(scores) {
   )
 }
 
+## Refuses given propensity scores with a missing value where the response
+## method reads them (p.weight and tmle weight each row by its score), naming
+## how many rows lack one. The BART response fit takes a missing score as it
+## takes a missing confounder, so it is not looked at there. A matrix of draws
+## counts the rows with a missing value in any draw.
+refuseScoresMissing <- function(scores, method.rsp) {
+  if (method.rsp %not_in% c("p.weight", "tmle")) {
+    return(invisible(NULL))
+  }
+  missingRows <- if (is.null(dim(scores))) {
+    is.na(scores)
+  } else {
+    apply(is.na(scores), 1L, any)
+  }
+  nMissing <- sum(missingRows)
+  if (nMissing == 0L) {
+    return(invisible(NULL))
+  }
+  stop(
+    "method.rsp = \"",
+    method.rsp,
+    "\" cannot use a row with a missing propensity score, and method.trt gives none for ",
+    nMissing,
+    if (nMissing == 1L) " row" else " rows",
+    "; leave ",
+    if (nMissing == 1L) "it" else "them",
+    " out with subset, or use method.rsp = \"bart\"",
+    call. = FALSE
+  )
+}
+
 ## Refuses a treatment that is not binary, over the rows 'subset' keeps, before
 ## any propensity model is fit or given scores are used.
 stopIfTreatmentNotBinary <- function(matchedCall, env) {

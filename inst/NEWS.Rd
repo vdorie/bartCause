@@ -88,6 +88,14 @@
       \item Given propensity scores (\code{method.trt} a vector or matrix)
             outside 0 to 1 are refused, with an error that names the range
             found. Scores of exactly 0 and 1 are taken.
+      \item Given propensity scores with a missing value are refused with
+            \code{method.rsp = "p.weight"} and \code{"tmle"}, before any fit,
+            naming how many rows lack a score and pointing to \code{subset} or
+            \code{method.rsp = "bart"}, which models a missing score as it does
+            a missing confounder. \code{"p.weight"} had given a missing
+            estimate at \code{estimand = "att"} and \code{"atc"}, and
+            \code{"tmle"} a missing one at \code{"ate"} and an internal error
+            at the others.
       \item \code{method.rsp = "tmle"} with \code{estimand = "att"} or \code{"atc"}
             stops before any fit when the population weights are 0 on every
             treated row or every control row, and says \code{"tmle"} cannot

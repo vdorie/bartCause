@@ -160,7 +160,11 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     data has, scores are read as one for each row of the data. Scores must be
     from 0 to 1, and a score outside that range is refused. The \code{"p.weight"}
     and \code{"tmle"} response methods bound the scores to \code{p.scoreBounds},
-    0.025 to 0.975 by default, before using them.
+    0.025 to 0.975 by default, before using them. A missing score is modeled
+    as a missing confounder by \code{method.rsp = "bart"}; \code{"p.weight"} and
+    \code{"tmle"} use every row's score, and refuse a missing one, naming how
+    many rows lack it. Leave those rows out with \code{subset}, or use
+    \code{method.rsp = "bart"}.
   }
   \item{estimand}{
     A character string specifying which causal effect to target. Options are

@@ -45,6 +45,59 @@ test_that("given propensity scores outside 0 to 1 are refused, naming the range 
   expect_true(is(scoreFit(edge), "bartcFit"))
   expect_true(is(scoreFit(edge, method.rsp = "p.weight"), "bartcFit"))
   expect_true(is(scoreFit(scores), "bartcFit"))
-  ## a missing score is left as it was: it is not a range
+  ## a missing score is not a range: the BART response fit models it
   expect_true(is(scoreFit(replace(scores, 1L, NA)), "bartcFit"))
+})
+
+test_that("given propensity scores with a missing value are refused where p.weight and tmle read them", {
+  n <- nrow(formData)
+  scores <- rep(0.5, n)
+  two <- replace(replace(scores, 3L, NA), 7L, NA)
+  one <- replace(scores, 3L, NA)
+  for (method in c("p.weight", "tmle")) {
+    for (estimand in c("ate", "att", "atc")) {
+      expect_error(
+        scoreFit(two, method.rsp = method, estimand = estimand),
+        paste0(
+          "method.rsp = \"",
+          method,
+          "\" cannot use a row with a missing propensity score, and method.trt gives none for 2 rows; ",
+          "leave them out with subset, or use method.rsp = \"bart\""
+        ),
+        fixed = TRUE
+      )
+    }
+  }
+  expect_error(
+    scoreFit(one, method.rsp = "p.weight"),
+    "gives none for 1 row; leave it out with subset",
+    fixed = TRUE
+  )
+  ## a matrix of draws counts the rows with a missing value in any draw
+  draws <- cbind(scores, scores)
+  draws[5L, 2L] <- NA
+  draws[9L, 1L] <- NA
+  draws[9L, 2L] <- NA
+  expect_error(
+    scoreFit(draws, method.rsp = "tmle"),
+    "gives none for 2 rows",
+    fixed = TRUE
+  )
+  expect_error(
+    scoreFit(rep(NA_real_, n), method.rsp = "p.weight"),
+    paste("gives none for", n, "rows"),
+    fixed = TRUE
+  )
+  ## the refusal comes before any fit, and what it points to works
+  expect_true(is(
+    scoreFit(two, method.rsp = "p.weight", subset = !is.na(two)),
+    "bartcFit"
+  ))
+  expect_true(is(
+    scoreFit(two, method.rsp = "p.weight", subset = -c(3L, 7L)),
+    "bartcFit"
+  ))
+  expect_true(is(scoreFit(two, method.rsp = "bart"), "bartcFit"))
+  ## full scores are taken by every method
+  expect_true(is(scoreFit(scores, method.rsp = "tmle"), "bartcFit"))
 })

@@ -390,6 +390,7 @@ bartc <- function(
   if (is.numeric(method.trt)) {
     method.trt <- givenScoresOnRowsKept(method.trt, matchedCall, callingEnv)
     refuseScoresOutOfRange(method.trt)
+    refuseScoresMissing(method.trt, method.rsp)
     if (!is.null(dim(method.trt))) {
       samples.p.score <- method.trt
       p.score <- apply(samples.p.score, 1L, mean)
