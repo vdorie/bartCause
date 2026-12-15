@@ -1,36 +1,84 @@
-
 ## tmle::tmle is replaced by a stub that returns the weighted mean of Y as the estimate and
 ## the weighted mean of A as the standard error, with the obsWeights it was handed. Its answer
 ## then identifies which rows and which weights reached the tmle call, without the tmle package.
 stubTMLE <- function(Y, A, W, Q, g1W, obsWeights = NULL, ...) {
   w <- if (is.null(obsWeights)) rep(1, length(Y)) else obsWeights
-  if (length(w) != length(Y)) stop("obsWeights of length ", length(w), " for ", length(Y), " rows")
+  if (length(w) != length(Y)) {
+    stop("obsWeights of length ", length(w), " for ", length(Y), " rows")
+  }
   est <- list(psi = sum(w * Y) / sum(w), var.psi = (sum(w * A) / sum(w))^2)
   list(estimates = list(ATE = est, ATT = est, ATC = est))
 }
 environment(stubTMLE) <- baseenv()
 ## the same with no obsWeights argument, as tmle before 2.0.0
 stubTMLE1 <- function(Y, A, W, Q, g1W) stubTMLE(Y, A, W, Q, g1W)
-environment(stubTMLE1) <- list2env(list(stubTMLE = stubTMLE), parent = baseenv())
+environment(stubTMLE1) <- list2env(
+  list(stubTMLE = stubTMLE),
+  parent = baseenv()
+)
 
 source(system.file("common", "groupedData.R", package = "bartCause"))
-wdata <- data.frame(y = as.vector(testData$y), z = testData$z, x1 = testData$x[,1], x2 = testData$x[,2],
-                    x3 = testData$x[,3], grp = factor(testData$g))
+wdata <- data.frame(
+  y = as.vector(testData$y),
+  z = testData$z,
+  x1 = testData$x[, 1],
+  x2 = testData$x[, 2],
+  x3 = testData$x[, 3],
+  grp = factor(testData$g)
+)
 n <- nrow(wdata)
 set.seed(101)
 wdata$w <- runif(n, 0.5, 1.5)
 keep <- rep(c(TRUE, TRUE, FALSE), length.out = n)
 
-fitStub <- function(stub, data = wdata, estimand = "att", weighted = TRUE, post = TRUE, n.threads = 1L,
-                    cs = "none", grouped = FALSE, subset = NULL) {
-  args <- list(quote(y), quote(z), quote(x1 + x2 + x3), data = quote(data), method.trt = "bart", method.rsp = "tmle",
-               estimand = estimand, commonSup.rule = cs, verbose = FALSE, n.burn = 3L, n.samples = 4L,
-               n.trees = 7L, n.chains = 2L, n.threads = n.threads, posteriorOfTMLE = post)
-  if (weighted) args$weights <- quote(w)
-  if (cs == "sd") args$commonSup.cut <- -0.5
-  if (grouped) args <- c(args, list(group.by = quote(grp), group.effects = TRUE, use.ranef = FALSE))
-  if (!is.null(subset)) args$subset <- quote(subset)
-  local_mocked_bindings(getTMLEFunction = function(...) stub, .package = "bartCause", .env = parent.frame())
+fitStub <- function(
+  stub,
+  data = wdata,
+  estimand = "att",
+  weighted = TRUE,
+  post = TRUE,
+  n.threads = 1L,
+  cs = "none",
+  grouped = FALSE,
+  subset = NULL
+) {
+  args <- list(
+    quote(y),
+    quote(z),
+    quote(x1 + x2 + x3),
+    data = quote(data),
+    method.trt = "bart",
+    method.rsp = "tmle",
+    estimand = estimand,
+    commonSup.rule = cs,
+    verbose = FALSE,
+    n.burn = 3L,
+    n.samples = 4L,
+    n.trees = 7L,
+    n.chains = 2L,
+    n.threads = n.threads,
+    posteriorOfTMLE = post
+  )
+  if (weighted) {
+    args$weights <- quote(w)
+  }
+  if (cs == "sd") {
+    args$commonSup.cut <- -0.5
+  }
+  if (grouped) {
+    args <- c(
+      args,
+      list(group.by = quote(grp), group.effects = TRUE, use.ranef = FALSE)
+    )
+  }
+  if (!is.null(subset)) {
+    args$subset <- quote(subset)
+  }
+  local_mocked_bindings(
+    getTMLEFunction = function(...) stub,
+    .package = "bartCause",
+    .env = parent.frame()
+  )
   set.seed(8)
   suppressMessages(suppressWarnings(do.call(bartc, args)))
 }
@@ -39,23 +87,31 @@ fitStub <- function(stub, data = wdata, estimand = "att", weighted = TRUE, post 
 expectRows <- function(est, rows, data = wdata, weighted = TRUE, label = NULL) {
   w <- if (weighted) data$w[rows] else rep(1, length(rows))
   want <- c(weighted.mean(data$y[rows], w), weighted.mean(data$z[rows], w))
-  got <- if (is.null(dim(est))) rbind(est[c("est", "se")])
-         else if (length(dim(est)) == 3L) cbind(as.vector(est[,,"est"]), as.vector(est[,,"se"]))
-         else est[, c("est", "se"), drop = FALSE]
+  got <- if (is.null(dim(est))) {
+    rbind(est[c("est", "se")])
+  } else if (length(dim(est)) == 3L) {
+    cbind(as.vector(est[,, "est"]), as.vector(est[,, "se"]))
+  } else {
+    est[, c("est", "se"), drop = FALSE]
+  }
   expect_true(all(abs(sweep(got, 2L, want)) < 1e-10), label = label)
 }
 ## the rows a fit's estimate covers: the kept, observed rows that common support leaves in
 rowsOf <- function(fit, base, group = NULL, data = wdata) {
   rows <- base[fit$commonSup.sub & !is.na(data$y[base])]
-  if (!is.null(group)) rows <- rows[data$grp[rows] == group]
+  if (!is.null(group)) {
+    rows <- rows[data$grp[rows] == group]
+  }
   rows
 }
 
 test_that("weights reach tmle for the rows of each response fit", {
   all <- seq_len(n)
-  for (estimand in c("att", "ate")) for (post in c(TRUE, FALSE)) {
-    fit <- fitStub(stubTMLE, estimand = estimand, post = post)
-    expectRows(fit$est, all, label = paste("pooled", estimand, post))
+  for (estimand in c("att", "ate")) {
+    for (post in c(TRUE, FALSE)) {
+      fit <- fitStub(stubTMLE, estimand = estimand, post = post)
+      expectRows(fit$est, all, label = paste("pooled", estimand, post))
+    }
   }
 
   ## common support drops rows
@@ -64,16 +120,29 @@ test_that("weights reach tmle for the rows of each response fit", {
     expect_true(any(!fit$commonSup.sub))
     expectRows(fit$est, rowsOf(fit, all), label = paste("support", post))
     ## refit() hands tmle the same weights
-    rf <- suppressWarnings(refit(fit, commonSup.rule = "sd", commonSup.cut = -0.5))
+    rf <- suppressWarnings(refit(
+      fit,
+      commonSup.rule = "sd",
+      commonSup.cut = -0.5
+    ))
     expectRows(rf$est, rowsOf(rf, all), label = paste("refit", post))
-    expectRows(suppressWarnings(refit(fit, commonSup.rule = "none"))$est, all, label = paste("refit none", post))
+    expectRows(
+      suppressWarnings(refit(fit, commonSup.rule = "none"))$est,
+      all,
+      label = paste("refit none", post)
+    )
   }
 
   ## group effects
   for (post in c(TRUE, FALSE)) {
     fit <- fitStub(stubTMLE, post = post, grouped = TRUE)
-    for (g in levels(wdata$grp))
-      expectRows(fit$est[[g]], rowsOf(fit, all, g), label = paste("group", g, post))
+    for (g in levels(wdata$grp)) {
+      expectRows(
+        fit$est[[g]],
+        rowsOf(fit, all, g),
+        label = paste("group", g, post)
+      )
+    }
   }
 })
 
@@ -84,7 +153,13 @@ test_that("weights reach tmle for the rows of subset", {
     expectRows(fit$est, base, label = paste("subset", post))
   }
   fit <- fitStub(stubTMLE, grouped = TRUE, subset = keep)
-  for (g in levels(wdata$grp)) expectRows(fit$est[[g]], rowsOf(fit, base, g), label = paste("subset group", g))
+  for (g in levels(wdata$grp)) {
+    expectRows(
+      fit$est[[g]],
+      rowsOf(fit, base, g),
+      label = paste("subset group", g)
+    )
+  }
 })
 
 test_that("tmle is handed the response and weights of the rows that are not missing", {
@@ -93,11 +168,22 @@ test_that("tmle is handed the response and weights of the rows that are not miss
   all <- seq_len(n)
   for (post in c(TRUE, FALSE)) {
     fit <- fitStub(stubTMLE, data = mdata, post = post)
-    expectRows(fit$est, rowsOf(fit, all, data = mdata), data = mdata, label = paste("missing", post))
+    expectRows(
+      fit$est,
+      rowsOf(fit, all, data = mdata),
+      data = mdata,
+      label = paste("missing", post)
+    )
   }
   fit <- fitStub(stubTMLE, data = mdata, grouped = TRUE)
-  for (g in levels(wdata$grp))
-    expectRows(fit$est[[g]], rowsOf(fit, all, g, data = mdata), data = mdata, label = paste("missing group", g))
+  for (g in levels(wdata$grp)) {
+    expectRows(
+      fit$est[[g]],
+      rowsOf(fit, all, g, data = mdata),
+      data = mdata,
+      label = paste("missing group", g)
+    )
+  }
 })
 
 test_that("tmle workers are handed the weights", {
@@ -105,7 +191,13 @@ test_that("tmle workers are handed the weights", {
   fit <- fitStub(stubTMLE, n.threads = 2L)
   expectRows(fit$est, seq_len(n), label = "threads")
   fit <- fitStub(stubTMLE, n.threads = 2L, grouped = TRUE)
-  for (g in levels(wdata$grp)) expectRows(fit$est[[g]], rowsOf(fit, seq_len(n), g), label = paste("threads group", g))
+  for (g in levels(wdata$grp)) {
+    expectRows(
+      fit$est[[g]],
+      rowsOf(fit, seq_len(n), g),
+      label = paste("threads group", g)
+    )
+  }
 })
 
 test_that("tmle is called without obsWeights when there are no weights", {
@@ -114,34 +206,79 @@ test_that("tmle is called without obsWeights when there are no weights", {
     fit <- fitStub(stubTMLE1, weighted = FALSE, post = post)
     expectRows(fit$est, all, weighted = FALSE, label = paste("pooled", post))
     fit <- fitStub(stubTMLE1, weighted = FALSE, post = post, grouped = TRUE)
-    for (g in levels(wdata$grp))
-      expectRows(fit$est[[g]], rowsOf(fit, all, g), weighted = FALSE, label = paste("group", g, post))
+    for (g in levels(wdata$grp)) {
+      expectRows(
+        fit$est[[g]],
+        rowsOf(fit, all, g),
+        weighted = FALSE,
+        label = paste("group", g, post)
+      )
+    }
   }
 })
 
 test_that("weighted tmle stops before any model is fit when the tmle package is too old", {
   getTMLEFunction <- bartCause:::getTMLEFunction
   local_mocked_bindings(
-    getTMLEFunction = function(weighted, ...) getTMLEFunction(weighted, version = package_version("1.5.0")),
+    getTMLEFunction = function(weighted, ...) {
+      getTMLEFunction(weighted, version = package_version("1.5.0"))
+    },
     ## errors if the fit gets as far as the treatment model
     getBartTreatmentFit = function(...) stop("the treatment model was fit"),
-    .package = "bartCause")
-  expect_error(bartc(y, z, x1 + x2 + x3, data = wdata, weights = w, method.trt = "bart", method.rsp = "tmle",
-                     n.burn = 1L, n.samples = 1L, n.trees = 1L, n.chains = 1L, n.threads = 1L),
-               "version 2.0.0 or later")
+    .package = "bartCause"
+  )
+  expect_error(
+    bartc(
+      y,
+      z,
+      x1 + x2 + x3,
+      data = wdata,
+      weights = w,
+      method.trt = "bart",
+      method.rsp = "tmle",
+      n.burn = 1L,
+      n.samples = 1L,
+      n.trees = 1L,
+      n.chains = 1L,
+      n.threads = 1L
+    ),
+    "version 2.0.0 or later"
+  )
 })
 
 test_that("weights and responses are paired with their rows in p.weight fits", {
   ## the rows of subset, as if they were the data
-  args <- list(quote(y), quote(z), quote(x1 + x2 + x3), method.trt = "bart", method.rsp = "p.weight",
-               verbose = FALSE, n.burn = 3L, n.samples = 5L, n.trees = 7L, n.chains = 2L, n.threads = 1L)
-  wkeep <- wdata[keep,]
-  fit <- function(...) suppressWarnings(suppressMessages(do.call(bartc, c(args, list(...)))))
+  args <- list(
+    quote(y),
+    quote(z),
+    quote(x1 + x2 + x3),
+    method.trt = "bart",
+    method.rsp = "p.weight",
+    verbose = FALSE,
+    n.burn = 3L,
+    n.samples = 5L,
+    n.trees = 7L,
+    n.chains = 2L,
+    n.threads = 1L
+  )
+  wkeep <- wdata[keep, ]
+  fit <- function(...) {
+    suppressWarnings(suppressMessages(do.call(bartc, c(args, list(...)))))
+  }
   for (estimand in c("att", "ate")) {
     set.seed(61)
-    fit.subset <- fit(data = quote(wdata), weights = quote(w), subset = quote(keep), estimand = estimand)
+    fit.subset <- fit(
+      data = quote(wdata),
+      weights = quote(w),
+      subset = quote(keep),
+      estimand = estimand
+    )
     set.seed(61)
-    fit.rows <- fit(data = quote(wkeep), weights = quote(w), estimand = estimand)
+    fit.rows <- fit(
+      data = quote(wkeep),
+      weights = quote(w),
+      estimand = estimand
+    )
     expect_equal(fit.subset$est, fit.rows$est, label = estimand)
   }
 
@@ -150,42 +287,101 @@ test_that("weights and responses are paired with their rows in p.weight fits", {
   mdata$y[c(3L, 17L, 40L, 77L)] <- NA
   for (weighted in c(FALSE, TRUE)) {
     set.seed(62)
-    fit.missing <- if (weighted) fit(data = quote(mdata), estimand = "att", weights = quote(w))
-                   else fit(data = quote(mdata), estimand = "att")
-    expect_true(all(is.finite(fit.missing$est)), label = paste("missing", weighted))
+    fit.missing <- if (weighted) {
+      fit(data = quote(mdata), estimand = "att", weights = quote(w))
+    } else {
+      fit(data = quote(mdata), estimand = "att")
+    }
+    expect_true(
+      all(is.finite(fit.missing$est)),
+      label = paste("missing", weighted)
+    )
   }
 
   ## the standard error is the estimator's on the observed responses of the rows that are kept
   for (weighted in c(FALSE, TRUE)) {
     set.seed(63)
-    pfit <- if (weighted) fit(data = quote(mdata), estimand = "att", weights = quote(w))
-            else fit(data = quote(mdata), estimand = "att")
-    mu.hat.0 <- suppressWarnings(aperm(extract(pfit, "mu.0", sample = "all", combineChains = FALSE), c(3L, 1L, 2L)))
-    mu.hat.1 <- suppressWarnings(aperm(extract(pfit, "mu.1", sample = "all", combineChains = FALSE), c(3L, 1L, 2L)))
+    pfit <- if (weighted) {
+      fit(data = quote(mdata), estimand = "att", weights = quote(w))
+    } else {
+      fit(data = quote(mdata), estimand = "att")
+    }
+    mu.hat.0 <- suppressWarnings(aperm(
+      extract(pfit, "mu.0", sample = "all", combineChains = FALSE),
+      c(3L, 1L, 2L)
+    ))
+    mu.hat.1 <- suppressWarnings(aperm(
+      extract(pfit, "mu.1", sample = "all", combineChains = FALSE),
+      c(3L, 1L, 2L)
+    ))
     p.score <- aperm(pfit$samples.p.score, c(3L, 1L, 2L))
     expect_equal(dim(mu.hat.0)[1L], n)
-    manual <- bartCause:::getPWeightEstimates(mdata$y, pfit$trt, if (weighted) mdata$w, "att", mu.hat.0, mu.hat.1, p.score,
-                                              c(.005, .995), c(0.025, 0.975))
+    manual <- bartCause:::getPWeightEstimates(
+      mdata$y,
+      pfit$trt,
+      if (weighted) mdata$w,
+      "att",
+      mu.hat.0,
+      mu.hat.1,
+      p.score,
+      c(.005, .995),
+      c(0.025, 0.975)
+    )
     expect_equal(pfit$est, manual, label = paste("manual", weighted))
   }
 })
 
 test_that("the built-in tmle estimator runs on draws and on a single set of means", {
-  local_mocked_bindings(getTMLEFunction = function(weighted, ...) NULL, .package = "bartCause")
+  local_mocked_bindings(
+    getTMLEFunction = function(weighted, ...) NULL,
+    .package = "bartCause"
+  )
   set.seed(41)
   mu.hat.0 <- rnorm(n, 0, 0.3)
   mu.hat.1 <- mu.hat.0 + 0.5 + rnorm(n, 0, 0.1)
   p.score <- runif(n, 0.2, 0.8)
-  getEst <- function(estimand, mu.hat.0, mu.hat.1, p.score)
-    suppressWarnings(bartCause:::getTMLEEstimates(wdata$y, wdata$z, NULL, estimand, mu.hat.0, mu.hat.1, p.score,
-                                                  c(.005, .995), c(0.025, 0.975), 0.001, 20L, n.threads = 1L))
+  getEst <- function(estimand, mu.hat.0, mu.hat.1, p.score) {
+    suppressWarnings(bartCause:::getTMLEEstimates(
+      wdata$y,
+      wdata$z,
+      NULL,
+      estimand,
+      mu.hat.0,
+      mu.hat.1,
+      p.score,
+      c(.005, .995),
+      c(0.025, 0.975),
+      0.001,
+      20L,
+      n.threads = 1L
+    ))
+  }
   ## recorded from the estimator before weights were routed to the tmle package; the standard error is on the response's scale
-  expect_equal(getEst("att", mu.hat.0, mu.hat.1, p.score), c(0.1470576251, 1.0439643746), tolerance = 1e-8, check.attributes = FALSE)
-  expect_equal(getEst("atc", mu.hat.0, mu.hat.1, p.score), c(0.3185100733, 0.7013298939), tolerance = 1e-8, check.attributes = FALSE)
-  expect_equal(getEst("ate", mu.hat.0, mu.hat.1, p.score), c(0.1443936942, 0.3494200887), tolerance = 1e-8, check.attributes = FALSE)
+  expect_equal(
+    getEst("att", mu.hat.0, mu.hat.1, p.score),
+    c(0.1470576251, 1.0439643746),
+    tolerance = 1e-8,
+    check.attributes = FALSE
+  )
+  expect_equal(
+    getEst("atc", mu.hat.0, mu.hat.1, p.score),
+    c(0.3185100733, 0.7013298939),
+    tolerance = 1e-8,
+    check.attributes = FALSE
+  )
+  expect_equal(
+    getEst("ate", mu.hat.0, mu.hat.1, p.score),
+    c(0.1443936942, 0.3494200887),
+    tolerance = 1e-8,
+    check.attributes = FALSE
+  )
   ## one set of means is one draw
   est <- getEst("att", cbind(mu.hat.0), cbind(mu.hat.1), cbind(p.score))
-  expect_equal(unname(est[1L,]), c(0.1470576251, 1.0439643746), tolerance = 1e-8)
+  expect_equal(
+    unname(est[1L, ]),
+    c(0.1470576251, 1.0439643746),
+    tolerance = 1e-8
+  )
 })
 
 test_that("the p.weight standard error divides each draw by its own sum of scores", {
@@ -194,19 +390,37 @@ test_that("the p.weight standard error divides each draw by its own sum of score
   mu.hat.0 <- matrix(rnorm(n * n.draws, 0, 0.3), n, n.draws)
   mu.hat.1 <- mu.hat.0 + 0.5 + matrix(rnorm(n * n.draws, 0, 0.1), n, n.draws)
   p.score <- matrix(runif(n * n.draws, 0.2, 0.8), n, n.draws)
-  getEst <- function(weights, estimand, cols = seq_len(n.draws))
-    bartCause:::getPWeightEstimates(wdata$y, wdata$z, weights, estimand, mu.hat.0[,cols,drop=FALSE],
-                                    mu.hat.1[,cols,drop=FALSE], p.score[,cols,drop=FALSE], c(.005, .995), c(0.025, 0.975))
+  getEst <- function(weights, estimand, cols = seq_len(n.draws)) {
+    bartCause:::getPWeightEstimates(
+      wdata$y,
+      wdata$z,
+      weights,
+      estimand,
+      mu.hat.0[, cols, drop = FALSE],
+      mu.hat.1[, cols, drop = FALSE],
+      p.score[, cols, drop = FALSE],
+      c(.005, .995),
+      c(0.025, 0.975)
+    )
+  }
   for (estimand in c("att", "atc", "ate")) {
     unweighted <- getEst(NULL, estimand)
     ## weights that are all one are no weights
     expect_equal(getEst(rep(1, n), estimand), unweighted, label = estimand)
     for (weights in list(NULL, wdata$w)) {
       ## and a draw's standard error does not depend on the other draws
-      for (i in seq_len(n.draws))
-        expect_equal(getEst(weights, estimand)[i,], getEst(weights, estimand, i)[1L,], label = estimand)
-      expect_equal(unname(getEst(weights, estimand, c(1L, 1L, 1L))[,"se"]),
-                   rep(unname(getEst(weights, estimand, 1L)[,"se"]), 3L), label = estimand)
+      for (i in seq_len(n.draws)) {
+        expect_equal(
+          getEst(weights, estimand)[i, ],
+          getEst(weights, estimand, i)[1L, ],
+          label = estimand
+        )
+      }
+      expect_equal(
+        unname(getEst(weights, estimand, c(1L, 1L, 1L))[, "se"]),
+        rep(unname(getEst(weights, estimand, 1L)[, "se"]), 3L),
+        label = estimand
+      )
     }
   }
 })
@@ -214,8 +428,21 @@ test_that("the p.weight standard error divides each draw by its own sum of score
 test_that("refit reproduces att and atc estimates", {
   for (estimand in c("att", "atc")) {
     set.seed(22)
-    pfit <- bartc(y, z, x1 + x2 + x3, data = wdata, method.trt = "bart", method.rsp = "p.weight", estimand = estimand,
-                  verbose = FALSE, n.burn = 3L, n.samples = 13L, n.trees = 7L, n.chains = 2L, n.threads = 1L)
+    pfit <- bartc(
+      y,
+      z,
+      x1 + x2 + x3,
+      data = wdata,
+      method.trt = "bart",
+      method.rsp = "p.weight",
+      estimand = estimand,
+      verbose = FALSE,
+      n.burn = 3L,
+      n.samples = 13L,
+      n.trees = 7L,
+      n.chains = 2L,
+      n.threads = 1L
+    )
     expect_equal(suppressWarnings(refit(pfit))$est, pfit$est, label = estimand)
   }
 
@@ -229,39 +456,102 @@ test_that("the p.weight standard error under missing responses is the influence 
   mu.hat.0 <- matrix(rnorm(n * n.draws, 0, 0.3), n, n.draws)
   mu.hat.1 <- mu.hat.0 + 0.5
   p.score <- matrix(runif(n * n.draws, 0.2, 0.8), n, n.draws)
-  y <- wdata$y; y[c(3L, 17L, 40L, 77L)] <- NA
+  y <- wdata$y
+  y[c(3L, 17L, 40L, 77L)] <- NA
   obs <- !is.na(y)
-  got <- bartCause:::getPWeightEstimates(y, wdata$z, NULL, "ate", mu.hat.0, mu.hat.1, p.score, NULL, NULL)
+  got <- bartCause:::getPWeightEstimates(
+    y,
+    wdata$z,
+    NULL,
+    "ate",
+    mu.hat.0,
+    mu.hat.1,
+    p.score,
+    NULL,
+    NULL
+  )
   ## by hand, unweighted ate: bounded and scaled as the estimator does
-  m <- min(y, na.rm = TRUE); M <- max(y, na.rm = TRUE)
+  m <- min(y, na.rm = TRUE)
+  M <- max(y, na.rm = TRUE)
   r <- c(m - 0.1 * abs(m), M + 0.1 * abs(M))
   y.st <- (pmin(pmax(y, r[1L]), r[2L]) - m) / (M - m)
   for (i in seq_len(n.draws)) {
-    q0 <- (pmin(pmax(mu.hat.0[,i], m), M) - m) / (M - m); q1 <- (pmin(pmax(mu.hat.1[,i], m), M) - m) / (M - m)
-    e <- p.score[,i]; z <- wdata$z
+    q0 <- (pmin(pmax(mu.hat.0[, i], m), M) - m) / (M - m)
+    q1 <- (pmin(pmax(mu.hat.1[, i], m), M) - m) / (M - m)
+    e <- p.score[, i]
+    z <- wdata$z
     psi <- mean(q1 - q0)
-    ic <- (z * (1 - (1 - e) / e) + (1 - z) * (1 - e / (1 - e))) * (y.st - ifelse(z == 1, q1, q0)) + (q1 - q0 - psi)
+    ic <- (z * (1 - (1 - e) / e) + (1 - z) * (1 - e / (1 - e))) *
+      (y.st - ifelse(z == 1, q1, q0)) +
+      (q1 - q0 - psi)
     expect_equal(unname(got[i, "se"]), sd(ic[obs]) / sqrt(sum(obs)) * (M - m))
   }
 })
 
 test_that("weights are the rows of subset when the variables are not in a data frame", {
-  y <- wdata$y; z <- wdata$z; x <- as.matrix(wdata[, c("x1", "x2", "x3")]); w <- wdata$w
-  yk <- y[keep]; zk <- z[keep]; xk <- x[keep,]; wk <- w[keep]
-  args <- list(method.trt = "glm", method.rsp = "p.weight", estimand = "att", verbose = FALSE,
-               n.burn = 3L, n.samples = 5L, n.trees = 7L, n.chains = 2L, n.threads = 1L)
+  y <- wdata$y
+  z <- wdata$z
+  x <- as.matrix(wdata[, c("x1", "x2", "x3")])
+  w <- wdata$w
+  yk <- y[keep]
+  zk <- z[keep]
+  xk <- x[keep, ]
+  wk <- w[keep]
+  args <- list(
+    method.trt = "glm",
+    method.rsp = "p.weight",
+    estimand = "att",
+    verbose = FALSE,
+    n.burn = 3L,
+    n.samples = 5L,
+    n.trees = 7L,
+    n.chains = 2L,
+    n.threads = 1L
+  )
   set.seed(61)
-  fit.subset <- suppressWarnings(suppressMessages(do.call(bartc, c(list(quote(y), quote(z), quote(x), weights = quote(w), subset = quote(keep)), args))))
+  fit.subset <- suppressWarnings(suppressMessages(do.call(
+    bartc,
+    c(
+      list(
+        quote(y),
+        quote(z),
+        quote(x),
+        weights = quote(w),
+        subset = quote(keep)
+      ),
+      args
+    )
+  )))
   set.seed(61)
-  fit.rows <- suppressWarnings(suppressMessages(do.call(bartc, c(list(quote(yk), quote(zk), quote(xk), weights = quote(wk)), args))))
+  fit.rows <- suppressWarnings(suppressMessages(do.call(
+    bartc,
+    c(list(quote(yk), quote(zk), quote(xk), weights = quote(wk)), args)
+  )))
   expect_equal(fit.subset$est, fit.rows$est)
 })
 
 test_that("a fit with the built-in estimator and posteriorOfTMLE = FALSE carries one named estimate", {
-  local_mocked_bindings(getTMLEFunction = function(weighted, ...) NULL, .package = "bartCause")
+  local_mocked_bindings(
+    getTMLEFunction = function(weighted, ...) NULL,
+    .package = "bartCause"
+  )
   set.seed(8)
-  fit <- suppressWarnings(suppressMessages(bartc(y, z, x1 + x2 + x3, data = wdata, method.trt = "glm", method.rsp = "tmle", estimand = "att",
-    posteriorOfTMLE = FALSE, verbose = FALSE, n.burn = 3L, n.samples = 4L, n.trees = 7L, n.chains = 2L, n.threads = 1L)))
+  fit <- suppressWarnings(suppressMessages(bartc(
+    y,
+    z,
+    x1 + x2 + x3,
+    data = wdata,
+    method.trt = "glm",
+    method.rsp = "tmle",
+    estimand = "att",
+    posteriorOfTMLE = FALSE,
+    verbose = FALSE,
+    n.burn = 3L,
+    n.samples = 4L,
+    n.trees = 7L,
+    n.chains = 2L,
+    n.threads = 1L
+  )))
   expect_null(dim(fit$est))
   expect_named(fit$est, c("est", "se"))
   expect_true(all(is.finite(fit$est)))
@@ -270,19 +560,53 @@ test_that("a fit with the built-in estimator and posteriorOfTMLE = FALSE carries
 
 test_that("refit of an att fit with method.rsp = bart reproduces its summary", {
   set.seed(23)
-  fit <- bartc(y, z, x1 + x2 + x3, data = wdata, method.trt = "glm", method.rsp = "bart", estimand = "att",
-               verbose = FALSE, n.burn = 3L, n.samples = 13L, n.trees = 7L, n.chains = 2L, n.threads = 1L)
+  fit <- bartc(
+    y,
+    z,
+    x1 + x2 + x3,
+    data = wdata,
+    method.trt = "glm",
+    method.rsp = "bart",
+    estimand = "att",
+    verbose = FALSE,
+    n.burn = 3L,
+    n.samples = 13L,
+    n.trees = 7L,
+    n.chains = 2L,
+    n.threads = 1L
+  )
   refitted <- refit(fit)
-  set.seed(5); s1 <- summary(fit, target = "cate")$estimates
-  set.seed(5); s2 <- summary(refitted, target = "cate")$estimates
+  set.seed(5)
+  s1 <- summary(fit, target = "cate")$estimates
+  set.seed(5)
+  s2 <- summary(refitted, target = "cate")$estimates
   expect_equal(s2, s1)
 })
 
 test_that("an unweighted tmle fit never asks for the weighted tmle function", {
-  local_mocked_bindings(getTMLEFunction = function(weighted, ...) if (weighted) stop("asked for the weighted function") else stubTMLE1,
-                        .package = "bartCause")
-  expect_error(suppressWarnings(suppressMessages(bartc(y, z, x1 + x2 + x3, data = wdata, method.trt = "glm", method.rsp = "tmle",
-    verbose = FALSE, n.burn = 3L, n.samples = 2L, n.trees = 7L, n.chains = 1L, n.threads = 1L))), NA)
+  local_mocked_bindings(
+    getTMLEFunction = function(weighted, ...) {
+      if (weighted) stop("asked for the weighted function") else stubTMLE1
+    },
+    .package = "bartCause"
+  )
+  expect_error(
+    suppressWarnings(suppressMessages(bartc(
+      y,
+      z,
+      x1 + x2 + x3,
+      data = wdata,
+      method.trt = "glm",
+      method.rsp = "tmle",
+      verbose = FALSE,
+      n.burn = 3L,
+      n.samples = 2L,
+      n.trees = 7L,
+      n.chains = 1L,
+      n.threads = 1L
+    ))),
+    NA
+  )
 })
 
 test_that("grouped fits pair the response with its rows when some are missing", {
@@ -290,19 +614,56 @@ test_that("grouped fits pair the response with its rows when some are missing", 
   mdata$y[c(3L, 17L, 40L, 77L)] <- NA
   all <- seq_len(n)
   fit <- fitStub(stubTMLE, data = mdata, grouped = TRUE, post = FALSE)
-  for (g in levels(wdata$grp))
-    expectRows(fit$est[[g]], rowsOf(fit, all, g, data = mdata), data = mdata, label = paste("missing group nopost", g))
+  for (g in levels(wdata$grp)) {
+    expectRows(
+      fit$est[[g]],
+      rowsOf(fit, all, g, data = mdata),
+      data = mdata,
+      label = paste("missing group nopost", g)
+    )
+  }
   ## p.weight: each group's estimate has a defined standard error, and that of the group's own rows
   set.seed(64)
-  pfit <- suppressWarnings(suppressMessages(bartc(y, z, x1 + x2 + x3, data = mdata, method.trt = "bart", method.rsp = "p.weight", estimand = "att",
-    group.by = grp, group.effects = TRUE, use.ranef = FALSE, verbose = FALSE, n.burn = 3L, n.samples = 5L, n.trees = 7L, n.chains = 2L, n.threads = 1L)))
-  mu.hat.0 <- suppressWarnings(aperm(extract(pfit, "mu.0", sample = "all", combineChains = FALSE), c(3L, 1L, 2L)))
-  mu.hat.1 <- suppressWarnings(aperm(extract(pfit, "mu.1", sample = "all", combineChains = FALSE), c(3L, 1L, 2L)))
+  pfit <- suppressWarnings(suppressMessages(bartc(
+    y,
+    z,
+    x1 + x2 + x3,
+    data = mdata,
+    method.trt = "bart",
+    method.rsp = "p.weight",
+    estimand = "att",
+    group.by = grp,
+    group.effects = TRUE,
+    use.ranef = FALSE,
+    verbose = FALSE,
+    n.burn = 3L,
+    n.samples = 5L,
+    n.trees = 7L,
+    n.chains = 2L,
+    n.threads = 1L
+  )))
+  mu.hat.0 <- suppressWarnings(aperm(
+    extract(pfit, "mu.0", sample = "all", combineChains = FALSE),
+    c(3L, 1L, 2L)
+  ))
+  mu.hat.1 <- suppressWarnings(aperm(
+    extract(pfit, "mu.1", sample = "all", combineChains = FALSE),
+    c(3L, 1L, 2L)
+  ))
   p.score <- aperm(pfit$samples.p.score, c(3L, 1L, 2L))
   for (g in levels(mdata$grp)) {
     rows <- mdata$grp == g
-    manual <- bartCause:::getPWeightEstimates(mdata$y[rows], pfit$trt[rows], NULL, "att", mu.hat.0[rows,,,drop = FALSE], mu.hat.1[rows,,,drop = FALSE],
-                                              p.score[rows,,,drop = FALSE], c(.005, .995), c(0.025, 0.975))
+    manual <- bartCause:::getPWeightEstimates(
+      mdata$y[rows],
+      pfit$trt[rows],
+      NULL,
+      "att",
+      mu.hat.0[rows, , , drop = FALSE],
+      mu.hat.1[rows, , , drop = FALSE],
+      p.score[rows, , , drop = FALSE],
+      c(.005, .995),
+      c(0.025, 0.975)
+    )
     expect_equal(pfit$est[[g]], manual, label = paste("manual group", g))
   }
 })
@@ -314,7 +675,10 @@ test_that("a seeded fit on two tmle workers is reproducible", {
     list(estimates = list(ATE = est, ATT = est, ATC = est))
   }
   environment(drawTMLE) <- baseenv()
-  expect_equal(fitStub(drawTMLE, n.threads = 2L)$est, fitStub(drawTMLE, n.threads = 2L)$est)
+  expect_equal(
+    fitStub(drawTMLE, n.threads = 2L)$est,
+    fitStub(drawTMLE, n.threads = 2L)$est
+  )
 })
 
 test_that("refit with missing responses pairs the response and the weights with their rows", {
@@ -322,21 +686,62 @@ test_that("refit with missing responses pairs the response and the weights with 
   mdata$y[c(3L, 17L, 40L, 77L)] <- NA
   set.seed(65)
   fit <- suppressWarnings(suppressMessages(
-    bartc(y, z, x1 + x2 + x3, data = mdata, method.trt = "glm", method.rsp = "p.weight", estimand = "att",
-          verbose = FALSE, n.burn = 3L, n.samples = 5L, n.trees = 7L, n.chains = 2L, n.threads = 1L)))
+    bartc(
+      y,
+      z,
+      x1 + x2 + x3,
+      data = mdata,
+      method.trt = "glm",
+      method.rsp = "p.weight",
+      estimand = "att",
+      verbose = FALSE,
+      n.burn = 3L,
+      n.samples = 5L,
+      n.trees = 7L,
+      n.chains = 2L,
+      n.threads = 1L
+    )
+  ))
   expect_equal(suppressWarnings(refit(fit))$est, fit$est)
   ## tmle, through the stub, which reports the mean of the response it was handed
   tfit <- fitStub(stubTMLE, data = mdata, weighted = FALSE)
-  expectRows(suppressWarnings(refit(tfit))$est, rowsOf(tfit, seq_len(n), data = mdata), data = mdata, weighted = FALSE,
-             label = "tmle")
+  expectRows(
+    suppressWarnings(refit(tfit))$est,
+    rowsOf(tfit, seq_len(n), data = mdata),
+    data = mdata,
+    weighted = FALSE,
+    label = "tmle"
+  )
   for (method.rsp in c("p.weight", "tmle")) {
-    wfit <- if (method.rsp == "tmle") fitStub(stubTMLE, data = mdata)
-            else suppressWarnings(suppressMessages(
-              bartc(y, z, x1 + x2 + x3, data = mdata, weights = w, method.trt = "glm", method.rsp = "p.weight", estimand = "att",
-                    verbose = FALSE, n.burn = 3L, n.samples = 5L, n.trees = 7L, n.chains = 2L, n.threads = 1L)))
+    wfit <- if (method.rsp == "tmle") {
+      fitStub(stubTMLE, data = mdata)
+    } else {
+      suppressWarnings(suppressMessages(
+        bartc(
+          y,
+          z,
+          x1 + x2 + x3,
+          data = mdata,
+          weights = w,
+          method.trt = "glm",
+          method.rsp = "p.weight",
+          estimand = "att",
+          verbose = FALSE,
+          n.burn = 3L,
+          n.samples = 5L,
+          n.trees = 7L,
+          n.chains = 2L,
+          n.threads = 1L
+        )
+      ))
+    }
     ## the population weights are kept over every row, so refit reads them
     expect_length(wfit$weights, n)
-    expect_equal(suppressWarnings(refit(wfit))$est, wfit$est, label = method.rsp)
+    expect_equal(
+      suppressWarnings(refit(wfit))$est,
+      wfit$est,
+      label = method.rsp
+    )
     ## a fit made before they were kept, by bartCause 1.0-10, has the weights
     ## of the complete rows alone, and is refused
     oldFit <- wfit
@@ -348,16 +753,36 @@ test_that("refit with missing responses pairs the response and the weights with 
 
 ## a stub that reports which of the weight arguments tmle was handed: 1 for obsWeights,
 ## 2 for the treatment library of the glm and the gam, 4 for any other library
-argsTMLE <- function(Y, A, W, Q, g1W, obsWeights = NULL, g.SL.library = NULL, ...) {
-  code <- (!is.null(obsWeights)) + if (is.null(g.SL.library)) 0 else if (identical(g.SL.library, c("SL.glm", "SL.gam"))) 2 else 4
+argsTMLE <- function(
+  Y,
+  A,
+  W,
+  Q,
+  g1W,
+  obsWeights = NULL,
+  g.SL.library = NULL,
+  ...
+) {
+  code <- (!is.null(obsWeights)) +
+    if (is.null(g.SL.library)) {
+      0
+    } else if (identical(g.SL.library, c("SL.glm", "SL.gam"))) {
+      2
+    } else {
+      4
+    }
   est <- list(psi = code, var.psi = 1)
   list(estimates = list(ATE = est, ATT = est, ATC = est))
 }
 environment(argsTMLE) <- baseenv()
 
 test_that("tmle is handed weights and a treatment library only when the weights differ", {
-  estOf <- function(e) if (is.null(dim(e))) e[["est"]] else unique(as.vector(e[,,"est"]))
-  codes <- function(fit) if (is.list(fit$est)) vapply(fit$est, estOf, 0) else estOf(fit$est)
+  estOf <- function(e) {
+    if (is.null(dim(e))) e[["est"]] else unique(as.vector(e[,, "est"]))
+  }
+  codes <- function(fit) {
+    if (is.list(fit$est)) vapply(fit$est, estOf, 0) else estOf(fit$est)
+  }
   ## varied weights, in every caller
   expect_equal(codes(fitStub(argsTMLE)), 3)
   expect_equal(codes(fitStub(argsTMLE, post = FALSE)), 3)
@@ -369,14 +794,29 @@ test_that("tmle is handed weights and a treatment library only when the weights 
     cdata$w <- constant
     label <- paste("constant", constant)
     expect_equal(codes(fitStub(argsTMLE, data = cdata)), 0, label = label)
-    expect_equal(codes(fitStub(argsTMLE, data = cdata, post = FALSE)), 0, label = label)
+    expect_equal(
+      codes(fitStub(argsTMLE, data = cdata, post = FALSE)),
+      0,
+      label = label
+    )
     fit <- fitStub(argsTMLE, data = cdata)
-    expect_equal(codes(suppressWarnings(refit(fit, commonSup.rule = "sd", commonSup.cut = -0.5))), 0, label = label)
+    expect_equal(
+      codes(suppressWarnings(refit(
+        fit,
+        commonSup.rule = "sd",
+        commonSup.cut = -0.5
+      ))),
+      0,
+      label = label
+    )
   }
   ## the weights that count are those of the rows used: constant in one group, in the rows of subset
   gdata <- wdata
   gdata$w[gdata$grp == levels(gdata$grp)[1L]] <- 0.7
-  expect_equal(unname(codes(fitStub(argsTMLE, data = gdata, grouped = TRUE))), c(0, 3, 3))
+  expect_equal(
+    unname(codes(fitStub(argsTMLE, data = gdata, grouped = TRUE))),
+    c(0, 3, 3)
+  )
   sdata <- wdata
   sdata$w[keep] <- 2
   expect_equal(codes(fitStub(argsTMLE, data = sdata, subset = keep)), 0)
@@ -398,18 +838,55 @@ test_that("weighted tmle runs without learner errors and agrees with tmle called
   for (estimand in c("att", "atc", "ate")) {
     name <- switch(estimand, ate = "ATE", att = "ATT", atc = "ATC")
     set.seed(82)
-    direct <- tmle::tmle(Y = wdata$y, A = wdata$z, W = matrix(0, n, 1L), Q = cbind(Q0W = mu.hat.0, Q1W = mu.hat.1),
-                         g1W = p.score, obsWeights = wdata$w, g.SL.library = c("SL.glm", "SL.gam"))
+    direct <- tmle::tmle(
+      Y = wdata$y,
+      A = wdata$z,
+      W = matrix(0, n, 1L),
+      Q = cbind(Q0W = mu.hat.0, Q1W = mu.hat.1),
+      g1W = p.score,
+      obsWeights = wdata$w,
+      g.SL.library = c("SL.glm", "SL.gam")
+    )
     direct <- unlist(direct$estimates[[name]][c("psi", "var.psi")])
     set.seed(82)
     log <- character()
-    est <- withCallingHandlers({
-      log <- c(log, capture.output(est <- bartCause:::getTMLEEstimates(wdata$y, wdata$z, wdata$w, estimand, mu.hat.0, mu.hat.1, p.score,
-                                                                        bounds, scoreBounds, 0.001, 20L, n.threads = 1L)))
-      est
-    }, message = function(m) { log <<- c(log, conditionMessage(m)); invokeRestart("muffleMessage") })
-    expect_equal(unname(est), unname(c(direct[1L], sqrt(direct[2L]))), label = estimand)
-    expect_false(any(grepl("enforceWeightPolicy|Error in", log)), label = estimand)
+    est <- withCallingHandlers(
+      {
+        log <- c(
+          log,
+          capture.output(
+            est <- bartCause:::getTMLEEstimates(
+              wdata$y,
+              wdata$z,
+              wdata$w,
+              estimand,
+              mu.hat.0,
+              mu.hat.1,
+              p.score,
+              bounds,
+              scoreBounds,
+              0.001,
+              20L,
+              n.threads = 1L
+            )
+          )
+        )
+        est
+      },
+      message = function(m) {
+        log <<- c(log, conditionMessage(m))
+        invokeRestart("muffleMessage")
+      }
+    )
+    expect_equal(
+      unname(est),
+      unname(c(direct[1L], sqrt(direct[2L]))),
+      label = estimand
+    )
+    expect_false(
+      any(grepl("enforceWeightPolicy|Error in", log)),
+      label = estimand
+    )
   }
 })
 
@@ -421,27 +898,59 @@ test_that("equal weights of any size reproduce the unweighted tmle estimate exac
   mu.hat.0 <- matrix(rnorm(n * 3L, 0, 0.3), n, 3L)
   mu.hat.1 <- mu.hat.0 + 0.5
   ## scores with a clearly lower treated minimum, so tmle refits the treatment mechanism
-  p.score <- matrix(ifelse(wdata$z == 1, runif(n * 3L, 0.3, 0.8), runif(n * 3L, 0.05, 0.6)), n, 3L)
-  for (estimand in c("att", "ate")) for (draws in c(TRUE, FALSE)) {
-    est <- lapply(list(NULL, rep(0.7, n), rep(3, n)), function(w) {
-      set.seed(85)
-      suppressWarnings(bartCause:::getTMLEEstimates(wdata$y, wdata$z, w, estimand,
-                                                    if (draws) mu.hat.0 else mu.hat.0[,1L], if (draws) mu.hat.1 else mu.hat.1[,1L],
-                                                    if (draws) p.score else p.score[,1L], c(.005, .995), c(0.025, 0.975), 0.001, 20L,
-                                                    n.threads = 1L))
-    })
-    expect_identical(est[[2L]], est[[1L]], label = paste("0.7", estimand, draws))
-    expect_identical(est[[3L]], est[[1L]], label = paste("3", estimand, draws))
+  p.score <- matrix(
+    ifelse(wdata$z == 1, runif(n * 3L, 0.3, 0.8), runif(n * 3L, 0.05, 0.6)),
+    n,
+    3L
+  )
+  for (estimand in c("att", "ate")) {
+    for (draws in c(TRUE, FALSE)) {
+      est <- lapply(list(NULL, rep(0.7, n), rep(3, n)), function(w) {
+        set.seed(85)
+        suppressWarnings(bartCause:::getTMLEEstimates(
+          wdata$y,
+          wdata$z,
+          w,
+          estimand,
+          if (draws) mu.hat.0 else mu.hat.0[, 1L],
+          if (draws) mu.hat.1 else mu.hat.1[, 1L],
+          if (draws) p.score else p.score[, 1L],
+          c(.005, .995),
+          c(0.025, 0.975),
+          0.001,
+          20L,
+          n.threads = 1L
+        ))
+      })
+      expect_identical(
+        est[[2L]],
+        est[[1L]],
+        label = paste("0.7", estimand, draws)
+      )
+      expect_identical(
+        est[[3L]],
+        est[[1L]],
+        label = paste("3", estimand, draws)
+      )
+    }
   }
 })
 
 test_that("the tmle workers are shut down when one fails", {
   skip_on_cran()
-  failTMLE <- function(Y, A, W, Q, g1W, obsWeights = NULL, ...) stop("worker failure")
+  failTMLE <- function(Y, A, W, Q, g1W, obsWeights = NULL, ...) {
+    stop("worker failure")
+  }
   environment(failTMLE) <- baseenv()
   stopped <- 0L
   stopCluster <- parallel::stopCluster
-  local_mocked_bindings(stopCluster = function(cl) { stopped <<- stopped + 1L; stopCluster(cl) }, .package = "bartCause")
+  local_mocked_bindings(
+    stopCluster = function(cl) {
+      stopped <<- stopped + 1L
+      stopCluster(cl)
+    },
+    .package = "bartCause"
+  )
   expect_error(fitStub(failTMLE, n.threads = 2L), "multithreaded tmle failed")
   expect_equal(stopped, 1L)
 })
@@ -451,41 +960,114 @@ test_that("standard errors are in the units of the response", {
   n.draws <- 4L
   mu.hat.0 <- matrix(rnorm(n * n.draws, 0, 0.3), n, n.draws)
   mu.hat.1 <- mu.hat.0 + 0.5 + matrix(rnorm(n * n.draws, 0, 0.1), n, n.draws)
-  p.scores <- list(matrix = matrix(runif(n * n.draws, 0.2, 0.8), n, n.draws), vector = runif(n, 0.2, 0.8))
+  p.scores <- list(
+    matrix = matrix(runif(n * n.draws, 0.2, 0.8), n, n.draws),
+    vector = runif(n, 0.2, 0.8)
+  )
   scale <- 100
-  for (estimand in c("ate", "att", "atc")) for (weights in list(NULL, wdata$w)) for (kind in names(p.scores)) {
-    label <- paste(estimand, kind, if (is.null(weights)) "unweighted" else "weighted")
-    getEst <- function(y, mu.hat.0, mu.hat.1)
-      bartCause:::getPWeightEstimates(y, wdata$z, weights, estimand, mu.hat.0, mu.hat.1, p.scores[[kind]], c(.005, .995), c(0.025, 0.975))
-    est <- getEst(wdata$y, mu.hat.0, mu.hat.1)
-    est.scaled <- getEst(wdata$y * scale, mu.hat.0 * scale, mu.hat.1 * scale)
-    expect_equal(est.scaled, est * scale, label = label)
+  for (estimand in c("ate", "att", "atc")) {
+    for (weights in list(NULL, wdata$w)) {
+      for (kind in names(p.scores)) {
+        label <- paste(
+          estimand,
+          kind,
+          if (is.null(weights)) "unweighted" else "weighted"
+        )
+        getEst <- function(y, mu.hat.0, mu.hat.1) {
+          bartCause:::getPWeightEstimates(
+            y,
+            wdata$z,
+            weights,
+            estimand,
+            mu.hat.0,
+            mu.hat.1,
+            p.scores[[kind]],
+            c(.005, .995),
+            c(0.025, 0.975)
+          )
+        }
+        est <- getEst(wdata$y, mu.hat.0, mu.hat.1)
+        est.scaled <- getEst(
+          wdata$y * scale,
+          mu.hat.0 * scale,
+          mu.hat.1 * scale
+        )
+        expect_equal(est.scaled, est * scale, label = label)
+      }
+    }
   }
 
   ## the built-in estimator, as used when tmle is absent
-  local_mocked_bindings(getTMLEFunction = function(weighted, ...) NULL, .package = "bartCause")
+  local_mocked_bindings(
+    getTMLEFunction = function(weighted, ...) NULL,
+    .package = "bartCause"
+  )
   p.score <- p.scores$vector
   for (estimand in c("att", "atc", "ate")) {
-    getEst <- function(y, mu.hat.0, mu.hat.1, p.score)
-      suppressWarnings(bartCause:::getTMLEEstimates(y, wdata$z, NULL, estimand, mu.hat.0, mu.hat.1, p.score,
-                                                    c(.005, .995), c(0.025, 0.975), 0.001, 20L, n.threads = 1L))
-    est <- getEst(wdata$y, mu.hat.0[,1L], mu.hat.1[,1L], p.score)
-    est.scaled <- getEst(wdata$y * scale, mu.hat.0[,1L] * scale, mu.hat.1[,1L] * scale, p.score)
+    getEst <- function(y, mu.hat.0, mu.hat.1, p.score) {
+      suppressWarnings(bartCause:::getTMLEEstimates(
+        y,
+        wdata$z,
+        NULL,
+        estimand,
+        mu.hat.0,
+        mu.hat.1,
+        p.score,
+        c(.005, .995),
+        c(0.025, 0.975),
+        0.001,
+        20L,
+        n.threads = 1L
+      ))
+    }
+    est <- getEst(wdata$y, mu.hat.0[, 1L], mu.hat.1[, 1L], p.score)
+    est.scaled <- getEst(
+      wdata$y * scale,
+      mu.hat.0[, 1L] * scale,
+      mu.hat.1[, 1L] * scale,
+      p.score
+    )
     expect_equal(est.scaled, est * scale, label = paste("built-in", estimand))
     est <- getEst(wdata$y, mu.hat.0, mu.hat.1, p.scores$matrix)
-    est.scaled <- getEst(wdata$y * scale, mu.hat.0 * scale, mu.hat.1 * scale, p.scores$matrix)
-    expect_equal(est.scaled, est * scale, label = paste("built-in draws", estimand))
+    est.scaled <- getEst(
+      wdata$y * scale,
+      mu.hat.0 * scale,
+      mu.hat.1 * scale,
+      p.scores$matrix
+    )
+    expect_equal(
+      est.scaled,
+      est * scale,
+      label = paste("built-in draws", estimand)
+    )
   }
 })
 
 test_that("the p.weight summary combines the posterior variance with a standard error in the response's units", {
   set.seed(92)
   fit <- suppressWarnings(suppressMessages(
-    bartc(y, z, x1 + x2 + x3, data = wdata, method.trt = "bart", method.rsp = "p.weight", estimand = "att",
-          verbose = FALSE, n.burn = 3L, n.samples = 8L, n.trees = 7L, n.chains = 2L, n.threads = 1L)))
-  est <- as.vector(fit$est[,,"est"])
-  se  <- as.vector(fit$est[,,"se"])
-  expect_equal(summary(fit, target = "pate")$estimates$sd, sqrt(var(est) + mean(se^2)))
+    bartc(
+      y,
+      z,
+      x1 + x2 + x3,
+      data = wdata,
+      method.trt = "bart",
+      method.rsp = "p.weight",
+      estimand = "att",
+      verbose = FALSE,
+      n.burn = 3L,
+      n.samples = 8L,
+      n.trees = 7L,
+      n.chains = 2L,
+      n.threads = 1L
+    )
+  ))
+  est <- as.vector(fit$est[,, "est"])
+  se <- as.vector(fit$est[,, "se"])
+  expect_equal(
+    summary(fit, target = "pate")$estimates$sd,
+    sqrt(var(est) + mean(se^2))
+  )
   ## the standard error is not on the unit interval: it is that of an estimate of the response's scale
   expect_gt(mean(se), 0.01 * diff(range(wdata$y)))
 })
@@ -495,31 +1077,64 @@ test_that("the p.weight summary combines the posterior variance with a standard 
 ## evaluate them, 1 when not told, 2 when told to.
 evalATTStub <- function(Y, A, W, Q, g1W, obsWeights = NULL, ...) {
   told <- list(...)$evalATT
-  psi <- if (is.null(told)) 1 else if (identical(told, FALSE)) 0 else 2
+  psi <- if (is.null(told)) {
+    1
+  } else if (identical(told, FALSE)) {
+    0
+  } else {
+    2
+  }
   est <- list(psi = psi, var.psi = 1)
   list(estimates = list(ATE = est, ATT = est, ATC = est))
 }
 environment(evalATTStub) <- baseenv()
 
-estimateOf <- function(est)
-  if (length(dim(est)) == 3L) as.vector(est[,,"est"]) else if (is.null(dim(est))) est[["est"]] else est[, "est"]
+estimateOf <- function(est) {
+  if (length(dim(est)) == 3L) {
+    as.vector(est[,, "est"])
+  } else if (is.null(dim(est))) {
+    est[["est"]]
+  } else {
+    est[, "est"]
+  }
+}
 
 test_that("tmle is told not to evaluate the ATT and ATC when the estimand is the ATE", {
-  for (weighted in c(TRUE, FALSE)) for (post in c(TRUE, FALSE)) {
-    for (estimand in c("att", "atc")) {
-      fit <- fitStub(evalATTStub, estimand = estimand, weighted = weighted, post = post)
-      expect_true(all(estimateOf(fit$est) == 1), label = paste(estimand, weighted, post))
+  for (weighted in c(TRUE, FALSE)) {
+    for (post in c(TRUE, FALSE)) {
+      for (estimand in c("att", "atc")) {
+        fit <- fitStub(
+          evalATTStub,
+          estimand = estimand,
+          weighted = weighted,
+          post = post
+        )
+        expect_true(
+          all(estimateOf(fit$est) == 1),
+          label = paste(estimand, weighted, post)
+        )
+      }
+      fit <- fitStub(
+        evalATTStub,
+        estimand = "ate",
+        weighted = weighted,
+        post = post
+      )
+      expect_true(
+        all(estimateOf(fit$est) == 0),
+        label = paste("ate", weighted, post)
+      )
     }
-    fit <- fitStub(evalATTStub, estimand = "ate", weighted = weighted, post = post)
-    expect_true(all(estimateOf(fit$est) == 0), label = paste("ate", weighted, post))
   }
-  
+
   ## grouped estimates, and a refit, read the same draws
   fit <- fitStub(evalATTStub, estimand = "ate", grouped = TRUE)
-  for (g in levels(wdata$grp)) expect_true(all(estimateOf(fit$est[[g]]) == 0), label = paste("group", g))
+  for (g in levels(wdata$grp)) {
+    expect_true(all(estimateOf(fit$est[[g]]) == 0), label = paste("group", g))
+  }
   refit <- suppressWarnings(refit(fit, commonSup.rule = "none"))
   expect_true(all(estimateOf(refit$est[[1L]]) == 0))
-  
+
   ## in the workers, which are handed the same function
   skip_on_cran()
   fit <- fitStub(evalATTStub, estimand = "ate", n.threads = 2L)
@@ -531,13 +1146,18 @@ test_that("tmle is told not to evaluate the ATT and ATC when the estimand is the
 test_that("a tmle that has no such argument is called without it", {
   ## stubTMLE1 takes exactly Y, A, W, Q and g1W, as tmle before 1.5
   fit <- fitStub(stubTMLE1, weighted = FALSE, estimand = "ate")
-  expectRows(fit$est, seq_len(n), weighted = FALSE, label = "ate without evalATT")
+  expectRows(
+    fit$est,
+    seq_len(n),
+    weighted = FALSE,
+    label = "ate without evalATT"
+  )
 })
 
 test_that("the ATE that tmle gives is the same whether or not it also evaluates the ATT and ATC", {
   skip_on_cran()
   skip_if_not_installed("tmle")
-  
+
   set.seed(16)
   n.draws <- 2L
   mu.hat.0 <- matrix(rnorm(n * n.draws, 0, 0.3), n, n.draws)
@@ -545,18 +1165,46 @@ test_that("the ATE that tmle gives is the same whether or not it also evaluates 
   ## skewed scores, which is where the ATT and ATC refit the treatment mechanism
   p.score <- matrix(plogis(rnorm(n * n.draws, -1, 1.5)), n, n.draws)
   y <- wdata$y
-  
+
   for (weights in list(NULL, wdata$w)) {
-    got <- bartCause:::getTMLEEstimates(y, wdata$z, weights, "ate", mu.hat.0, mu.hat.1, p.score,
-                                        c(.005, .995), c(0.025, 0.975), 0.001, 20L, n.threads = 1L)
+    got <- bartCause:::getTMLEEstimates(
+      y,
+      wdata$z,
+      weights,
+      "ate",
+      mu.hat.0,
+      mu.hat.1,
+      p.score,
+      c(.005, .995),
+      c(0.025, 0.975),
+      0.001,
+      20L,
+      n.threads = 1L
+    )
     bounded <- bartCause:::boundValues(p.score, c(0.025, 0.975))
     want <- t(sapply(seq_len(n.draws), function(i) {
-      args <- list(Y = y, A = wdata$z, W = matrix(0, n, 1L), Q = cbind(Q0W = mu.hat.0[,i], Q1W = mu.hat.1[,i]), g1W = bounded[,i])
-      if (!is.null(weights)) args <- c(args, list(obsWeights = weights, g.SL.library = c("SL.glm", "SL.gam")))
+      args <- list(
+        Y = y,
+        A = wdata$z,
+        W = matrix(0, n, 1L),
+        Q = cbind(Q0W = mu.hat.0[, i], Q1W = mu.hat.1[, i]),
+        g1W = bounded[, i]
+      )
+      if (!is.null(weights)) {
+        args <- c(
+          args,
+          list(obsWeights = weights, g.SL.library = c("SL.glm", "SL.gam"))
+        )
+      }
       res <- suppressWarnings(do.call(tmle::tmle, args))
       unlist(res$estimates$ATE[c("psi", "var.psi")])
     }))
-    want[,2L] <- sqrt(want[,2L])
-    expect_equal(unname(got), unname(want), tolerance = 0, label = if (is.null(weights)) "unweighted" else "weighted")
+    want[, 2L] <- sqrt(want[, 2L])
+    expect_equal(
+      unname(got),
+      unname(want),
+      tolerance = 0,
+      label = if (is.null(weights)) "unweighted" else "weighted"
+    )
   }
 })

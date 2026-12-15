@@ -1,57 +1,88 @@
 context("predict")
 
-source(system.file("common", "linearData.R", package = "bartCause"), local = TRUE)
+source(
+  system.file("common", "linearData.R", package = "bartCause"),
+  local = TRUE
+)
 
 n.train <- 80L
-x <- testData$x[seq_len(n.train),]
+x <- testData$x[seq_len(n.train), ]
 y <- testData$y[seq_len(n.train)]
 z <- testData$z[seq_len(n.train)]
 
-x.new <- testData$x[seq.int(n.train + 1L, nrow(testData$x)),]
+x.new <- testData$x[seq.int(n.train + 1L, nrow(testData$x)), ]
 n.test <- nrow(x.new)
 
 test_that("predict gives sane results", {
   n.samples <- 7L
-  n.chains  <- 2L
-  fit <- bartc(y, z, x, method.trt = "glm", method.rsp = "bart",
-               n.chains = n.chains, n.threads = 1L, n.burn = 0L, n.samples = n.samples, n.trees = 13L,
-               keepTrees = TRUE,
-               verbose = FALSE)
-  
+  n.chains <- 2L
+  fit <- bartc(
+    y,
+    z,
+    x,
+    method.trt = "glm",
+    method.rsp = "bart",
+    n.chains = n.chains,
+    n.threads = 1L,
+    n.burn = 0L,
+    n.samples = n.samples,
+    n.trees = 13L,
+    keepTrees = TRUE,
+    verbose = FALSE
+  )
+
   # check predict for single row
-  expect_equal(length(predict(fit, x.new[1,], type = "mu.0")), n.samples * n.chains)
-  
+  expect_equal(
+    length(predict(fit, x.new[1, ], type = "mu.0")),
+    n.samples * n.chains
+  )
+
   p.score <- predict(fit, x.new, type = "p.score")
-  mu.1    <- predict(fit, x.new, type = "mu.1", combineChains = FALSE)
-  mu.0    <- predict(fit, x.new, type = "mu.0", combineChains = TRUE)
-  icate   <- predict(fit, x.new, type = "icate", combineChains = TRUE)
-  
+  mu.1 <- predict(fit, x.new, type = "mu.1", combineChains = FALSE)
+  mu.0 <- predict(fit, x.new, type = "mu.0", combineChains = TRUE)
+  icate <- predict(fit, x.new, type = "icate", combineChains = TRUE)
+
   expect_true(is.null(dim(p.score)))
   expect_equal(dim(mu.1), c(n.chains, n.samples, n.test))
   expect_equal(dim(mu.0), c(n.chains * n.samples, n.test))
-  expect_equal(as.vector(icate), as.vector(matrix(aperm(mu.1, c(2L, 1L, 3L)), n.samples * n.chains)) - as.vector(mu.0))
+  expect_equal(
+    as.vector(icate),
+    as.vector(matrix(aperm(mu.1, c(2L, 1L, 3L)), n.samples * n.chains)) -
+      as.vector(mu.0)
+  )
 })
 
 test_that("predict results matches training data", {
   n.samples <- 7L
-  n.chains  <- 2L
-  fit <- bartc(y, z, x, method.trt = "bart", method.rsp = "bart",
-               n.chains = n.chains, n.threads = 1L, n.burn = 0L, n.samples = n.samples, n.trees = 13L,
-               keepTrees = TRUE,
-               args.trt = list(k = 1.5), verbose = FALSE)
-  
+  n.chains <- 2L
+  fit <- bartc(
+    y,
+    z,
+    x,
+    method.trt = "bart",
+    method.rsp = "bart",
+    n.chains = n.chains,
+    n.threads = 1L,
+    n.burn = 0L,
+    n.samples = n.samples,
+    n.trees = 13L,
+    keepTrees = TRUE,
+    args.trt = list(k = 1.5),
+    verbose = FALSE
+  )
+
   p.score <- extract(fit, type = "p.score")
-  mu.1    <- extract(fit, type = "mu.1")
-  mu.0    <- extract(fit, type = "mu.0")
-  icate   <- extract(fit, type = "icate")
-  mu      <- extract(fit, type = "mu.obs")
-  
+  mu.1 <- extract(fit, type = "mu.1")
+  mu.0 <- extract(fit, type = "mu.0")
+  icate <- extract(fit, type = "icate")
+  mu <- extract(fit, type = "mu.obs")
+
   p.score.new <- predict(fit, x, type = "p.score")
-  mu.1.new    <- predict(fit, x, type = "mu.1")
-  mu.0.new    <- predict(fit, x, type = "mu.0")
-  icate.new   <- predict(fit, x, type = "icate")
-  mu.new      <- predict(fit, cbind(x, z), type = "mu")
-  
+  mu.1.new <- predict(fit, x, type = "mu.1")
+  mu.0.new <- predict(fit, x, type = "mu.0")
+  icate.new <- predict(fit, x, type = "icate")
+  mu.new <- predict(fit, cbind(x, z), type = "mu")
+
   expect_equal(p.score, p.score.new)
   expect_equal(mu.0, mu.0.new)
   expect_equal(mu.1, mu.1.new)
@@ -63,25 +94,37 @@ set.seed(22)
 g <- sample(3L, nrow(x), replace = TRUE)
 
 n.samples <- 7L
-n.chains  <- 2L
+n.chains <- 2L
 
 test_that("predict works with grouped data, glm trt model", {
- 
-  fit <- bartc(y, z, x, method.trt = "glm", method.rsp = "bart", group.by = g,
-               n.chains = n.chains, n.threads = 1L, n.burn = 0L, n.samples = n.samples, n.trees = 13L,
-               keepTrees = TRUE, use.ranef = FALSE,
-               args.trt = list(k = 1.5), verbose = FALSE)
-  
+  fit <- bartc(
+    y,
+    z,
+    x,
+    method.trt = "glm",
+    method.rsp = "bart",
+    group.by = g,
+    n.chains = n.chains,
+    n.threads = 1L,
+    n.burn = 0L,
+    n.samples = n.samples,
+    n.trees = 13L,
+    keepTrees = TRUE,
+    use.ranef = FALSE,
+    args.trt = list(k = 1.5),
+    verbose = FALSE
+  )
+
   p.score <- fitted(fit, type = "p.score")
-  mu.1    <- extract(fit, type = "mu.1")
-  mu.0    <- extract(fit, type = "mu.0")
-  icate   <- extract(fit, type = "icate")
-  
+  mu.1 <- extract(fit, type = "mu.1")
+  mu.0 <- extract(fit, type = "mu.0")
+  icate <- extract(fit, type = "icate")
+
   p.score.new <- predict(fit, x, group.by = g, type = "p.score")
-  mu.1.new    <- predict(fit, x, group.by = g, type = "mu.1")
-  mu.0.new    <- predict(fit, x, group.by = g, type = "mu.0")
-  icate.new   <- predict(fit, x, group.by = g, type = "icate")
-  
+  mu.1.new <- predict(fit, x, group.by = g, type = "mu.1")
+  mu.0.new <- predict(fit, x, group.by = g, type = "mu.0")
+  icate.new <- predict(fit, x, group.by = g, type = "icate")
+
   expect_equal(p.score, p.score.new)
   expect_equal(mu.0, mu.0.new)
   expect_equal(mu.1, mu.1.new)
@@ -92,22 +135,35 @@ test_that("predict works with grouped data, glmer trt model", {
   skip_if_not_installed("lme4")
 
   suppressWarnings(
-    fit <- bartc(y, z, x, method.trt = "glm", method.rsp = "bart", group.by = g,
-                 n.chains = n.chains, n.threads = 1L, n.burn = 0L, n.samples = n.samples, n.trees = 13L,
-                 keepTrees = TRUE, use.ranef = FALSE,
-                 args.trt = list(k = 1.5), verbose = FALSE)
+    fit <- bartc(
+      y,
+      z,
+      x,
+      method.trt = "glm",
+      method.rsp = "bart",
+      group.by = g,
+      n.chains = n.chains,
+      n.threads = 1L,
+      n.burn = 0L,
+      n.samples = n.samples,
+      n.trees = 13L,
+      keepTrees = TRUE,
+      use.ranef = FALSE,
+      args.trt = list(k = 1.5),
+      verbose = FALSE
+    )
   )
-  
+
   p.score <- fitted(fit, type = "p.score")
-  mu.1    <- extract(fit, type = "mu.1")
-  mu.0    <- extract(fit, type = "mu.0")
-  icate   <- extract(fit, type = "icate")
-  
+  mu.1 <- extract(fit, type = "mu.1")
+  mu.0 <- extract(fit, type = "mu.0")
+  icate <- extract(fit, type = "icate")
+
   p.score.new <- predict(fit, x, group.by = g, type = "p.score")
-  mu.1.new    <- predict(fit, x, group.by = g, type = "mu.1")
-  mu.0.new    <- predict(fit, x, group.by = g, type = "mu.0")
-  icate.new   <- predict(fit, x, group.by = g, type = "icate")
-  
+  mu.1.new <- predict(fit, x, group.by = g, type = "mu.1")
+  mu.0.new <- predict(fit, x, group.by = g, type = "mu.0")
+  icate.new <- predict(fit, x, group.by = g, type = "icate")
+
   expect_equal(p.score, p.score.new)
   expect_equal(mu.0, mu.0.new)
   expect_equal(mu.1, mu.1.new)
@@ -116,41 +172,63 @@ test_that("predict works with grouped data, glmer trt model", {
 
 test_that("predict works with grouped data, bart trt model", {
   skip_if_not_installed("stan4bart")
-  fit <- bartc(y, z, x, method.trt = "bart", method.rsp = "bart", group.by = g,
-               chains = 2L, iter = 14L, warmup = 7L,
-               bart_args = list(keepTrees = TRUE, n.trees = 13L),
-               verbose = FALSE)
-  
+  fit <- bartc(
+    y,
+    z,
+    x,
+    method.trt = "bart",
+    method.rsp = "bart",
+    group.by = g,
+    chains = 2L,
+    iter = 14L,
+    warmup = 7L,
+    bart_args = list(keepTrees = TRUE, n.trees = 13L),
+    verbose = FALSE
+  )
+
   p.score <- extract(fit, type = "p.score")
-  mu.1    <- extract(fit, type = "mu.1")
-  mu.0    <- extract(fit, type = "mu.0")
-  icate   <- extract(fit, type = "icate")
-  
+  mu.1 <- extract(fit, type = "mu.1")
+  mu.0 <- extract(fit, type = "mu.0")
+  icate <- extract(fit, type = "icate")
+
   p.score.new <- predict(fit, x, group.by = g, type = "p.score")
-  mu.1.new    <- predict(fit, x, group.by = g, type = "mu.1")
-  mu.0.new    <- predict(fit, x, group.by = g, type = "mu.0")
-  icate.new   <- predict(fit, x, group.by = g, type = "icate")
-  
+  mu.1.new <- predict(fit, x, group.by = g, type = "mu.1")
+  mu.0.new <- predict(fit, x, group.by = g, type = "mu.0")
+  icate.new <- predict(fit, x, group.by = g, type = "icate")
+
   expect_equal(p.score, p.score.new)
   expect_equal(mu.0, mu.0.new)
   expect_equal(mu.1, mu.1.new)
   expect_equal(icate, icate.new)
-  
-  fit <- bartc(y, z, x, method.trt = "bart", method.rsp = "bart", group.by = g,
-               n.chains = n.chains, n.threads = 1L, n.burn = 0L, n.samples = n.samples, n.trees = 13L,
-               keepTrees = TRUE, use.ranef = FALSE,
-               args.trt = list(k = 1.5), verbose = FALSE)
-  
+
+  fit <- bartc(
+    y,
+    z,
+    x,
+    method.trt = "bart",
+    method.rsp = "bart",
+    group.by = g,
+    n.chains = n.chains,
+    n.threads = 1L,
+    n.burn = 0L,
+    n.samples = n.samples,
+    n.trees = 13L,
+    keepTrees = TRUE,
+    use.ranef = FALSE,
+    args.trt = list(k = 1.5),
+    verbose = FALSE
+  )
+
   p.score <- extract(fit, type = "p.score")
-  mu.1    <- extract(fit, type = "mu.1")
-  mu.0    <- extract(fit, type = "mu.0")
-  icate   <- extract(fit, type = "icate")
-  
+  mu.1 <- extract(fit, type = "mu.1")
+  mu.0 <- extract(fit, type = "mu.0")
+  icate <- extract(fit, type = "icate")
+
   p.score.new <- predict(fit, x, group.by = g, type = "p.score")
-  mu.1.new    <- predict(fit, x, group.by = g, type = "mu.1")
-  mu.0.new    <- predict(fit, x, group.by = g, type = "mu.0")
-  icate.new   <- predict(fit, x, group.by = g, type = "icate")
-  
+  mu.1.new <- predict(fit, x, group.by = g, type = "mu.1")
+  mu.0.new <- predict(fit, x, group.by = g, type = "mu.0")
+  icate.new <- predict(fit, x, group.by = g, type = "icate")
+
   expect_equal(p.score, p.score.new)
   expect_equal(mu.0, mu.0.new)
   expect_equal(mu.1, mu.1.new)
@@ -159,12 +237,23 @@ test_that("predict works with grouped data, bart trt model", {
 
 test_that("predict handles response types y, y.0, y.1, and ite", {
   n.samples <- 7L
-  n.chains  <- 2L
-  fit <- bartc(y, z, x, method.trt = "glm", method.rsp = "bart",
-               n.chains = n.chains, n.threads = 1L, n.burn = 0L, n.samples = n.samples, n.trees = 13L,
-               keepTrees = TRUE, verbose = FALSE)
+  n.chains <- 2L
+  fit <- bartc(
+    y,
+    z,
+    x,
+    method.trt = "glm",
+    method.rsp = "bart",
+    n.chains = n.chains,
+    n.threads = 1L,
+    n.burn = 0L,
+    n.samples = n.samples,
+    n.trees = 13L,
+    keepTrees = TRUE,
+    verbose = FALSE
+  )
 
-  mu   <- predict(fit, cbind(x.new, z = 1), type = "mu",   combineChains = FALSE)
+  mu <- predict(fit, cbind(x.new, z = 1), type = "mu", combineChains = FALSE)
   mu.0 <- predict(fit, x.new, type = "mu.0", combineChains = FALSE)
   mu.1 <- predict(fit, x.new, type = "mu.1", combineChains = FALSE)
   sigma <- extract(fit, "sigma", combineChains = FALSE)
@@ -198,21 +287,61 @@ test_that("predict handles response types y, y.0, y.1, and ite", {
 })
 
 test_that("predict enforces method/keepTrees preconditions", {
-  fit.pweight <- bartc(y, z, x, method.trt = "bart", method.rsp = "p.weight",
-                       n.chains = 1L, n.threads = 1L, n.burn = 0L, n.samples = 7L, n.trees = 13L,
-                       verbose = FALSE)
-  expect_error(predict(fit.pweight, x.new, type = "mu.0"), "requires method.rsp == 'bart'")
+  fit.pweight <- bartc(
+    y,
+    z,
+    x,
+    method.trt = "bart",
+    method.rsp = "p.weight",
+    n.chains = 1L,
+    n.threads = 1L,
+    n.burn = 0L,
+    n.samples = 7L,
+    n.trees = 13L,
+    verbose = FALSE
+  )
+  expect_error(
+    predict(fit.pweight, x.new, type = "mu.0"),
+    "requires method.rsp == 'bart'"
+  )
 
-  fit.nokeep <- bartc(y, z, x, method.trt = "glm", method.rsp = "bart",
-                      n.chains = 1L, n.threads = 1L, n.burn = 0L, n.samples = 7L, n.trees = 13L,
-                      verbose = FALSE)
-  expect_error(predict(fit.nokeep, x.new, type = "mu.0"),
-               "response model to be fit with keepTrees = TRUE; pass keepTrees = TRUE to bartc")
+  fit.nokeep <- bartc(
+    y,
+    z,
+    x,
+    method.trt = "glm",
+    method.rsp = "bart",
+    n.chains = 1L,
+    n.threads = 1L,
+    n.burn = 0L,
+    n.samples = 7L,
+    n.trees = 13L,
+    verbose = FALSE
+  )
+  expect_error(
+    predict(fit.nokeep, x.new, type = "mu.0"),
+    "response model to be fit with keepTrees = TRUE; pass keepTrees = TRUE to bartc"
+  )
 
-  fit.none <- bartc(y, z, x, method.trt = "none", method.rsp = "bart", estimand = "att",
-                    n.chains = 1L, n.threads = 1L, n.burn = 0L, n.samples = 7L, n.trees = 13L,
-                    keepTrees = TRUE, verbose = FALSE)
-  expect_error(predict(fit.none, x.new, type = "p.score"), "requires method.trt to specify a model")
+  fit.none <- bartc(
+    y,
+    z,
+    x,
+    method.trt = "none",
+    method.rsp = "bart",
+    estimand = "att",
+    n.chains = 1L,
+    n.threads = 1L,
+    n.burn = 0L,
+    n.samples = 7L,
+    n.trees = 13L,
+    keepTrees = TRUE,
+    verbose = FALSE
+  )
+  expect_error(
+    predict(fit.none, x.new, type = "p.score"),
+    "requires method.trt to specify a model"
+  )
 
   expect_error(predict(fit.none, x.new, type = "not-a-type"), "type must be in")
 })
@@ -227,9 +356,20 @@ test_that("predict resolves the propensity score column from the fit, not by nam
   colnames(x.collide) <- c("psps", "x2", "x3")
 
   set.seed(22)
-  fit <- bartc(y, z, x.collide, method.trt = "bart", method.rsp = "bart",
-               n.chains = 2L, n.threads = 1L, n.burn = 3L, n.samples = 7L, n.trees = 13L,
-               keepTrees = TRUE, verbose = FALSE)
+  fit <- bartc(
+    y,
+    z,
+    x.collide,
+    method.trt = "bart",
+    method.rsp = "bart",
+    n.chains = 2L,
+    n.threads = 1L,
+    n.burn = 3L,
+    n.samples = 7L,
+    n.trees = 13L,
+    keepTrees = TRUE,
+    verbose = FALSE
+  )
 
   # the design carries both columns, and only one of them is the score
   expect_true(all(c("psps", "ps") %in% colnames(fit$data.rsp@x)))
@@ -238,51 +378,89 @@ test_that("predict resolves the propensity score column from the fit, not by nam
   # the ladder predict used to run, verbatim, resolves the confounder instead
   ladderName <- "ps"
   predictors.rsp <- colnames(fit$data.rsp@x)
-  while (any(startsWith(predictors.rsp, ladderName)) &&
-         paste0(ladderName, "ps") %in% predictors.rsp) ladderName <- paste0(ladderName, "ps")
+  while (
+    any(startsWith(predictors.rsp, ladderName)) &&
+      paste0(ladderName, "ps") %in% predictors.rsp
+  ) {
+    ladderName <- paste0(ladderName, "ps")
+  }
   expect_equal(ladderName, "psps")
   expect_false(identical(ladderName, fit$name.p.score))
 
-  newdata <- as.data.frame(x.collide[seq_len(5L),])
-  scores  <- apply(predict(fit, newdata, type = "p.score", combineChains = FALSE), 3L, mean)
+  newdata <- as.data.frame(x.collide[seq_len(5L), ])
+  scores <- apply(
+    predict(fit, newdata, type = "p.score", combineChains = FALSE),
+    3L,
+    mean
+  )
 
   # what predict must be doing: install the scores in the score's own column and
   # leave the confounder alone
   correct <- newdata
   correct[[fit$name.p.score]] <- scores
   correct[[fit$name.trt]] <- 1
-  expect_equal(predict(fit, newdata, type = "mu.1", combineChains = FALSE),
-               predict(fit$fit.rsp, correct, combineChains = FALSE))
+  expect_equal(
+    predict(fit, newdata, type = "mu.1", combineChains = FALSE),
+    predict(fit$fit.rsp, correct, combineChains = FALSE)
+  )
 
   # and the placement is observable: writing the scores over the confounder as
   # well moves the prediction, so the assertion above can fail
   destroyed <- correct
   destroyed[["psps"]] <- scores
-  expect_false(isTRUE(all.equal(predict(fit$fit.rsp, correct, combineChains = FALSE),
-                                predict(fit$fit.rsp, destroyed, combineChains = FALSE))))
+  expect_false(isTRUE(all.equal(
+    predict(fit$fit.rsp, correct, combineChains = FALSE),
+    predict(fit$fit.rsp, destroyed, combineChains = FALSE)
+  )))
 })
 
 test_that("predict refuses a fit made by an earlier version and says to refit", {
-  fit <- bartc(y, z, x, method.trt = "bart", method.rsp = "bart",
-               n.chains = 1L, n.threads = 1L, n.burn = 0L, n.samples = 7L, n.trees = 13L,
-               keepTrees = TRUE, verbose = FALSE)
+  fit <- bartc(
+    y,
+    z,
+    x,
+    method.trt = "bart",
+    method.rsp = "bart",
+    n.chains = 1L,
+    n.threads = 1L,
+    n.burn = 0L,
+    n.samples = 7L,
+    n.trees = 13L,
+    keepTrees = TRUE,
+    verbose = FALSE
+  )
   expect_equal(dim(predict(fit, x.new, type = "mu.0")), c(7L, nrow(x.new)))
-  
+
   ## the fits of 1.0-10 and before carry no name for the score column
   old <- fit
   old[["name.p.score"]] <- NULL
   expect_false("name.p.score" %in% names(old))
-  for (type in c("mu.0", "icate", "p.score"))
-    expect_error(predict(old, x.new, type = type),
-                 "made by an earlier version of bartCause.*refit it.*print, summary, extract, fitted and refit still read it")
-  
+  for (type in c("mu.0", "icate", "p.score")) {
+    expect_error(
+      predict(old, x.new, type = type),
+      "made by an earlier version of bartCause.*refit it.*print, summary, extract, fitted and refit still read it"
+    )
+  }
+
   ## a fit with no score column still records that fact, as NULL
-  none <- bartc(y, z, x, method.trt = "none", method.rsp = "bart", estimand = "att",
-                n.chains = 1L, n.threads = 1L, n.burn = 0L, n.samples = 7L, n.trees = 13L,
-                keepTrees = TRUE, verbose = FALSE)
+  none <- bartc(
+    y,
+    z,
+    x,
+    method.trt = "none",
+    method.rsp = "bart",
+    estimand = "att",
+    n.chains = 1L,
+    n.threads = 1L,
+    n.burn = 0L,
+    n.samples = 7L,
+    n.trees = 13L,
+    keepTrees = TRUE,
+    verbose = FALSE
+  )
   expect_true("name.p.score" %in% names(none))
   expect_equal(dim(predict(none, x.new, type = "mu.0")), c(7L, nrow(x.new)))
-  
+
   ## what the old fit holds still reads, by each method the message names
   expect_equal(fitted(old), fitted(fit))
   expect_equal(extract(old, "cate"), extract(fit, "cate"))

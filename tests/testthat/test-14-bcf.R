@@ -2,71 +2,136 @@ context("bcf and bartBCF")
 
 source(system.file("common", "linearData.R", package = "bartCause"))
 
-linearFrame <- with(testData, data.frame(y = y, z = z, x1 = x[,1], x2 = x[,2], x3 = x[,3]))
+linearFrame <- with(
+  testData,
+  data.frame(y = y, z = z, x1 = x[, 1], x2 = x[, 2], x3 = x[, 3])
+)
 n.obs <- nrow(linearFrame)
 
 ## The sequence bcf() drives dbarts through, written out by hand. Every
 ## structural test compares against this rather than against itself.
-handBCFSampler <- function(frame, n.trees = 20L, n.trees.treatment = 10L,
-                           n.chains = 2L, rngSeed = 11L, extraColumns = character(),
-                           subset = seq_len(nrow(frame)), muVars = NULL, tauVars = NULL)
-{
+handBCFSampler <- function(
+  frame,
+  n.trees = 20L,
+  n.trees.treatment = 10L,
+  n.chains = 2L,
+  rngSeed = 11L,
+  extraColumns = character(),
+  subset = seq_len(nrow(frame)),
+  muVars = NULL,
+  tauVars = NULL
+) {
   rhs <- paste0(c("x1", "x2", "x3", extraColumns, "z"), collapse = " + ")
   formula <- eval(str2lang(paste0("y ~ ", rhs)))
-  data <- dbarts::dbartsData(formula, data = frame, subset = subset, keep.data = FALSE)
+  data <- dbarts::dbartsData(
+    formula,
+    data = frame,
+    subset = subset,
+    keep.data = FALSE
+  )
   ## the basis covers the frame before 'subset', which dbarts restricts it with
   basis <- factor(frame$z, levels = c(0, 1))
-  if (is.null(muVars))  muVars  <- setdiff(colnames(data@x), "z")
-  if (is.null(tauVars)) tauVars <- setdiff(colnames(data@x), "z")
-  control <- dbarts::dbartsControl(n.chains = n.chains, n.threads = 1L,
-                                   n.burn = 5L, n.samples = 7L, verbose = FALSE,
-                                   updateState = FALSE, seed = rngSeed)
-  dbarts::dbarts(data, control = control, power = 2.0, base = 0.95,
-                 forests = list(forest(vars = muVars, n.trees = n.trees, amplitude = student(1),
-                                       sd = 2 * sd(data@y)),
-                                forest(vars = tauVars, n.trees = n.trees.treatment,
-                                       base = 0.25, power = 3, basis = basis)))
+  if (is.null(muVars)) {
+    muVars <- setdiff(colnames(data@x), "z")
+  }
+  if (is.null(tauVars)) {
+    tauVars <- setdiff(colnames(data@x), "z")
+  }
+  control <- dbarts::dbartsControl(
+    n.chains = n.chains,
+    n.threads = 1L,
+    n.burn = 5L,
+    n.samples = 7L,
+    verbose = FALSE,
+    updateState = FALSE,
+    seed = rngSeed
+  )
+  dbarts::dbarts(
+    data,
+    control = control,
+    power = 2.0,
+    base = 0.95,
+    forests = list(
+      forest(
+        vars = muVars,
+        n.trees = n.trees,
+        amplitude = student(1),
+        sd = 2 * sd(data@y)
+      ),
+      forest(
+        vars = tauVars,
+        n.trees = n.trees.treatment,
+        base = 0.25,
+        power = 3,
+        basis = basis
+      )
+    )
+  )
 }
 
 toBartCause <- function(x) aperm(x, c(3L, 2L, 1L))
 
 test_that("bcf reproduces a hand-written dbarts driver bitwise (FB0)", {
   set.seed(101)
-  fit <- bcf(y ~ x1 + x2 + x3, data = linearFrame, treatment = z,
-             n.trees = 20L, n.trees.treatment = 10L,
-             n.samples = 7L, n.burn = 5L, n.chains = 2L, n.threads = 1L,
-             verbose = FALSE, seed = 11L)
+  fit <- bcf(
+    y ~ x1 + x2 + x3,
+    data = linearFrame,
+    treatment = z,
+    n.trees = 20L,
+    n.trees.treatment = 10L,
+    n.samples = 7L,
+    n.burn = 5L,
+    n.chains = 2L,
+    n.threads = 1L,
+    verbose = FALSE,
+    seed = 11L
+  )
 
   set.seed(101)
   sampler <- handBCFSampler(linearFrame)
   sampler$sampleTreesFromPrior(updateState = FALSE)
-  burn    <- sampler$run(0L, 5L, updateState = FALSE)
+  burn <- sampler$run(0L, 5L, updateState = FALSE)
   samples <- sampler$run(0L, 7L, updateState = FALSE)
 
-  expect_identical(fit$forests$mu,  toBartCause(samples$forestFits[,1L,,]))
-  expect_identical(fit$forests$tau, toBartCause(samples$forestFits[,2L,,]))
+  expect_identical(fit$forests$mu, toBartCause(samples$forestFits[, 1L, , ]))
+  expect_identical(fit$forests$tau, toBartCause(samples$forestFits[, 2L, , ]))
   expect_identical(unname(fit$glue), unname(toBartCause(samples$glue)))
   expect_identical(fit$mu.hat.obs, toBartCause(samples$train))
   expect_identical(fit$sigma, t(samples$sigma))
   expect_identical(fit$first.sigma, t(burn$sigma))
-  expect_identical(unname(fit$varcount$tau), unname(toBartCause(samples$varcount[,2L,,])))
+  expect_identical(
+    unname(fit$varcount$tau),
+    unname(toBartCause(samples$varcount[, 2L, , ]))
+  )
 
   ## negative half: perturb the sequence and the draws must differ
   set.seed(101)
   perturbed <- handBCFSampler(linearFrame)
   perturbed$sampleTreesFromPrior(updateState = FALSE)
   invisible(perturbed$run(0L, 6L, updateState = FALSE))
-  expect_false(identical(fit$forests$mu,
-                         toBartCause(perturbed$run(0L, 7L, updateState = FALSE)$forestFits[,1L,,])))
+  expect_false(identical(
+    fit$forests$mu,
+    toBartCause(perturbed$run(0L, 7L, updateState = FALSE)$forestFits[, 1L, , ])
+  ))
 })
 
 test_that("bcf gives the cut count and rule to the data and not to the control", {
   fitWith <- function(...) {
     set.seed(101)
-    bcf(y ~ x1 + x2 + x3, data = linearFrame, treatment = z,
-        n.trees = 20L, n.trees.treatment = 10L,
-        n.samples = 7L, n.burn = 5L, n.chains = 1L, n.threads = 1L,
-        verbose = FALSE, seed = 11L, ...)
+    bcf(
+      y ~ x1 + x2 + x3,
+      data = linearFrame,
+      treatment = z,
+      n.trees = 20L,
+      n.trees.treatment = 10L,
+      n.samples = 7L,
+      n.burn = 5L,
+      n.chains = 1L,
+      n.threads = 1L,
+      verbose = FALSE,
+      seed = 11L,
+      ...
+    )
   }
   warned <- character()
   fit <- withCallingHandlers(
@@ -74,7 +139,8 @@ test_that("bcf gives the cut count and rule to the data and not to the control",
     warning = function(w) {
       warned <<- c(warned, conditionMessage(w))
       invokeRestart("muffleWarning")
-    })
+    }
+  )
   expect_identical(warned, character())
   expect_false(identical(fit$mu.hat.obs, fitWith()$mu.hat.obs))
 })
@@ -84,42 +150,71 @@ test_that("the fitted surface reconstructs from mu, tau, glue and the offset (FB
   set.seed(3)
   offsetFrame$off <- rnorm(n.obs)
 
-  fit <- bcf(y ~ x1 + x2 + x3, data = offsetFrame, treatment = z, offset = off,
-             n.trees = 20L, n.samples = 5L, n.burn = 3L, n.chains = 2L,
-             n.threads = 1L, verbose = FALSE, seed = 4L)
+  fit <- bcf(
+    y ~ x1 + x2 + x3,
+    data = offsetFrame,
+    treatment = z,
+    offset = off,
+    n.trees = 20L,
+    n.samples = 5L,
+    n.burn = 3L,
+    n.chains = 2L,
+    n.threads = 1L,
+    verbose = FALSE,
+    seed = 4L
+  )
 
-  a  <- fit$glue[,,"a"]
-  b.0 <- fit$glue[,,"b.0"]
-  b.1 <- fit$glue[,,"b.1"]
+  a <- fit$glue[,, "a"]
+  b.0 <- fit$glue[,, "b.0"]
+  b.1 <- fit$glue[,, "b.1"]
   b.z <- b.cf <- array(0, dim(fit$forests$mu))
   for (i in seq_along(fit$trt)) {
-    b.z[,,i]  <- if (fit$trt[i] == 1) b.1 else b.0
-    b.cf[,,i] <- if (fit$trt[i] == 1) b.0 else b.1
+    b.z[,, i] <- if (fit$trt[i] == 1) b.1 else b.0
+    b.cf[,, i] <- if (fit$trt[i] == 1) b.0 else b.1
   }
-  combined <- fit$response.scale * (as.vector(a) * fit$forests$mu + b.z * fit$forests$tau) +
+  combined <- fit$response.scale *
+    (as.vector(a) * fit$forests$mu + b.z * fit$forests$tau) +
     fit$response.shift
-  offsetArray <- array(rep(fit$data@offset, each = prod(dim(combined)[1:2])), dim(combined))
+  offsetArray <- array(
+    rep(fit$data@offset, each = prod(dim(combined)[1:2])),
+    dim(combined)
+  )
 
   expect_lt(max(abs(combined + offsetArray - fit$mu.hat.obs)), 1e-14)
   expect_gt(max(abs(combined - fit$mu.hat.obs)), 1e-2)
 
   ## flipping the b index moves the surface by exactly response.scale * (b_1-z - b_z) * tau
-  expect_equal(fit$mu.hat.cf,
-               fit$mu.hat.obs + fit$response.scale * (b.cf - b.z) * fit$forests$tau)
+  expect_equal(
+    fit$mu.hat.cf,
+    fit$mu.hat.obs + fit$response.scale * (b.cf - b.z) * fit$forests$tau
+  )
   treated <- fit$trt == 1
   delta <- fit$mu.hat.cf - fit$mu.hat.obs
-  expect_equal(delta[,,treated],
-               (fit$response.scale * as.vector(b.0 - b.1) * fit$forests$tau)[,,treated])
-  expect_equal(delta[,,!treated],
-               (fit$response.scale * as.vector(b.1 - b.0) * fit$forests$tau)[,,!treated])
+  expect_equal(
+    delta[,, treated],
+    (fit$response.scale * as.vector(b.0 - b.1) * fit$forests$tau)[,, treated]
+  )
+  expect_equal(
+    delta[,, !treated],
+    (fit$response.scale * as.vector(b.1 - b.0) * fit$forests$tau)[,, !treated]
+  )
 })
 
 test_that("bartBCF carries the documented structure", {
   set.seed(11)
-  fit <- bcf(y ~ x1 + x2 + x3, data = linearFrame, treatment = z,
-             n.trees = 20L, n.trees.treatment = 10L,
-             n.samples = 7L, n.burn = 5L, n.chains = 2L, n.threads = 1L,
-             verbose = FALSE, seed = 11L)
+  fit <- bcf(
+    y ~ x1 + x2 + x3,
+    data = linearFrame,
+    treatment = z,
+    n.trees = 20L,
+    n.trees.treatment = 10L,
+    n.samples = 7L,
+    n.burn = 5L,
+    n.chains = 2L,
+    n.threads = 1L,
+    verbose = FALSE,
+    seed = 11L
+  )
 
   expect_is(fit, "bartBCF")
   expect_equal(names(fit$forests), c("mu", "tau"))
@@ -144,17 +239,35 @@ test_that("bartBCF carries the documented structure", {
 
   ## one chain drops the leading margin, but sigma stays a matrix
   set.seed(11)
-  fit.1 <- bcf(y ~ x1 + x2 + x3, data = linearFrame, treatment = z, n.trees = 20L,
-               n.samples = 7L, n.burn = 5L, n.chains = 1L, n.threads = 1L,
-               verbose = FALSE, seed = 11L)
+  fit.1 <- bcf(
+    y ~ x1 + x2 + x3,
+    data = linearFrame,
+    treatment = z,
+    n.trees = 20L,
+    n.samples = 7L,
+    n.burn = 5L,
+    n.chains = 1L,
+    n.threads = 1L,
+    verbose = FALSE,
+    seed = 11L
+  )
   expect_equal(dim(fit.1$mu.hat.obs), c(7L, n.obs))
   expect_equal(dim(fit.1$glue), c(7L, 3L))
   expect_equal(dim(fit.1$sigma), c(1L, 7L))
   expect_equal(dim(fit.1$first.sigma), c(1L, 5L))
 
   ## a zero-burn fit has a zero-column first.sigma rather than none
-  fit.0 <- bcf(y ~ x1 + x2 + x3, data = linearFrame, treatment = z, n.trees = 10L,
-               n.samples = 4L, n.burn = 0L, n.chains = 2L, n.threads = 1L, verbose = FALSE)
+  fit.0 <- bcf(
+    y ~ x1 + x2 + x3,
+    data = linearFrame,
+    treatment = z,
+    n.trees = 10L,
+    n.samples = 4L,
+    n.burn = 0L,
+    n.chains = 2L,
+    n.threads = 1L,
+    verbose = FALSE
+  )
   expect_equal(dim(fit.0$first.sigma), c(2L, 0L))
 
   expect_output(print(fit), "Bayesian causal forest")
@@ -163,38 +276,53 @@ test_that("bartBCF carries the documented structure", {
 
 test_that("the treatment and the propensity score are masked out by forest (FB2)", {
   set.seed(5)
-  fit <- bcf(y ~ x1 + x2 + x3, data = linearFrame, treatment = z,
-             p.score = as.vector(testData$p.score),
-             n.trees = 20L, n.samples = 5L, n.burn = 3L, n.chains = 2L,
-             n.threads = 1L, verbose = FALSE, keepSampler = TRUE, seed = 6L)
+  fit <- bcf(
+    y ~ x1 + x2 + x3,
+    data = linearFrame,
+    treatment = z,
+    p.score = as.vector(testData$p.score),
+    n.trees = 20L,
+    n.samples = 5L,
+    n.burn = 3L,
+    n.chains = 2L,
+    n.threads = 1L,
+    verbose = FALSE,
+    keepSampler = TRUE,
+    seed = 6L
+  )
 
   expect_equal(fit$name.p.score, "ps")
   expect_equal(dimnames(fit$varcount$mu)[[3L]], c("x1", "x2", "x3", "z", "ps"))
 
   ## the per-draw container
-  expect_equal(sum(fit$varcount$tau[,,fit$name.p.score]), 0)
-  expect_equal(sum(fit$varcount$tau[,,fit$name.trt]), 0)
-  expect_equal(sum(fit$varcount$mu[,,fit$name.trt]), 0)
-  expect_gt(sum(fit$varcount$mu[,,fit$name.p.score]), 0)
+  expect_equal(sum(fit$varcount$tau[,, fit$name.p.score]), 0)
+  expect_equal(sum(fit$varcount$tau[,, fit$name.trt]), 0)
+  expect_equal(sum(fit$varcount$mu[,, fit$name.trt]), 0)
+  expect_gt(sum(fit$varcount$mu[,, fit$name.p.score]), 0)
   ## and the live read, on the kept sampler; the design order is
   ## (x1, x2, x3, z, ps), so the treatment is column 4 and the score column 5
-  expect_true(all(fit$fit$getForestVariableCounts(2L)[c(4L, 5L),] == 0))
-  expect_true(all(fit$fit$getForestVariableCounts(1L)[4L,] == 0))
-  expect_gt(sum(fit$fit$getForestVariableCounts(2L)[1:3,]), 0)
+  expect_true(all(fit$fit$getForestVariableCounts(2L)[c(4L, 5L), ] == 0))
+  expect_true(all(fit$fit$getForestVariableCounts(1L)[4L, ] == 0))
+  expect_gt(sum(fit$fit$getForestVariableCounts(2L)[1:3, ]), 0)
 
   ## negative half: the same seed with no masks puts counts on both columns
   frame <- linearFrame
   frame$ps <- as.vector(testData$p.score)
-  sampler <- handBCFSampler(frame, n.trees = 20L, n.trees.treatment = 50L, rngSeed = 6L,
-                            extraColumns = "ps",
-                            muVars = c("x1", "x2", "x3", "ps", "z"),
-                            tauVars = c("x1", "x2", "x3", "ps", "z"))
+  sampler <- handBCFSampler(
+    frame,
+    n.trees = 20L,
+    n.trees.treatment = 50L,
+    rngSeed = 6L,
+    extraColumns = "ps",
+    muVars = c("x1", "x2", "x3", "ps", "z"),
+    tauVars = c("x1", "x2", "x3", "ps", "z")
+  )
   sampler$sampleTreesFromPrior(updateState = FALSE)
   invisible(sampler$run(0L, 3L, updateState = FALSE))
   unmasked <- sampler$run(0L, 5L, updateState = FALSE)
-  expect_gt(sum(unmasked$varcount[4L,2L,,]), 0)
-  expect_gt(sum(unmasked$varcount[5L,2L,,]), 0)
-  expect_gt(sum(unmasked$varcount[5L,1L,,]), 0)
+  expect_gt(sum(unmasked$varcount[4L, 2L, , ]), 0)
+  expect_gt(sum(unmasked$varcount[5L, 2L, , ]), 0)
+  expect_gt(sum(unmasked$varcount[5L, 1L, , ]), 0)
 })
 
 test_that("every subset kind reaches the same fit, and the basis covers the full data (FB11)", {
@@ -202,10 +330,21 @@ test_that("every subset kind reaches the same fit, and the basis covers the full
   rownames(namedFrame) <- paste0("r", seq_len(n.obs))
   keep <- seq_len(60L)
 
-  fitBy <- function(subset)
-    bcf(y ~ x1 + x2 + x3, data = namedFrame, treatment = z, subset = subset,
-        n.trees = 10L, n.samples = 3L, n.burn = 2L, n.chains = 1L, n.threads = 1L,
-        verbose = FALSE, seed = 12L)
+  fitBy <- function(subset) {
+    bcf(
+      y ~ x1 + x2 + x3,
+      data = namedFrame,
+      treatment = z,
+      subset = subset,
+      n.trees = 10L,
+      n.samples = 3L,
+      n.burn = 2L,
+      n.chains = 1L,
+      n.threads = 1L,
+      verbose = FALSE,
+      seed = 12L
+    )
+  }
 
   fit.int <- fitBy(keep)
   expect_equal(fit.int$n.obs, 60L)
@@ -219,38 +358,80 @@ test_that("every subset kind reaches the same fit, and the basis covers the full
   expect_equal(fit.chr$n.obs, 60L)
   expect_identical(fit.chr$mu.hat.obs, fit.int$mu.hat.obs)
 
-  mask <- rep(FALSE, n.obs); mask[keep] <- TRUE
+  mask <- rep(FALSE, n.obs)
+  mask[keep] <- TRUE
   fit.lgl <- fitBy(mask)
   expect_equal(fit.lgl$n.obs, 60L)
   expect_identical(fit.lgl$mu.hat.obs, fit.int$mu.hat.obs)
 
   ## man/bartc.Rd's canonical workflow: refit under a common support rule, then
   ## refit on the logical subset it produces
-  base <- bartc(y, z, x, data = testData, method.rsp = "bcf", method.trt = "glm",
-                n.trees = 10L, n.samples = 5L, n.burn = 3L, n.chains = 2L,
-                n.threads = 1L, verbose = FALSE)
+  base <- bartc(
+    y,
+    z,
+    x,
+    data = testData,
+    method.rsp = "bcf",
+    method.trt = "glm",
+    n.trees = 10L,
+    n.samples = 5L,
+    n.burn = 3L,
+    n.chains = 2L,
+    n.threads = 1L,
+    verbose = FALSE
+  )
   cut <- refit(base, commonSup.rule = "sd")
-  onSupport <- bartc(y, z, x, data = testData, subset = cut$commonSup.sub,
-                     method.rsp = "bcf", method.trt = "glm",
-                     n.trees = 10L, n.samples = 5L, n.burn = 3L, n.chains = 2L,
-                     n.threads = 1L, verbose = FALSE)
+  onSupport <- bartc(
+    y,
+    z,
+    x,
+    data = testData,
+    subset = cut$commonSup.sub,
+    method.rsp = "bcf",
+    method.trt = "glm",
+    n.trees = 10L,
+    n.samples = 5L,
+    n.burn = 3L,
+    n.chains = 2L,
+    n.threads = 1L,
+    verbose = FALSE
+  )
   expect_equal(length(onSupport$trt), sum(cut$commonSup.sub))
 
   ## the basis contract bcf() hands its treatment basis over under: one covering
   ## the data before 'subset' is restricted to the kept rows, and one already at
   ## the kept-row count is refused loudly rather than aligned by position
-  keptData <- dbarts::dbartsData(y ~ x1 + x2 + x3 + z, data = namedFrame, subset = keep,
-                                 keep.data = FALSE)
-  oneBasis <- function(basis)
-    dbarts::dbarts(keptData, control = dbarts::dbartsControl(n.chains = 1L, n.threads = 1L,
-                                                             verbose = FALSE),
-                   forests = list(forest(vars = c("x1", "x2", "x3")),
-                                  forest(vars = c("x1", "x2", "x3"), basis = basis)))
+  keptData <- dbarts::dbartsData(
+    y ~ x1 + x2 + x3 + z,
+    data = namedFrame,
+    subset = keep,
+    keep.data = FALSE
+  )
+  oneBasis <- function(basis) {
+    dbarts::dbarts(
+      keptData,
+      control = dbarts::dbartsControl(
+        n.chains = 1L,
+        n.threads = 1L,
+        verbose = FALSE
+      ),
+      forests = list(
+        forest(vars = c("x1", "x2", "x3")),
+        forest(vars = c("x1", "x2", "x3"), basis = basis)
+      )
+    )
+  }
   expect_is(oneBasis(factor(namedFrame$z, levels = c(0, 1))), "dbartsSampler")
-  expect_error(oneBasis(factor(namedFrame$z[keep], levels = c(0, 1))),
-               paste0("it has ", length(keep), " rows and the data ", n.obs), fixed = TRUE)
+  expect_error(
+    oneBasis(factor(namedFrame$z[keep], levels = c(0, 1))),
+    paste0("it has ", length(keep), " rows and the data ", n.obs),
+    fixed = TRUE
+  )
   ## a subset that loses an arm is refused by name
-  expect_error(fitBy(which(namedFrame$z == 1)), "treatment arm with no observations")
+  expect_error(
+    fitBy(which(namedFrame$z == 1)),
+    "treatment arm with no observations"
+  )
   expect_error(fitBy(c("r1", "nope")), "names rows not present in the data")
 })
 
@@ -259,69 +440,177 @@ test_that("a missing response is refused rather than dropped (FB4)", {
   missFrame$y[seq_len(5L)] <- NA
 
   expect_error(
-    bcf(y ~ x1 + x2 + x3, data = missFrame, treatment = z, n.trees = 5L,
-        n.samples = 3L, n.burn = 2L, n.chains = 1L, verbose = FALSE),
-    "cannot be fit with missing response values")
+    bcf(
+      y ~ x1 + x2 + x3,
+      data = missFrame,
+      treatment = z,
+      n.trees = 5L,
+      n.samples = 3L,
+      n.burn = 2L,
+      n.chains = 1L,
+      verbose = FALSE
+    ),
+    "cannot be fit with missing response values"
+  )
 
   missData <- testData
   missData$y[seq_len(5L)] <- NA
   expect_error(
-    bartc(y, z, x, data = missData, method.rsp = "bcf", method.trt = "glm",
-          n.samples = 3L, n.burn = 2L, n.chains = 1L, verbose = FALSE),
-    "cannot fit with missing response values")
+    bartc(
+      y,
+      z,
+      x,
+      data = missData,
+      method.rsp = "bcf",
+      method.trt = "glm",
+      n.samples = 3L,
+      n.burn = 2L,
+      n.chains = 1L,
+      verbose = FALSE
+    ),
+    "cannot fit with missing response values"
+  )
 
   ## the same data under 'bart' fits
-  expect_is(bartc(y, z, x, data = missData, method.rsp = "bart", method.trt = "glm",
-                  n.trees = 7L, n.samples = 3L, n.burn = 2L, n.chains = 1L,
-                  n.threads = 1L, verbose = FALSE),
-            "bartcFit")
+  expect_is(
+    bartc(
+      y,
+      z,
+      x,
+      data = missData,
+      method.rsp = "bart",
+      method.trt = "glm",
+      n.trees = 7L,
+      n.samples = 3L,
+      n.burn = 2L,
+      n.chains = 1L,
+      n.threads = 1L,
+      verbose = FALSE
+    ),
+    "bartcFit"
+  )
 })
 
 test_that("predict refuses on both surfaces, naming the replay door (FB5)", {
-  fit <- bcf(y ~ x1 + x2 + x3, data = linearFrame, treatment = z, n.trees = 10L,
-             n.samples = 3L, n.burn = 2L, n.chains = 2L, n.threads = 1L, verbose = FALSE)
+  fit <- bcf(
+    y ~ x1 + x2 + x3,
+    data = linearFrame,
+    treatment = z,
+    n.trees = 10L,
+    n.samples = 3L,
+    n.burn = 2L,
+    n.chains = 2L,
+    n.threads = 1L,
+    verbose = FALSE
+  )
   expect_error(predict(fit, linearFrame), "per-forest saved-tree replay")
 
-  bartcBCF <- bartc(y, z, x, data = testData, method.rsp = "bcf", method.trt = "glm",
-                    n.trees = 10L, n.samples = 3L, n.burn = 2L, n.chains = 2L,
-                    n.threads = 1L, verbose = FALSE)
+  bartcBCF <- bartc(
+    y,
+    z,
+    x,
+    data = testData,
+    method.rsp = "bcf",
+    method.trt = "glm",
+    n.trees = 10L,
+    n.samples = 3L,
+    n.burn = 2L,
+    n.chains = 2L,
+    n.threads = 1L,
+    verbose = FALSE
+  )
   expect_error(predict(bartcBCF, testData$x), "per-forest saved-tree replay")
 })
 
 test_that("a binary response is linked last and reports no sigma (FB7)", {
-  source(system.file("common", "binaryData.R", package = "bartCause"), local = TRUE)
-  binaryFrame <- with(testData, data.frame(y = y, z = z, x1 = x[,1], x2 = x[,2], x3 = x[,3]))
+  source(
+    system.file("common", "binaryData.R", package = "bartCause"),
+    local = TRUE
+  )
+  binaryFrame <- with(
+    testData,
+    data.frame(y = y, z = z, x1 = x[, 1], x2 = x[, 2], x3 = x[, 3])
+  )
 
-  fit <- bcf(y ~ x1 + x2 + x3, data = binaryFrame, treatment = z, n.trees = 20L,
-             n.samples = 5L, n.burn = 3L, n.chains = 2L, n.threads = 1L, verbose = FALSE)
+  fit <- bcf(
+    y ~ x1 + x2 + x3,
+    data = binaryFrame,
+    treatment = z,
+    n.trees = 20L,
+    n.samples = 5L,
+    n.burn = 3L,
+    n.chains = 2L,
+    n.threads = 1L,
+    verbose = FALSE
+  )
 
   expect_equal(fit$family, "probit")
   expect_null(fit$sigma)
   expect_null(fit$first.sigma)
   expect_true(all(fit$mu.hat.obs > 0 & fit$mu.hat.obs < 1))
   expect_true(all(fit$mu.hat.cf > 0 & fit$mu.hat.cf < 1))
-  expect_error(extract(fit, "sigma"), "does not have a residual standard deviation")
+  expect_error(
+    extract(fit, "sigma"),
+    "does not have a residual standard deviation"
+  )
 
-  bartcBCF <- bartc(y, z, x, data = testData, method.rsp = "bcf", method.trt = "glm",
-                    n.trees = 20L, n.samples = 5L, n.burn = 3L, n.chains = 2L,
-                    n.threads = 1L, verbose = FALSE)
+  bartcBCF <- bartc(
+    y,
+    z,
+    x,
+    data = testData,
+    method.rsp = "bcf",
+    method.trt = "glm",
+    n.trees = 20L,
+    n.samples = 5L,
+    n.burn = 3L,
+    n.chains = 2L,
+    n.threads = 1L,
+    verbose = FALSE
+  )
   expect_true(bartCause:::responseIsBinary(bartcBCF))
-  expect_error(extract(bartcBCF, "sigma"), "binary response model does not have")
+  expect_error(
+    extract(bartcBCF, "sigma"),
+    "binary response model does not have"
+  )
 
-  logit <- bcf(y ~ x1 + x2 + x3, data = binaryFrame, treatment = z, n.trees = 20L,
-               n.samples = 5L, n.burn = 3L, n.chains = 2L, n.threads = 1L, verbose = FALSE,
-               family = "logistic")
+  logit <- bcf(
+    y ~ x1 + x2 + x3,
+    data = binaryFrame,
+    treatment = z,
+    n.trees = 20L,
+    n.samples = 5L,
+    n.burn = 3L,
+    n.chains = 2L,
+    n.threads = 1L,
+    verbose = FALSE,
+    family = "logistic"
+  )
   expect_equal(logit$family, "logistic")
   expect_null(logit$sigma)
   expect_null(logit$first.sigma)
   expect_true(all(logit$mu.hat.obs > 0 & logit$mu.hat.obs < 1))
-  expect_error(extract(logit, "sigma"), "does not have a residual standard deviation")
+  expect_error(
+    extract(logit, "sigma"),
+    "does not have a residual standard deviation"
+  )
 })
 
 test_that("plot_sigma reads a bcf fit's per-chain sigma (FB10)", {
-  fit <- bartc(y, z, x, data = testData, method.rsp = "bcf", method.trt = "glm",
-               n.trees = 15L, n.samples = 5L, n.burn = 3L, n.chains = 2L,
-               n.threads = 1L, verbose = FALSE)
+  fit <- bartc(
+    y,
+    z,
+    x,
+    data = testData,
+    method.rsp = "bcf",
+    method.trt = "glm",
+    n.trees = 15L,
+    n.samples = 5L,
+    n.burn = 3L,
+    n.chains = 2L,
+    n.threads = 1L,
+    verbose = FALSE
+  )
   expect_equal(dim(fit$fit.rsp$first.sigma), c(2L, 3L))
   expect_equal(dim(fit$fit.rsp$sigma), c(2L, 5L))
 
@@ -335,21 +624,44 @@ test_that("plot_sigma reads a bcf fit's per-chain sigma (FB10)", {
   expect_error(suppressWarnings(plot_sigma(broken)))
 
   ## third leg: a zero-burn fit still plots
-  zeroBurn <- bartc(y, z, x, data = testData, method.rsp = "bcf", method.trt = "glm",
-                    n.trees = 15L, n.samples = 5L, n.burn = 0L, n.chains = 2L,
-                    n.threads = 1L, verbose = FALSE)
+  zeroBurn <- bartc(
+    y,
+    z,
+    x,
+    data = testData,
+    method.rsp = "bcf",
+    method.trt = "glm",
+    n.trees = 15L,
+    n.samples = 5L,
+    n.burn = 0L,
+    n.chains = 2L,
+    n.threads = 1L,
+    verbose = FALSE
+  )
   expect_equal(dim(zeroBurn$fit.rsp$first.sigma), c(2L, 0L))
   expect_silent(plot_sigma(zeroBurn))
 })
 
 test_that("the bartBCF accessors return the documented quantities", {
   set.seed(7)
-  fit <- bcf(y ~ x1 + x2 + x3, data = linearFrame, treatment = z, n.trees = 15L,
-             n.samples = 5L, n.burn = 3L, n.chains = 2L, n.threads = 1L,
-             verbose = FALSE, seed = 8L)
+  fit <- bcf(
+    y ~ x1 + x2 + x3,
+    data = linearFrame,
+    treatment = z,
+    n.trees = 15L,
+    n.samples = 5L,
+    n.burn = 3L,
+    n.chains = 2L,
+    n.threads = 1L,
+    verbose = FALSE,
+    seed = 8L
+  )
 
   expect_equal(dim(extract(fit, "mu.obs")), c(10L, n.obs))
-  expect_identical(extract(fit, "mu.obs", combineChains = FALSE), fit$mu.hat.obs)
+  expect_identical(
+    extract(fit, "mu.obs", combineChains = FALSE),
+    fit$mu.hat.obs
+  )
   expect_equal(dim(extract(fit, "glue")), c(10L, 3L))
   expect_equal(length(extract(fit, "sigma")), 10L)
   expect_identical(extract(fit, "mu", combineChains = FALSE), fit$forests$mu)
@@ -357,17 +669,25 @@ test_that("the bartBCF accessors return the documented quantities", {
 
   ## icate is response.scale * (b.1 - b.0) * tau, which on a gaussian fit is
   ## exactly mu.1 - mu.0
-  expect_equal(extract(fit, "icate"), extract(fit, "mu.1") - extract(fit, "mu.0"))
+  expect_equal(
+    extract(fit, "icate"),
+    extract(fit, "mu.1") - extract(fit, "mu.0")
+  )
   ## and mu.1/mu.0 recover the observed surface where the condition was observed
   mu.1 <- extract(fit, "mu.1", combineChains = FALSE)
-  expect_equal(mu.1[,,fit$trt == 1], fit$mu.hat.obs[,,fit$trt == 1])
-  expect_equal(mu.1[,,fit$trt == 0], fit$mu.hat.cf[,,fit$trt == 0])
+  expect_equal(mu.1[,, fit$trt == 1], fit$mu.hat.obs[,, fit$trt == 1])
+  expect_equal(mu.1[,, fit$trt == 0], fit$mu.hat.cf[,, fit$trt == 0])
 
   expect_true(is.list(extract(fit, "varcount")))
   expect_equal(names(extract(fit, "varcount")), c("mu", "tau"))
-  expect_identical(extract(fit, "varcount", forest = "tau", combineChains = FALSE),
-                   fit$varcount$tau)
-  expect_error(extract(fit, "mu", forest = "tau"), "applies only to type = 'varcount'")
+  expect_identical(
+    extract(fit, "varcount", forest = "tau", combineChains = FALSE),
+    fit$varcount$tau
+  )
+  expect_error(
+    extract(fit, "mu", forest = "tau"),
+    "applies only to type = 'varcount'"
+  )
   expect_error(extract(fit, "not-a-type"), "type must be in")
 
   expect_equal(fitted(fit, "mu.obs"), apply(fit$mu.hat.obs, 3L, mean))
@@ -378,42 +698,107 @@ test_that("the bartBCF accessors return the documented quantities", {
 })
 
 test_that("bcf refuses what it cannot express", {
-  expect_error(bcf(y ~ x1 + x2 + x3, data = linearFrame, treatment = z,
-                   mu.blocks = dbarts::dbartsForests$blocks(c("x1", "x2"))),
-               "prognostic-forest block partition is not supported")
-  expect_error(bcf(y ~ x1 + x2 + x3, data = linearFrame, treatment = z,
-                   blocks = dbarts::dbartsForests$blocks(c("x1", "x2"))),
-               "prognostic-forest block partition is not supported")
-  expect_error(bcf(y ~ x1 + x2 + x3, data = linearFrame, treatment = z,
-                   moderators = c("x1", "z"), n.trees = 5L, n.samples = 2L,
-                   n.burn = 1L, n.chains = 1L, verbose = FALSE),
-               "'moderators' cannot include 'z'")
-  expect_error(bcf(y ~ x1 + x2 + x3, data = linearFrame, treatment = z,
-                   moderators = "not-a-column", n.trees = 5L, n.samples = 2L,
-                   n.burn = 1L, n.chains = 1L, verbose = FALSE),
-               "names columns not in the design")
-  expect_error(bcf(y ~ x1 + x2 + x3, data = linearFrame),
-               "'treatment' variable must be specified")
-  expect_error(bcf(y ~ x1 + x2 + x3, data = linearFrame, treatment = x1,
-                   n.trees = 5L, n.samples = 2L, n.burn = 1L, n.chains = 1L,
-                   verbose = FALSE),
-               "must be a binary treatment coded 0 and 1")
-  expect_error(bcf(y ~ x1 + x2 + x3, data = linearFrame, treatment = z,
-                   forests = list()),
-               "is set by bcf\\(\\) itself")
+  expect_error(
+    bcf(
+      y ~ x1 + x2 + x3,
+      data = linearFrame,
+      treatment = z,
+      mu.blocks = dbarts::dbartsForests$blocks(c("x1", "x2"))
+    ),
+    "prognostic-forest block partition is not supported"
+  )
+  expect_error(
+    bcf(
+      y ~ x1 + x2 + x3,
+      data = linearFrame,
+      treatment = z,
+      blocks = dbarts::dbartsForests$blocks(c("x1", "x2"))
+    ),
+    "prognostic-forest block partition is not supported"
+  )
+  expect_error(
+    bcf(
+      y ~ x1 + x2 + x3,
+      data = linearFrame,
+      treatment = z,
+      moderators = c("x1", "z"),
+      n.trees = 5L,
+      n.samples = 2L,
+      n.burn = 1L,
+      n.chains = 1L,
+      verbose = FALSE
+    ),
+    "'moderators' cannot include 'z'"
+  )
+  expect_error(
+    bcf(
+      y ~ x1 + x2 + x3,
+      data = linearFrame,
+      treatment = z,
+      moderators = "not-a-column",
+      n.trees = 5L,
+      n.samples = 2L,
+      n.burn = 1L,
+      n.chains = 1L,
+      verbose = FALSE
+    ),
+    "names columns not in the design"
+  )
+  expect_error(
+    bcf(y ~ x1 + x2 + x3, data = linearFrame),
+    "'treatment' variable must be specified"
+  )
+  expect_error(
+    bcf(
+      y ~ x1 + x2 + x3,
+      data = linearFrame,
+      treatment = x1,
+      n.trees = 5L,
+      n.samples = 2L,
+      n.burn = 1L,
+      n.chains = 1L,
+      verbose = FALSE
+    ),
+    "must be a binary treatment coded 0 and 1"
+  )
+  expect_error(
+    bcf(y ~ x1 + x2 + x3, data = linearFrame, treatment = z, forests = list()),
+    "is set by bcf\\(\\) itself"
+  )
   ## 'bases' is no argument of dbarts or its control, so it is named as unused
   ## like any other, not as one bcf() sets itself
-  expect_warning(bcf(y ~ x1 + x2 + x3, data = linearFrame, treatment = z, bases = 1,
-                     n.trees = 5L, n.samples = 2L, n.burn = 1L, n.chains = 1L, n.threads = 1L,
-                     verbose = FALSE),
-                 "bases")
+  expect_warning(
+    bcf(
+      y ~ x1 + x2 + x3,
+      data = linearFrame,
+      treatment = z,
+      bases = 1,
+      n.trees = 5L,
+      n.samples = 2L,
+      n.burn = 1L,
+      n.chains = 1L,
+      n.threads = 1L,
+      verbose = FALSE
+    ),
+    "bases"
+  )
 })
 
 test_that("moderators restrict the treatment forest and nothing else", {
   set.seed(9)
-  fit <- bcf(y ~ x1 + x2 + x3, data = linearFrame, treatment = z, moderators = "x1",
-             n.trees = 15L, n.samples = 5L, n.burn = 3L, n.chains = 2L,
-             n.threads = 1L, verbose = FALSE, seed = 10L)
+  fit <- bcf(
+    y ~ x1 + x2 + x3,
+    data = linearFrame,
+    treatment = z,
+    moderators = "x1",
+    n.trees = 15L,
+    n.samples = 5L,
+    n.burn = 3L,
+    n.chains = 2L,
+    n.threads = 1L,
+    verbose = FALSE,
+    seed = 10L
+  )
   tauCounts <- apply(fit$varcount$tau, 3L, sum)
   expect_gt(tauCounts[["x1"]], 0)
   expect_equal(unname(tauCounts[c("x2", "x3", "z")]), c(0, 0, 0))
@@ -423,14 +808,22 @@ test_that("moderators restrict the treatment forest and nothing else", {
 })
 
 test_that("bcf takes an x/y interface as bart does", {
-  fit <- bcf(testData$x, testData$y, treatment = testData$z,
-             p.score = as.vector(testData$p.score),
-             n.trees = 15L, n.samples = 4L, n.burn = 3L, n.chains = 2L,
-             n.threads = 1L, verbose = FALSE)
+  fit <- bcf(
+    testData$x,
+    testData$y,
+    treatment = testData$z,
+    p.score = as.vector(testData$p.score),
+    n.trees = 15L,
+    n.samples = 4L,
+    n.burn = 3L,
+    n.chains = 2L,
+    n.threads = 1L,
+    verbose = FALSE
+  )
   expect_equal(dimnames(fit$varcount$mu)[[3L]], c("V1", "V2", "V3", "z", "ps"))
   expect_equal(fit$name.trt, "z")
   expect_equal(fit$name.p.score, "ps")
-  expect_equal(sum(fit$varcount$tau[,,"ps"]), 0)
+  expect_equal(sum(fit$varcount$tau[,, "ps"]), 0)
   expect_equal(dim(fit$mu.hat.obs), c(2L, 4L, n.obs))
 })
 
@@ -440,28 +833,54 @@ test_that("bcf's default n.threads is capped at n.chains (dbarts dec-B115)", {
   # n.chains (M)" out of dbartsControl. Two chains keep the default at no more
   # than two threads.
   expect_no_warning(
-    bcf(y ~ x1 + x2 + x3, data = linearFrame, treatment = z,
-        n.trees = 5L, n.samples = 3L, n.burn = 2L, n.chains = 2L, verbose = FALSE),
+    bcf(
+      y ~ x1 + x2 + x3,
+      data = linearFrame,
+      treatment = z,
+      n.trees = 5L,
+      n.samples = 3L,
+      n.burn = 2L,
+      n.chains = 2L,
+      verbose = FALSE
+    ),
     message = "n.threads.*exceeds n.chains"
   )
 })
 
 test_that("tau.interactions resolves by bare name, including through a wrapper's dots", {
-  fit <- bcf(y ~ x1 + x2 + x3, data = linearFrame, treatment = z,
-             tau.interactions = interactions(max.order = 1),
-             n.trees = 5L, n.trees.treatment = 5L,
-             n.samples = 3L, n.burn = 2L, n.chains = 1L, n.threads = 1L,
-             verbose = FALSE, seed = 11L)
+  fit <- bcf(
+    y ~ x1 + x2 + x3,
+    data = linearFrame,
+    treatment = z,
+    tau.interactions = interactions(max.order = 1),
+    n.trees = 5L,
+    n.trees.treatment = 5L,
+    n.samples = 3L,
+    n.burn = 2L,
+    n.chains = 1L,
+    n.threads = 1L,
+    verbose = FALSE,
+    seed = 11L
+  )
   expect_true(inherits(fit, "bartBCF"))
 
   # dbarts::dbartsForests$interactions built the same constraint ahead of
   # the call, as a value, is the same fit
   set.seed(11L)
-  fit.value <- bcf(y ~ x1 + x2 + x3, data = linearFrame, treatment = z,
-                   tau.interactions = dbarts::dbartsForests$interactions(max.order = 1),
-                   n.trees = 5L, n.trees.treatment = 5L,
-                   n.samples = 3L, n.burn = 2L, n.chains = 1L, n.threads = 1L,
-                   verbose = FALSE, seed = 11L)
+  fit.value <- bcf(
+    y ~ x1 + x2 + x3,
+    data = linearFrame,
+    treatment = z,
+    tau.interactions = dbarts::dbartsForests$interactions(max.order = 1),
+    n.trees = 5L,
+    n.trees.treatment = 5L,
+    n.samples = 3L,
+    n.burn = 2L,
+    n.chains = 1L,
+    n.threads = 1L,
+    verbose = FALSE,
+    seed = 11L
+  )
   expect_equal(fit.value$varcount, fit$varcount)
 
   # a bare call written inside bcf()'s own arguments has to survive an extra
@@ -472,64 +891,128 @@ test_that("tau.interactions resolves by bare name, including through a wrapper's
   # just how bcf()'s own column resolution reads a forwarded argument.
   z <- linearFrame$z
   wrapper <- function(...) bcf(...)
-  fit.wrapped <- wrapper(y ~ x1 + x2 + x3, data = linearFrame, treatment = z,
-                        tau.interactions = interactions(max.order = 1),
-                        n.trees = 5L, n.trees.treatment = 5L,
-                        n.samples = 3L, n.burn = 2L, n.chains = 1L, n.threads = 1L,
-                        verbose = FALSE, seed = 11L)
+  fit.wrapped <- wrapper(
+    y ~ x1 + x2 + x3,
+    data = linearFrame,
+    treatment = z,
+    tau.interactions = interactions(max.order = 1),
+    n.trees = 5L,
+    n.trees.treatment = 5L,
+    n.samples = 3L,
+    n.burn = 2L,
+    n.chains = 1L,
+    n.threads = 1L,
+    verbose = FALSE,
+    seed = 11L
+  )
   expect_true(inherits(fit.wrapped, "bartBCF"))
   # dimnames differ here: bcf()'s own column-naming falls back to a dots
   # position ('..N') rather than 'z' when 'treatment' arrives forwarded,
   # unrelated to interactions/blocks resolution - only the values matter
-  dropDimnames <- function(x) { dimnames(x) <- NULL; x }
-  expect_equal(lapply(fit.wrapped$varcount, dropDimnames),
-               lapply(fit$varcount, dropDimnames))
+  dropDimnames <- function(x) {
+    dimnames(x) <- NULL
+    x
+  }
+  expect_equal(
+    lapply(fit.wrapped$varcount, dropDimnames),
+    lapply(fit$varcount, dropDimnames)
+  )
 
   # the constraint genuinely reaches dbarts's own validation, rather than
   # being silently dropped
   expect_error(
-    bcf(y ~ x1 + x2 + x3, data = linearFrame, treatment = z,
-        tau.interactions = interactions(max.order = 0L),
-        n.trees = 5L, n.samples = 2L, n.burn = 1L, n.chains = 1L,
-        n.threads = 1L, verbose = FALSE),
-    "max.order")
+    bcf(
+      y ~ x1 + x2 + x3,
+      data = linearFrame,
+      treatment = z,
+      tau.interactions = interactions(max.order = 0L),
+      n.trees = 5L,
+      n.samples = 2L,
+      n.burn = 1L,
+      n.chains = 1L,
+      n.threads = 1L,
+      verbose = FALSE
+    ),
+    "max.order"
+  )
 })
 
 test_that("extract keeps a length-1 chain margin at one chain and none when combined (dec-A79)", {
   n.obs <- nrow(linearFrame)
   set.seed(102)
-  fit <- bcf(y ~ x1 + x2 + x3, data = linearFrame, treatment = z,
-             n.trees = 20L, n.trees.treatment = 10L,
-             n.samples = 7L, n.burn = 5L, n.chains = 1L, n.threads = 1L, verbose = FALSE,
-             combineChains = FALSE)
-  for (type in c("mu.obs", "mu.cf", "mu.1", "mu.0", "icate", "mu", "tau"))
-    expect_equal(dim(extract(fit, type, combineChains = FALSE)), c(1L, 7L, n.obs), label = type)
+  fit <- bcf(
+    y ~ x1 + x2 + x3,
+    data = linearFrame,
+    treatment = z,
+    n.trees = 20L,
+    n.trees.treatment = 10L,
+    n.samples = 7L,
+    n.burn = 5L,
+    n.chains = 1L,
+    n.threads = 1L,
+    verbose = FALSE,
+    combineChains = FALSE
+  )
+  for (type in c("mu.obs", "mu.cf", "mu.1", "mu.0", "icate", "mu", "tau")) {
+    expect_equal(
+      dim(extract(fit, type, combineChains = FALSE)),
+      c(1L, 7L, n.obs),
+      label = type
+    )
+  }
   expect_equal(dim(extract(fit, "glue", combineChains = FALSE)), c(1L, 7L, 3L))
   expect_equal(dim(extract(fit, "sigma", combineChains = FALSE)), c(1L, 7L))
-  for (v in extract(fit, "varcount", combineChains = FALSE)) expect_equal(dim(v)[1:2], c(1L, 7L))
+  for (v in extract(fit, "varcount", combineChains = FALSE)) {
+    expect_equal(dim(v)[1:2], c(1L, 7L))
+  }
   expect_equal(dim(extract(fit, "mu.obs", combineChains = TRUE)), c(7L, n.obs))
   expect_null(dim(extract(fit, "sigma", combineChains = TRUE)))
   expect_equal(length(extract(fit, "sigma", combineChains = TRUE)), 7L)
   expect_equal(length(fitted(fit, "icate")), n.obs)
   expect_equal(dim(fit$mu.hat.obs), c(7L, n.obs))
 
-  fit2 <- bcf(y ~ x1 + x2 + x3, data = linearFrame, treatment = z,
-              n.trees = 20L, n.trees.treatment = 10L,
-              n.samples = 7L, n.burn = 5L, n.chains = 2L, n.threads = 1L, verbose = FALSE)
-  expect_equal(dim(extract(fit2, "icate", combineChains = FALSE)), c(2L, 7L, n.obs))
+  fit2 <- bcf(
+    y ~ x1 + x2 + x3,
+    data = linearFrame,
+    treatment = z,
+    n.trees = 20L,
+    n.trees.treatment = 10L,
+    n.samples = 7L,
+    n.burn = 5L,
+    n.chains = 2L,
+    n.threads = 1L,
+    verbose = FALSE
+  )
+  expect_equal(
+    dim(extract(fit2, "icate", combineChains = FALSE)),
+    c(2L, 7L, n.obs)
+  )
   expect_equal(dim(extract(fit2, "sigma", combineChains = FALSE)), c(2L, 7L))
   expect_equal(dim(extract(fit2, "icate")), c(14L, n.obs))
   expect_equal(length(extract(fit2, "sigma")), 14L)
 })
 
 test_that("update.a and update.b are read as flags", {
-  fitFlag <- function(...)
-    bcf(y ~ x1 + x2 + x3, data = linearFrame, treatment = z, n.trees = 5L,
-        n.samples = 3L, n.burn = 2L, n.chains = 1L, verbose = FALSE, ...)
+  fitFlag <- function(...) {
+    bcf(
+      y ~ x1 + x2 + x3,
+      data = linearFrame,
+      treatment = z,
+      n.trees = 5L,
+      n.samples = 3L,
+      n.burn = 2L,
+      n.chains = 1L,
+      verbose = FALSE,
+      ...
+    )
+  }
 
   expect_error(fitFlag(update.a = NA), "'update.a' must be TRUE or FALSE")
   expect_error(fitFlag(update.a = "yes"), "'update.a' must be TRUE or FALSE")
-  expect_error(fitFlag(update.b = c(TRUE, FALSE)), "'update.b' must be TRUE or FALSE")
+  expect_error(
+    fitFlag(update.b = c(TRUE, FALSE)),
+    "'update.b' must be TRUE or FALSE"
+  )
 
   ## 0 and 1 are taken as FALSE and TRUE, and NULL as not stated
   expect_s3_class(fitFlag(update.a = 0, update.b = 1), "bartBCF")
@@ -539,23 +1022,78 @@ test_that("update.a and update.b are read as flags", {
 
 test_that("bcf refuses k, which R once matched to keepSampler, by name and before any value is read", {
   message <- "'k' is not an argument of bcf: bcf sets its forests' prior size with sd.control and sd.moderate"
-  fitK <- function(...)
-    bcf(y ~ x1 + x2 + x3, data = linearFrame, treatment = z, n.trees = 5L,
-        n.samples = 3L, n.burn = 2L, n.chains = 1L, verbose = FALSE, ...)
+  fitK <- function(...) {
+    bcf(
+      y ~ x1 + x2 + x3,
+      data = linearFrame,
+      treatment = z,
+      n.trees = 5L,
+      n.samples = 3L,
+      n.burn = 2L,
+      n.chains = 1L,
+      verbose = FALSE,
+      ...
+    )
+  }
   expect_error(fitK(k = 3), message, fixed = TRUE)
   ## a prior written as k is never evaluated, so no chi() is looked for
   expect_error(fitK(k = chi(1.25, Inf)), message, fixed = TRUE)
   wrapper <- function(...) fitK(...)
   expect_error(wrapper(k = 3), message, fixed = TRUE)
-  expect_error(bartc(y, z, x1 + x2, data = linearFrame, method.rsp = "bcf", k = 3, n.trees = 5L, n.samples = 3L,
-                     n.burn = 2L, n.chains = 1L, n.threads = 1L, verbose = FALSE),
-               message, fixed = TRUE)
-  expect_error(bartc(y, z, x1 + x2, data = linearFrame, method.rsp = "bcf", k = chi(1.25, Inf), n.trees = 5L,
-                     n.samples = 3L, n.burn = 2L, n.chains = 1L, n.threads = 1L, verbose = FALSE),
-               message, fixed = TRUE)
-  expect_error(bartc(y, z, x1 + x2, data = linearFrame, method.rsp = "bcf", args.rsp = list(k = 3), n.trees = 5L,
-                     n.samples = 3L, n.burn = 2L, n.chains = 1L, n.threads = 1L, verbose = FALSE),
-               message, fixed = TRUE)
+  expect_error(
+    bartc(
+      y,
+      z,
+      x1 + x2,
+      data = linearFrame,
+      method.rsp = "bcf",
+      k = 3,
+      n.trees = 5L,
+      n.samples = 3L,
+      n.burn = 2L,
+      n.chains = 1L,
+      n.threads = 1L,
+      verbose = FALSE
+    ),
+    message,
+    fixed = TRUE
+  )
+  expect_error(
+    bartc(
+      y,
+      z,
+      x1 + x2,
+      data = linearFrame,
+      method.rsp = "bcf",
+      k = chi(1.25, Inf),
+      n.trees = 5L,
+      n.samples = 3L,
+      n.burn = 2L,
+      n.chains = 1L,
+      n.threads = 1L,
+      verbose = FALSE
+    ),
+    message,
+    fixed = TRUE
+  )
+  expect_error(
+    bartc(
+      y,
+      z,
+      x1 + x2,
+      data = linearFrame,
+      method.rsp = "bcf",
+      args.rsp = list(k = 3),
+      n.trees = 5L,
+      n.samples = 3L,
+      n.burn = 2L,
+      n.chains = 1L,
+      n.threads = 1L,
+      verbose = FALSE
+    ),
+    message,
+    fixed = TRUE
+  )
   ## keepSampler is matched by its full name only
   expect_true(inherits(fitK(keepSampler = TRUE)$fit, "dbartsSampler"))
   expect_warning(partial <- fitK(keepSamp = TRUE), "keepSamp")
@@ -563,19 +1101,35 @@ test_that("bcf refuses k, which R once matched to keepSampler, by name and befor
 })
 
 test_that("a held prognostic forest takes bcf's size and b.prior.variance is refused", {
-  fitHeld <- function(...)
-    bcf(y ~ x1 + x2 + x3, data = linearFrame, treatment = z, n.trees = 5L,
-        n.samples = 3L, n.burn = 2L, n.chains = 1L, verbose = FALSE,
-        keepSampler = TRUE, ...)
+  fitHeld <- function(...) {
+    bcf(
+      y ~ x1 + x2 + x3,
+      data = linearFrame,
+      treatment = z,
+      n.trees = 5L,
+      n.samples = 3L,
+      n.burn = 2L,
+      n.chains = 1L,
+      verbose = FALSE,
+      keepSampler = TRUE,
+      ...
+    )
+  }
 
-  expect_error(fitHeld(b.prior.variance = 1),
-               "'b.prior.variance' is no longer an argument", fixed = TRUE)
+  expect_error(
+    fitHeld(b.prior.variance = 1),
+    "'b.prior.variance' is no longer an argument",
+    fixed = TRUE
+  )
   ## held, sd.control not given: 2 sd(y), held exactly
   held <- fitHeld(update.a = FALSE)$fit$getLeafPrior(1L)
   expect_equal(held$sd, 2 * sd(linearFrame$y), tolerance = 1e-12)
   expect_equal(held$k.scale, held$sd, tolerance = 1e-12)
   ## stated, it is the stated number
-  expect_identical(fitHeld(update.a = FALSE, sd.control = 1.5)$fit$getLeafPrior(1L)$sd, 1.5)
+  expect_identical(
+    fitHeld(update.a = FALSE, sd.control = 1.5)$fit$getLeafPrior(1L)$sd,
+    1.5
+  )
   ## drawn, the same size is stated
   drawn <- fitHeld()$fit$getLeafPrior(1L)
   expect_true(drawn$sd.stated)
@@ -588,25 +1142,56 @@ test_that("a held prognostic forest takes bcf's size and b.prior.variance is ref
 })
 
 test_that("a held prognostic forest's size follows the family, not the response's values", {
-  source(system.file("common", "binaryData.R", package = "bartCause"), local = TRUE)
-  binaryFrame <- with(testData, data.frame(y = y, z = z, x1 = x[,1], x2 = x[,2], x3 = x[,3]))
-  fitHeld <- function(...)
-    bcf(y ~ x1 + x2 + x3, data = binaryFrame, treatment = z, n.trees = 5L,
-        n.samples = 3L, n.burn = 2L, n.chains = 1L, verbose = FALSE,
-        keepSampler = TRUE, ...)
+  source(
+    system.file("common", "binaryData.R", package = "bartCause"),
+    local = TRUE
+  )
+  binaryFrame <- with(
+    testData,
+    data.frame(y = y, z = z, x1 = x[, 1], x2 = x[, 2], x3 = x[, 3])
+  )
+  fitHeld <- function(...) {
+    bcf(
+      y ~ x1 + x2 + x3,
+      data = binaryFrame,
+      treatment = z,
+      n.trees = 5L,
+      n.samples = 3L,
+      n.burn = 2L,
+      n.chains = 1L,
+      verbose = FALSE,
+      keepSampler = TRUE,
+      ...
+    )
+  }
 
   ## a 0/1 response fit as gaussian takes 2 sd(y)
   for (family in list("gaussian", stats::gaussian())) {
     held <- fitHeld(family = family, update.a = FALSE)
     expect_equal(held$family, "gaussian")
-    expect_equal(held$fit$getLeafPrior(1L)$sd, 2 * sd(binaryFrame$y), tolerance = 1e-12)
+    expect_equal(
+      held$fit$getLeafPrior(1L)$sd,
+      2 * sd(binaryFrame$y),
+      tolerance = 1e-12
+    )
   }
   ## fit as probit, stated or not, or as logistic, the link's unit is stated,
   ## held or drawn
   unit <- list(probit = 1, logistic = pi / sqrt(3))
   expect_equal(fitHeld()$fit$getLeafPrior(1L)$sd, 1, tolerance = 1e-12)
-  for (family in list("probit", "logistic", stats::binomial(), stats::binomial("probit"))) {
-    link <- if (is.character(family)) family else if (family$link == "probit") "probit" else "logistic"
+  for (family in list(
+    "probit",
+    "logistic",
+    stats::binomial(),
+    stats::binomial("probit")
+  )) {
+    link <- if (is.character(family)) {
+      family
+    } else if (family$link == "probit") {
+      "probit"
+    } else {
+      "logistic"
+    }
     for (held in c(FALSE, TRUE)) {
       prior <- fitHeld(family = family, update.a = held)$fit$getLeafPrior(1L)
       expect_true(prior$sd.stated)
@@ -616,13 +1201,37 @@ test_that("a held prognostic forest's size follows the family, not the response'
 })
 
 test_that("bcf fits on one thread where the cores cannot be counted, and refuses a stated NA", {
-  local_mocked_bindings(guessNumCores = function() NA_integer_, .package = "dbarts")
-  fit <- bcf(y ~ x1 + x2 + x3, data = linearFrame, treatment = z,
-             n.trees = 10L, n.trees.treatment = 5L, n.samples = 3L, n.burn = 2L, n.chains = 2L,
-             verbose = FALSE, seed = 5L)
+  local_mocked_bindings(
+    guessNumCores = function() NA_integer_,
+    .package = "dbarts"
+  )
+  fit <- bcf(
+    y ~ x1 + x2 + x3,
+    data = linearFrame,
+    treatment = z,
+    n.trees = 10L,
+    n.trees.treatment = 5L,
+    n.samples = 3L,
+    n.burn = 2L,
+    n.chains = 2L,
+    verbose = FALSE,
+    seed = 5L
+  )
   expect_s3_class(fit, "bartBCF")
-  expect_error(bcf(y ~ x1 + x2 + x3, data = linearFrame, treatment = z,
-                   n.trees = 10L, n.trees.treatment = 5L, n.samples = 3L, n.burn = 2L, n.chains = 2L,
-                   n.threads = NA, verbose = FALSE, seed = 5L),
-               "n.threads")
+  expect_error(
+    bcf(
+      y ~ x1 + x2 + x3,
+      data = linearFrame,
+      treatment = z,
+      n.trees = 10L,
+      n.trees.treatment = 5L,
+      n.samples = 3L,
+      n.burn = 2L,
+      n.chains = 2L,
+      n.threads = NA,
+      verbose = FALSE,
+      seed = 5L
+    ),
+    "n.threads"
+  )
 })

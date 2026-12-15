@@ -1,17 +1,18 @@
 ## group.by rides in the formula rather than as a separate argument: a modeled
 ## intercept becomes an lmer-style (1 | g) term that stan4bart or lme4 reads,
 ## an unmodeled one just another right-hand-side term
-addGroupTerm <- function(formula, group.by, use.ranef)
-{
-  if (is.null(group.by)) return(formula)
-  
+addGroupTerm <- function(formula, group.by, use.ranef) {
+  if (is.null(group.by)) {
+    return(formula)
+  }
+
   term <- group.by
   if (use.ranef) {
     term <- quote((1 | g))
     term[[2L]][[3L]] <- group.by
   }
   formula[[3L]] <- call("+", formula[[3L]], term)
-  
+
   formula
 }
 
@@ -20,43 +21,74 @@ addGroupTerm <- function(formula, group.by, use.ranef)
 ## whatever the expression needs that is not a column. A grouping factor is one value
 ## per row of data, so the value is checked against it before any subset is
 ## applied.
-getGroupBy <- function(data, subset, group.by)
-{
+getGroupBy <- function(data, subset, group.by) {
   dataAreMissing <- missing(data)
   subsetIsMissing <- missing(subset)
-  
+
   matchedCall <- match.call()
-  
-  if (is.null(matchedCall$group.by)) return(NULL)
-  
-  if (!dataAreMissing)
-    group.by <- eval(matchedCall$group.by, envir = data, enclos = parent.frame())
-  
-  if (!dataAreMissing && is.data.frame(data))
+
+  if (is.null(matchedCall$group.by)) {
+    return(NULL)
+  }
+
+  if (!dataAreMissing) {
+    group.by <- eval(
+      matchedCall$group.by,
+      envir = data,
+      enclos = parent.frame()
+    )
+  }
+
+  if (!dataAreMissing && is.data.frame(data)) {
     checkGroupByLength(group.by, nrow(data), data)
-  
+  }
+
   ## subset is read as the model frame reads it, within data first, so an
   ## expression of columns does not have to be found in the caller's frame
   if (!subsetIsMissing) {
-    subset <- if (dataAreMissing) subset else eval(matchedCall$subset, envir = data, enclos = parent.frame())
+    subset <- if (dataAreMissing) {
+      subset
+    } else {
+      eval(matchedCall$subset, envir = data, enclos = parent.frame())
+    }
     group.by <- group.by[subset]
   }
-  
+
   as.factor(group.by)
 }
 
 ## A grouping factor has a value for each of the 'n' rows. A single string is
 ## almost always the name of a column of 'data' given where the column itself
 ## was wanted, which would otherwise be recycled to one group.
-checkGroupByLength <- function(group.by, n, data = NULL)
-{
-  if (length(group.by) == n) return(invisible(NULL))
-  
-  if (is.character(group.by) && length(group.by) == 1L && is.data.frame(data) && group.by %in% names(data))
-    stop("'group.by' is the string \"", group.by, "\", which names a column of data; pass the column itself, ",
-         "group.by = ", deparse(as.name(group.by), backtick = TRUE), ", not its name", call. = FALSE)
-  
-  stop("'group.by' must have one value for each row (", n, "), but its length is ", length(group.by), call. = FALSE)
+checkGroupByLength <- function(group.by, n, data = NULL) {
+  if (length(group.by) == n) {
+    return(invisible(NULL))
+  }
+
+  if (
+    is.character(group.by) &&
+      length(group.by) == 1L &&
+      is.data.frame(data) &&
+      group.by %in% names(data)
+  ) {
+    stop(
+      "'group.by' is the string \"",
+      group.by,
+      "\", which names a column of data; pass the column itself, ",
+      "group.by = ",
+      deparse(as.name(group.by), backtick = TRUE),
+      ", not its name",
+      call. = FALSE
+    )
+  }
+
+  stop(
+    "'group.by' must have one value for each row (",
+    n,
+    "), but its length is ",
+    length(group.by),
+    call. = FALSE
+  )
 }
 
 ## A modeled grouping factor (use.ranef = TRUE) rides the formula as
@@ -70,60 +102,91 @@ checkGroupByLength <- function(group.by, n, data = NULL)
 ## that is a bare column of data already carrying that value is left alone, so
 ## that the fit names its grouping factor as the user did. Returns the call and
 ## the environment to evaluate it in.
-resolveGroupColumn <- function(matchedCall, dataCall, data, env, use.ranef)
-{
+resolveGroupColumn <- function(matchedCall, dataCall, data, env, use.ranef) {
   unchanged <- list(call = dataCall, env = env)
   groupExpr <- matchedCall[["group.by"]]
-  if (is.null(groupExpr) || !isTRUE(use.ranef)) return(unchanged)
-  
+  if (is.null(groupExpr) || !isTRUE(use.ranef)) {
+    return(unchanged)
+  }
+
   ## the rows are those of data: a subset is the model frame's to apply
   groupCall <- redirectCall(matchedCall, quoteInNamespace(getGroupBy))
-  if (!is.null(groupCall[["subset"]])) groupCall[["subset"]] <- NULL
+  if (!is.null(groupCall[["subset"]])) {
+    groupCall[["subset"]] <- NULL
+  }
   value <- eval(groupCall, envir = env)
   checkGroupByLength(value, nrow(data), data)
-  
-  if (is.symbol(groupExpr) && as.character(groupExpr) %in% names(data) &&
-      identical(as.factor(data[[as.character(groupExpr)]]), value))
+
+  if (
+    is.symbol(groupExpr) &&
+      as.character(groupExpr) %in% names(data) &&
+      identical(as.factor(data[[as.character(groupExpr)]]), value)
+  ) {
     return(unchanged)
-  
+  }
+
   taken <- c(names(data), all.vars(matchedCall))
   columnName <- "g"
-  while (columnName %in% taken) columnName <- paste0(columnName, "g")
+  while (columnName %in% taken) {
+    columnName <- paste0(columnName, "g")
+  }
   dataName <- "data"
-  while (dataName %in% c(taken, columnName)) dataName <- paste0(dataName, "data")
-  
+  while (dataName %in% c(taken, columnName)) {
+    dataName <- paste0(dataName, "data")
+  }
+
   data[[columnName]] <- value
   dataEnv <- new.env(parent = env)
   dataEnv[[dataName]] <- data
-  
+
   dataCall[["data"]] <- as.symbol(dataName)
   dataCall[["group.by"]] <- as.symbol(columnName)
   list(call = dataCall, env = dataEnv)
 }
 
 # set up call to look inside 'data'
-getTreatmentDataCall <- function(fn, treatment, confounders, parametric, data, subset, weights, group.by, use.ranef, use.lmer)
-{
+getTreatmentDataCall <- function(
+  fn,
+  treatment,
+  confounders,
+  parametric,
+  data,
+  subset,
+  weights,
+  group.by,
+  use.ranef,
+  use.lmer
+) {
   matchedCall <- match.call()
-  tryResult <- tryCatch(confounders.literal <- confounders, error = function(e) e, warning = function(w) w)
+  tryResult <- tryCatch(
+    confounders.literal <- confounders,
+    error = function(e) e,
+    warning = function(w) w
+  )
   if (!inherits(tryResult, "error") && !inherits(tryResult, "warning")) {
-    if (is.language(confounders.literal))
+    if (is.language(confounders.literal)) {
       matchedCall$confounders <- confounders.literal
-    else if (is.character(confounders.literal))
+    } else if (is.character(confounders.literal)) {
       matchedCall$confounders <- str2lang(confounders.literal)
-  }
-  if (!is.null(matchedCall[["parametric"]])) {
-    tryResult <- tryCatch(parametric.literal <- parametric, error = function(e) e, warning = function(w) w)
-    if (!inherits(tryResult, "error") && !inherits(tryResult, "warning")) {
-      if (is.language(parametric.literal))
-        matchedCall$parametric <- parametric.literal
-      else if (is.character(parametric.literal))
-        matchedCall$parametric <- str2lang(parametric.literal)
     }
   }
-  
+  if (!is.null(matchedCall[["parametric"]])) {
+    tryResult <- tryCatch(
+      parametric.literal <- parametric,
+      error = function(e) e,
+      warning = function(w) w
+    )
+    if (!inherits(tryResult, "error") && !inherits(tryResult, "warning")) {
+      if (is.language(parametric.literal)) {
+        matchedCall$parametric <- parametric.literal
+      } else if (is.character(parametric.literal)) {
+        matchedCall$parametric <- str2lang(parametric.literal)
+      }
+    }
+  }
+
   groupIsPresent <- !is.null(matchedCall[["group.by"]])
-  
+
   if (is.null(matchedCall[["parametric"]])) {
     if (!groupIsPresent || !use.ranef || use.lmer) {
       formula <- a ~ b
@@ -148,43 +211,69 @@ getTreatmentDataCall <- function(fn, treatment, confounders, parametric, data, s
       formula[[3L]][[2L]] <- matchedCall$parametric
       formula[[3L]][[3L]] <- matchedCall$confounders
     }
-  } 
-  
-  formula <- addGroupTerm(formula, if (groupIsPresent) matchedCall$group.by else NULL, use.ranef)
-  
+  }
+
+  formula <- addGroupTerm(
+    formula,
+    if (groupIsPresent) matchedCall$group.by else NULL,
+    use.ranef
+  )
+
   environment(formula) <- parent.frame(1L)
-  
-  fn <- matchedCall$fn; matchedCall$fn <- NULL
+
+  fn <- matchedCall$fn
+  matchedCall$fn <- NULL
   result <- redirectCall(matchedCall, fn)
   result <- addCallArgument(result, 1L, formula)
-  
+
   list(call = result, env = parent.frame(1L))
 }
 
-getResponseDataCall <- function(fn, response, treatment, confounders, parametric, data, subset, weights, p.score, group.by, use.ranef)
-{
+getResponseDataCall <- function(
+  fn,
+  response,
+  treatment,
+  confounders,
+  parametric,
+  data,
+  subset,
+  weights,
+  p.score,
+  group.by,
+  use.ranef
+) {
   matchedCall <- match.call()
   groupIsPresent <- !is.null(matchedCall[["group.by"]])
-  tryResult <- tryCatch(confounders.literal <- confounders, error = function(e) e, warning = function(w) w)
+  tryResult <- tryCatch(
+    confounders.literal <- confounders,
+    error = function(e) e,
+    warning = function(w) w
+  )
   if (!inherits(tryResult, "error") && !inherits(tryResult, "warning")) {
-    if (is.language(confounders.literal))
+    if (is.language(confounders.literal)) {
       matchedCall$confounders <- confounders.literal
-    else if (is.character(confounders.literal))
+    } else if (is.character(confounders.literal)) {
       matchedCall$confounders <- str2lang(confounders.literal)
-  }
-  if (!is.null(matchedCall[["parametric"]])) {
-    tryResult <- tryCatch(parametric.literal <- parametric, error = function(e) e, warning = function(w) w)
-    if (!inherits(tryResult, "error") && !inherits(tryResult, "warning")) {
-      if (is.language(parametric.literal))
-        matchedCall$parametric <- parametric.literal
-      else if (is.character(parametric.literal))
-        matchedCall$parametric <- str2lang(parametric.literal)
     }
   }
-  
+  if (!is.null(matchedCall[["parametric"]])) {
+    tryResult <- tryCatch(
+      parametric.literal <- parametric,
+      error = function(e) e,
+      warning = function(w) w
+    )
+    if (!inherits(tryResult, "error") && !inherits(tryResult, "warning")) {
+      if (is.language(parametric.literal)) {
+        matchedCall$parametric <- parametric.literal
+      } else if (is.character(parametric.literal)) {
+        matchedCall$parametric <- str2lang(parametric.literal)
+      }
+    }
+  }
+
   if (is.null(matchedCall$p.score)) {
     evalEnv <- parent.frame(1L)
-    
+
     if (is.null(matchedCall[["parametric"]])) {
       if (!groupIsPresent || !use.ranef) {
         formula <- a ~ b
@@ -199,7 +288,9 @@ getResponseDataCall <- function(fn, response, treatment, confounders, parametric
         formula[[3L]][[2L]][[3L]] <- matchedCall$treatment
       }
     } else {
-      formula <- response ~ treatment + bart(confounders + treatment) + parametric
+      formula <- response ~ treatment +
+        bart(confounders + treatment) +
+        parametric
       # ~(response, RHS)
       formula[[2L]] <- matchedCall$response
       # formula[[3L]] := +(treatment + bart(confounders), parametric)
@@ -211,15 +302,16 @@ getResponseDataCall <- function(fn, response, treatment, confounders, parametric
   } else {
     # if the p.score is present it was likely estimated (or just given) and thus not
     # present in 'data' or data's environment
-    
+
     evalEnv <- parent.frame(1L)
     # check to see if p.score is in the calling environment
     p.scoreEval <- tryCatch(p.score, error = function(e) e)
     if (!inherits(p.scoreEval, "error")) {
       # add it to data, copy data into a new environment
       pScoreName <- "ps"
-      while (pScoreName %in% names(data))
+      while (pScoreName %in% names(data)) {
         pScoreName <- paste0(pScoreName, "ps")
+      }
 
       ## p.scoreEval is fit on the subset only (its length is length(subset), not
       ## nrow(data)); assigning it straight into the full-length column errors when
@@ -228,7 +320,11 @@ getResponseDataCall <- function(fn, response, treatment, confounders, parametric
       ## Place it at the subset positions instead, mirroring getResponseLiteralCall;
       ## a missing value in subset drops its row, as the fits' model frames do.
       if (!is.null(matchedCall$subset)) {
-        subsetValue <- normalizeBCFSubset(eval(matchedCall$subset, data, evalEnv), nrow(data), rownames(data))
+        subsetValue <- normalizeBCFSubset(
+          eval(matchedCall$subset, data, evalEnv),
+          nrow(data),
+          rownames(data)
+        )
         data[[pScoreName]] <- numeric(nrow(data))
         data[[pScoreName]][subsetValue] <- p.scoreEval
       } else {
@@ -237,12 +333,12 @@ getResponseDataCall <- function(fn, response, treatment, confounders, parametric
 
       evalEnv <- new.env(parent = parent.frame(1L))
       evalEnv[["data"]] <- data
-      
+
       matchedCall$data <- quote(data) # going to redirect to a different data object
     } else {
       pScoreName <- deparse(matchedCall$p.score)
     }
-    
+
     if (is.null(matchedCall[["parametric"]])) {
       if (!groupIsPresent || !use.ranef) {
         formula <- a ~ b
@@ -257,16 +353,19 @@ getResponseDataCall <- function(fn, response, treatment, confounders, parametric
         formula[[2L]] <- matchedCall$response
         formula[[3L]][[2L]][[2L]][[2L]] <- matchedCall$confounders
         formula[[3L]][[2L]][[2L]][[3L]] <- str2lang(pScoreName)
-        formula[[3L]][[2L]][[3L]]       <- matchedCall$treatment
+        formula[[3L]][[2L]][[3L]] <- matchedCall$treatment
       }
     } else {
       if (exists("pScoreName")) {
-        formula <- response ~ treatment + p.score + bart(confounders + treatment + p.score) + parametric
+        formula <- response ~ treatment +
+          p.score +
+          bart(confounders + treatment + p.score) +
+          parametric
         formula[[2L]] <- matchedCall$response
         # formula[[3L]] is all of RHS
         # modify parse tree from end of RHS back, since the tails of binary ops are scalars
         formula[[3L]][[3L]] <- matchedCall$parametric
-        
+
         # formula[[3L]][[2L]][[3L]] - all of bart(); formula[[3L]][[2L]][[3L]][[2L]] - what's inside
         formula[[3L]][[2L]][[3L]][[2L]][[3L]] <- str2lang(pScoreName)
         formula[[3L]][[2L]][[3L]][[2L]][[2L]][[3L]] <- matchedCall$treatment
@@ -276,12 +375,14 @@ getResponseDataCall <- function(fn, response, treatment, confounders, parametric
         formula[[3L]][[2L]][[2L]][[3L]] <- str2lang(pScoreName)
         formula[[3L]][[2L]][[2L]][[2L]] <- matchedCall$treatment
       } else {
-        formula <- response ~ treatment + bart(confounders + treatment) + parametric
+        formula <- response ~ treatment +
+          bart(confounders + treatment) +
+          parametric
         formula[[2L]] <- matchedCall$response
         # formula[[3L]] is all of RHS
         # modify parse tree from end of RHS back, since the tails of binary ops are scalars
         formula[[3L]][[3L]] <- matchedCall$parametric
-        
+
         # formula[[3L]][[2L]][[3L]] - all of bart(); formula[[3L]][[2L]][[3L]][[2L]] - what's inside
         formula[[3L]][[2L]][[3L]][[2L]][[3L]] <- matchedCall$treatment
         formula[[3L]][[2L]][[3L]][[2L]][[2L]] <- matchedCall$confounders
@@ -291,62 +392,90 @@ getResponseDataCall <- function(fn, response, treatment, confounders, parametric
       }
     }
   }
-  
-  formula <- addGroupTerm(formula, if (groupIsPresent) matchedCall$group.by else NULL, use.ranef)
-  
+
+  formula <- addGroupTerm(
+    formula,
+    if (groupIsPresent) matchedCall$group.by else NULL,
+    use.ranef
+  )
+
   environment(formula) <- evalEnv
-  
-  fn <- matchedCall$fn; matchedCall$fn <- NULL
+
+  fn <- matchedCall$fn
+  matchedCall$fn <- NULL
   result <- redirectCall(matchedCall, fn)
   result <- addCallArgument(result, 1L, formula)
-  
+
   ## the response as the model frame reads it: an expression of the columns, as
   ## well as a column
-  responseVar <- as.vector(eval(result[[2L]][[2L]], eval(result$data, evalEnv), evalEnv))
+  responseVar <- as.vector(eval(
+    result[[2L]][[2L]],
+    eval(result$data, evalEnv),
+    evalEnv
+  ))
   ## the propensity score's column name is RETURNED rather than re-derived by a
   ## fitter: with a confounder named "psps" no ladder over colnames(data@x) can
   ## tell the score from the confounder, and the bcf fitter has to know which
   ## column to keep out of the treatment forest. Appended, so the four-target
   ## massign calls that consume this list positionally never see it.
-  list(call = result, env = evalEnv, trt = deparse(matchedCall$treatment), missingRows = is.na(responseVar),
-       p.score = if (is.null(matchedCall$p.score)) NULL else pScoreName)
+  list(
+    call = result,
+    env = evalEnv,
+    trt = deparse(matchedCall$treatment),
+    missingRows = is.na(responseVar),
+    p.score = if (is.null(matchedCall$p.score)) NULL else pScoreName
+  )
 }
 
 # treat args as literals
-getTreatmentLiteralCall <- function(fn, treatment, confounders, parametric, subset, weights, group.by, use.ranef, use.lmer)
-{
+getTreatmentLiteralCall <- function(
+  fn,
+  treatment,
+  confounders,
+  parametric,
+  subset,
+  weights,
+  group.by,
+  use.ranef,
+  use.lmer
+) {
   matchedCall <- match.call()
   treatment <- treatmentCoded(treatment)
-  if (is.null(matchedCall[["group.by"]])) group.by <- NULL
+  if (is.null(matchedCall[["group.by"]])) {
+    group.by <- NULL
+  }
 
   x <- NULL # R CMD check
   treatmentName <- "z"
-  
+
   if (is.null(matchedCall[["parametric"]])) {
     confounderNames <- colnames(confounders)
-    
-    if (is.null(confounderNames))
+
+    if (is.null(confounderNames)) {
       confounderNames <- paste0("V", seq_len(NCOL(confounders)))
-    
-    while (treatmentName %in% confounderNames)
+    }
+
+    while (treatmentName %in% confounderNames) {
       treatmentName <- paste0(treatmentName, "z")
-    
+    }
+
     df <- as.data.frame(cbind(treatment, confounders))
     colnames(df) <- c(treatmentName, confounderNames)
-    
+
     if (!is.null(group.by)) {
       checkGroupByLength(group.by, nrow(df))
       group.byName <- "g"
-      while (group.byName %in% colnames(df))
+      while (group.byName %in% colnames(df)) {
         group.byName <- paste0(group.byName, "g")
+      }
       df[[group.byName]] <- group.by
     }
-    
+
     if (is.null(group.by) || !use.ranef || use.lmer) {
       formula <- a ~ b
       formula[[2L]] <- str2lang(treatmentName)
       formula[[3L]] <- str2lang(paste0(confounderNames, collapse = " + "))
-    } else {   
+    } else {
       formula <- a ~ bart(b)
       formula[[2L]] <- str2lang(treatmentName)
       formula[[3L]][[2L]] <- str2lang(paste0(confounderNames, collapse = " + "))
@@ -354,88 +483,140 @@ getTreatmentLiteralCall <- function(fn, treatment, confounders, parametric, subs
   } else {
     confounderNames <- colnames(confounders)
     parametricNames <- colnames(parametric)
-    
-    if (is.null(confounderNames))
+
+    if (is.null(confounderNames)) {
       confounderNames <- paste0("V", seq_len(NCOL(confounders)), "_bart")
-    if (is.null(parametricNames))
+    }
+    if (is.null(parametricNames)) {
       parametricNames <- paste0("V", seq_len(NCOL(parametric)))
-    
-    nameCollidedConfoundersExpression <- evalx(confounderNames, quote(x[x %in% parametricNames]))
-    evalx(nameCollidedConfoundersExpression, x <- paste0(x, "_bart"), forceX = TRUE)
-    
-    while (treatmentName %in% confounderNames || treatmentName %in% parametricNames)
+    }
+
+    nameCollidedConfoundersExpression <- evalx(
+      confounderNames,
+      quote(x[x %in% parametricNames])
+    )
+    evalx(
+      nameCollidedConfoundersExpression,
+      x <- paste0(x, "_bart"),
+      forceX = TRUE
+    )
+
+    while (
+      treatmentName %in% confounderNames || treatmentName %in% parametricNames
+    ) {
       treatmentName <- paste0(treatmentName, "z")
-     
+    }
+
     df <- as.data.frame(cbind(treatment, confounders, parametric))
     colnames(df) <- c(treatmentName, confounderNames, parametricNames)
-    
+
     if (!is.null(group.by)) {
       checkGroupByLength(group.by, nrow(df))
       group.byName <- "g"
-      while (group.byName %in% colnames(df))
+      while (group.byName %in% colnames(df)) {
         group.byName <- paste0(group.byName, "g")
+      }
       df[[group.byName]] <- group.by
     }
-    
+
     if (!use.lmer) {
       formula <- treatment ~ parametrics + bart(nonParametrics)
       formula[[2L]] <- str2lang(treatmentName)
       formula[[3L]][[2L]] <- str2lang(paste0(parametricNames, collapse = " + "))
-      formula[[3L]][[3L]][[2L]] <- str2lang(paste0(confounderNames, collapse = " + "))
+      formula[[3L]][[3L]][[2L]] <- str2lang(paste0(
+        confounderNames,
+        collapse = " + "
+      ))
     } else {
       formula <- treatment ~ allTerms
       formula[[2L]] <- str2lang(treatmentName)
-      formula[[3L]] <- str2lang(paste0(c(parametricNames, confounderNames), collapse = " + "))
+      formula[[3L]] <- str2lang(paste0(
+        c(parametricNames, confounderNames),
+        collapse = " + "
+      ))
     }
   }
-  
-  formula <- addGroupTerm(formula, if (!is.null(group.by)) str2lang(group.byName) else NULL, use.ranef)
-    
+
+  formula <- addGroupTerm(
+    formula,
+    if (!is.null(group.by)) str2lang(group.byName) else NULL,
+    use.ranef
+  )
+
   result <- quote(functionName(formula, data = df))
   result[[1L]] <- matchedCall$fn
   result[[2L]] <- formula
-  
-  if (!is.null(matchedCall$subset)) result$subset <- subset
-  if (!is.null(matchedCall$weights)) result$weights <- weights
-  
+
+  if (!is.null(matchedCall$subset)) {
+    result$subset <- subset
+  }
+  if (!is.null(matchedCall$weights)) {
+    result$weights <- weights
+  }
+
   list(call = result, df = df)
 }
 
-getResponseLiteralCall <- function(fn, response, treatment, confounders, parametric, subset, weights, p.score, group.by, use.ranef)
-{
+getResponseLiteralCall <- function(
+  fn,
+  response,
+  treatment,
+  confounders,
+  parametric,
+  subset,
+  weights,
+  p.score,
+  group.by,
+  use.ranef
+) {
   matchedCall <- match.call()
   treatment <- treatmentCoded(treatment)
-  if (is.null(matchedCall[["group.by"]])) group.by <- NULL
-  
+  if (is.null(matchedCall[["group.by"]])) {
+    group.by <- NULL
+  }
+
   x <- NULL # R CMD check
-  
+
   responseName <- "y"
   ## a treatment written as an expression is named for it, so predict reads the
   ## expression from newdata rather than a column of the variable it names; a
   ## variable, d$z as well as z, is "z"
   treatmentCall <- matchedCall$treatment
-  treatmentName <- if (is.call(treatmentCall) && !is.element(deparse(treatmentCall[[1L]]), c("$", "[[", "[", "@", "::", ":::")))
-    make.names(paste0(deparse(treatmentCall), collapse = "")) else "z"
-  
+  treatmentName <- if (
+    is.call(treatmentCall) &&
+      !is.element(
+        deparse(treatmentCall[[1L]]),
+        c("$", "[[", "[", "@", "::", ":::")
+      )
+  ) {
+    make.names(paste0(deparse(treatmentCall), collapse = ""))
+  } else {
+    "z"
+  }
+
   if (is.null(matchedCall[["parametric"]])) {
     confounderNames <- colnames(confounders)
-    
-    if (is.null(confounderNames))
+
+    if (is.null(confounderNames)) {
       confounderNames <- paste0("V", seq_len(NCOL(confounders)))
-    
-    while (responseName %in% confounderNames)
+    }
+
+    while (responseName %in% confounderNames) {
       responseName <- paste0(responseName, "y")
-    while (treatmentName %in% confounderNames)
+    }
+    while (treatmentName %in% confounderNames) {
       treatmentName <- paste0(treatmentName, "z")
-    
+    }
+
     df <- as.data.frame(cbind(response, treatment, confounders))
     colnames(df) <- c(responseName, treatmentName, confounderNames)
-    
+
     if (!is.null(matchedCall$p.score)) {
       pScoreName <- "ps"
-      while (pScoreName %in% names(df))
+      while (pScoreName %in% names(df)) {
         pScoreName <- paste0(pScoreName, "ps")
-      
+      }
+
       if (!is.null(matchedCall$subset)) {
         df[[pScoreName]] <- numeric(nrow(df))
         df[[pScoreName]][normalizeBCFSubset(subset, nrow(df), NULL)] <- p.score
@@ -443,16 +624,20 @@ getResponseLiteralCall <- function(fn, response, treatment, confounders, paramet
         df[[pScoreName]] <- p.score
       }
     }
-    
+
     if (!is.null(group.by)) {
       checkGroupByLength(group.by, nrow(df))
       group.byName <- "g"
-      while (group.byName %in% colnames(df))
+      while (group.byName %in% colnames(df)) {
         group.byName <- paste0(group.byName, "g")
+      }
       df[[group.byName]] <- group.by
     }
-    
-    modelNames <- setdiff(colnames(df), if (is.null(group.by)) responseName else c(responseName, group.byName))
+
+    modelNames <- setdiff(
+      colnames(df),
+      if (is.null(group.by)) responseName else c(responseName, group.byName)
+    )
     if (is.null(group.by) || !use.ranef) {
       formula <- a ~ b
       formula[[2L]] <- str2lang(responseName)
@@ -465,37 +650,59 @@ getResponseLiteralCall <- function(fn, response, treatment, confounders, paramet
   } else {
     confounderNames <- colnames(confounders)
     parametricNames <- colnames(parametric)
-    
-    if (is.null(confounderNames))
+
+    if (is.null(confounderNames)) {
       confounderNames <- paste0("V", seq_len(NCOL(confounders)), "_bart")
-    if (is.null(parametricNames))
+    }
+    if (is.null(parametricNames)) {
       parametricNames <- paste0("V", seq_len(NCOL(parametric)))
-    
-    nameCollidedConfoundersExpression <- evalx(confounderNames, quote(x[x %in% parametricNames]))
-    evalx(nameCollidedConfoundersExpression, x <- paste0(x, "_bart"), forceX = TRUE)
-    
-    while (responseName %in% confounderNames || responseName %in% parametricNames)
+    }
+
+    nameCollidedConfoundersExpression <- evalx(
+      confounderNames,
+      quote(x[x %in% parametricNames])
+    )
+    evalx(
+      nameCollidedConfoundersExpression,
+      x <- paste0(x, "_bart"),
+      forceX = TRUE
+    )
+
+    while (
+      responseName %in% confounderNames || responseName %in% parametricNames
+    ) {
       responseName <- paste0(responseName, "y")
-    
-    while (treatmentName %in% confounderNames || treatmentName %in% parametricNames)
+    }
+
+    while (
+      treatmentName %in% confounderNames || treatmentName %in% parametricNames
+    ) {
       treatmentName <- paste0(treatmentName, "z")
-    
+    }
+
     df <- as.data.frame(cbind(response, treatment, confounders, parametric))
-    colnames(df) <- c(responseName, treatmentName, confounderNames, parametricNames)
-    
+    colnames(df) <- c(
+      responseName,
+      treatmentName,
+      confounderNames,
+      parametricNames
+    )
+
     if (!is.null(group.by)) {
       checkGroupByLength(group.by, nrow(df))
       group.byName <- "g"
-      while (group.byName %in% colnames(df))
+      while (group.byName %in% colnames(df)) {
         group.byName <- paste0(group.byName, "g")
+      }
       df[[group.byName]] <- group.by
     }
-    
+
     if (!is.null(matchedCall$p.score)) {
       pScoreName <- "ps"
-      while (pScoreName %in% colnames(df))
+      while (pScoreName %in% colnames(df)) {
         pScoreName <- paste0(pScoreName, "ps")
-      
+      }
+
       if (!is.null(matchedCall$subset)) {
         df[[pScoreName]] <- numeric(nrow(df))
         df[[pScoreName]][normalizeBCFSubset(subset, nrow(df), NULL)] <- p.score
@@ -511,27 +718,45 @@ getResponseLiteralCall <- function(fn, response, treatment, confounders, paramet
       nonParametricNames <- c(confounderNames, treatmentName)
     }
 
-
     formula <- response ~ parametrics + bart(nonParametrics)
     formula[[2L]] <- str2lang(responseName)
-    formula[[3L]][[2L]] <- str2lang(paste0(allParametricNames, collapse = " + "))
-    formula[[3L]][[3L]][[2L]] <- str2lang(paste0(nonParametricNames, collapse = " + "))
+    formula[[3L]][[2L]] <- str2lang(paste0(
+      allParametricNames,
+      collapse = " + "
+    ))
+    formula[[3L]][[3L]][[2L]] <- str2lang(paste0(
+      nonParametricNames,
+      collapse = " + "
+    ))
   }
-  
-  formula <- addGroupTerm(formula, if (!is.null(group.by)) str2lang(group.byName) else NULL, use.ranef)
-  
+
+  formula <- addGroupTerm(
+    formula,
+    if (!is.null(group.by)) str2lang(group.byName) else NULL,
+    use.ranef
+  )
+
   result <- quote(functionName(formula, data = df))
   result[[1L]] <- matchedCall$fn
   result[[2L]] <- formula
-  
-  if (!is.null(matchedCall$subset))  result$subset <- subset
-  if (!is.null(matchedCall$weights)) result$weights <- weights
+
+  if (!is.null(matchedCall$subset)) {
+    result$subset <- subset
+  }
+  if (!is.null(matchedCall$weights)) {
+    result$weights <- weights
+  }
 
   ## as in getResponseDataCall: the resolved propensity-score column name is
   ## appended for the bcf fitter's moderator exclusion, and positional consumers
   ## of the first four elements are unaffected
-  list(call = result, df = df, trt = treatmentName, missingRows = is.na(as.vector(df[,responseName])),
-       p.score = if (is.null(matchedCall$p.score)) NULL else pScoreName)
+  list(
+    call = result,
+    df = df,
+    trt = treatmentName,
+    missingRows = is.na(as.vector(df[, responseName])),
+    p.score = if (is.null(matchedCall$p.score)) NULL else pScoreName
+  )
 }
 
 ## dbarts and stan4bart name their sampling controls differently, and stan4bart
@@ -540,89 +765,135 @@ getResponseLiteralCall <- function(fn, response, treatment, confounders, paramet
 ## defaults, about five times the work that was asked for. 'args' is the
 ## fitter's matched call, read for the dbarts spellings; anything already
 ## written in stan4bart's own vocabulary came from the caller and wins.
-addStan4BartSamplingArguments <- function(call, args, env, defaultChains = 10L, ownFormals = NULL,
-                                             residualScale = TRUE)
-{
+addStan4BartSamplingArguments <- function(
+  call,
+  args,
+  env,
+  defaultChains = 10L,
+  ownFormals = NULL,
+  residualScale = TRUE
+) {
   argNames <- names(args)
-  
+
   ## the arguments that go on to be translated below or read by the caller are
   ## accounted for; any other name stan4bart has no formal for is dropped by the
   ## call builders, which 'ownFormals' (the caller's own arguments) lets this say.
   ## sigdf and sigquant are dbarts' prior on the residual scale, which the
   ## parametric component draws here, so they have nowhere to go.
   if (!is.null(ownFormals)) {
-    accountedFor <- c("n.samples", "n.burn", "n.chains", "n.thin", "n.threads", "n.trees",
-                      "k", "power", "base", "keepTrees", "combineChains",
-                      names(formals(stan4bart::stan4bart)), ownFormals)
+    accountedFor <- c(
+      "n.samples",
+      "n.burn",
+      "n.chains",
+      "n.thin",
+      "n.threads",
+      "n.trees",
+      "k",
+      "power",
+      "base",
+      "keepTrees",
+      "combineChains",
+      names(formals(stan4bart::stan4bart)),
+      ownFormals
+    )
     givenNames <- argNames[argNames != ""]
     notUsed <- character()
     resid <- intersect(c("sigdf", "sigquant"), givenNames)
     ## a propensity model is binary, so only the response fit reports them
-    if (residualScale)
-      notUsed[resid] <- "the parametric component draws the residual standard deviation, so it has no prior to set"
+    if (residualScale) {
+      notUsed[
+        resid
+      ] <- "the parametric component draws the residual standard deviation, so it has no prior to set"
+    }
     dropped <- setdiff(givenNames, c(accountedFor, resid))
     notUsed[dropped] <- "not an argument of stan4bart"
     warnArgumentsNotUsed(notUsed)
   }
-  getArg <- function(name)
+  getArg <- function(name) {
     if (name %in% argNames) eval(args[[name]], env) else NULL
-  
+  }
+
   n.samples <- getArg("n.samples")
-  n.burn    <- getArg("n.burn")
-  n.chains  <- getArg("n.chains")
-  
-  if (is.null(call[["chains"]]))
-    call[["chains"]] <- if (!is.null(n.chains)) as.integer(n.chains) else defaultChains
-  
+  n.burn <- getArg("n.burn")
+  n.chains <- getArg("n.chains")
+
+  if (is.null(call[["chains"]])) {
+    call[["chains"]] <- if (!is.null(n.chains)) {
+      as.integer(n.chains)
+    } else {
+      defaultChains
+    }
+  }
+
   ## stan4bart's 'iter' counts the warmup draws that dbarts' 'n.samples' excludes
   if (is.null(call[["iter"]])) {
-    if (is.null(n.samples)) n.samples <- eval(formals(dbarts::bart)$n.samples)
-    if (is.null(n.burn))    n.burn    <- eval(formals(dbarts::bart)$n.burn)
-    
+    if (is.null(n.samples)) {
+      n.samples <- eval(formals(dbarts::bart)$n.samples)
+    }
+    if (is.null(n.burn)) {
+      n.burn <- eval(formals(dbarts::bart)$n.burn)
+    }
+
     ## dbarts' n.samples is a sweep budget of which n.samples %/% n.thin draws
     ## are kept, whereas every one of stan4bart's post-warmup iterations is
     ## kept, so the budget is divided here
     n.thin <- getArg("n.thin")
     n.kept <- as.integer(n.samples)
     ## an unusable n.thin is left for stan4bart's check of 'skip' to refuse
-    if (is.null(call[["skip"]]) && is.numeric(n.thin) && length(n.thin) == 1L && !is.na(n.thin) && n.thin >= 1)
+    if (
+      is.null(call[["skip"]]) &&
+        is.numeric(n.thin) &&
+        length(n.thin) == 1L &&
+        !is.na(n.thin) &&
+        n.thin >= 1
+    ) {
       n.kept <- n.kept %/% as.integer(n.thin)
-    
+    }
+
     call[["iter"]] <- n.kept + as.integer(n.burn)
     if (is.null(call[["warmup"]])) call[["warmup"]] <- as.integer(n.burn)
   } else if (is.null(call[["warmup"]]) && !is.null(n.burn)) {
     call[["warmup"]] <- as.integer(n.burn)
   }
-  
+
   ## 'skip' is dbarts' 'n.thin' for both blocks - that many transitions per kept
   ## draw
   n.thin <- getArg("n.thin")
-  if (is.null(call[["skip"]]) && !is.null(n.thin))
+  if (is.null(call[["skip"]]) && !is.null(n.thin)) {
     call[["skip"]] <- as.integer(n.thin)
-  
+  }
+
   ## stan4bart runs its chains on threads of one process, as dbarts does, so
   ## n.threads gives its cores; its draws depend on the seed and the chain
   ## count, not on how many cores ran them. Without a seed it draws one from
   ## R's generator, so the fit is reproducible under set.seed.
   if (is.null(call[["cores"]])) {
     n.threads <- getArg("n.threads")
-    if (is.null(n.threads)) n.threads <- dbarts::guessNumCores()
+    if (is.null(n.threads)) {
+      n.threads <- dbarts::guessNumCores()
+    }
     n.threads <- as.integer(n.threads)
     ## where the cores cannot be counted one thread runs, as in stan4bart
-    if (is.na(n.threads)) n.threads <- 1L
+    if (is.na(n.threads)) {
+      n.threads <- 1L
+    }
     call[["cores"]] <- min(n.threads, as.integer(eval(call[["chains"]], env)))
   }
-  
+
   ## the tree prior reaches stan4bart's forest through 'bart_args'; a bart_args
   ## that is not a literal list is the caller's own object and is left as given
   bartArgNames <- c("n.trees", "k", "power", "base", "keepTrees")
   bartArgNames <- bartArgNames[bartArgNames %in% argNames]
   if (length(bartArgNames) > 0L) {
     bartArgs <- call[["bart_args"]]
-    if (is.null(bartArgs)) bartArgs <- quote(list())
+    if (is.null(bartArgs)) {
+      bartArgs <- quote(list())
+    }
     if (is.call(bartArgs) && bartArgs[[1L]] == quote(list)) {
       for (name in bartArgNames) {
-        if (name %in% names(bartArgs)) next
+        if (name %in% names(bartArgs)) {
+          next
+        }
         ## a prior written out in the call, k = chi(1.25, Inf), is stan4bart's to
         ## read with its own vocabulary, as it reads one written in bart_args;
         ## evaluated here it would find no chi() to call
@@ -634,15 +905,19 @@ addStan4BartSamplingArguments <- function(call, args, env, defaultChains = 10L, 
         ## a call that is the value, as k = quote(chi(1.25, Inf)) gives, is put
         ## in bart_args as written and read as a prior there; a bare name would
         ## be looked up by stan4bart, which has no object of that name
-        if (name == "k" && is.symbol(value))
-          stop("'k' is a bare name, which is not taken as a prior; write k = chi(1.25, Inf) directly in the call, ",
-               "or give dbartsPriors$chi(1.25, Inf) or the string \"chi(1.25, Inf)\" instead", call. = FALSE)
+        if (name == "k" && is.symbol(value)) {
+          stop(
+            "'k' is a bare name, which is not taken as a prior; write k = chi(1.25, Inf) directly in the call, ",
+            "or give dbartsPriors$chi(1.25, Inf) or the string \"chi(1.25, Inf)\" instead",
+            call. = FALSE
+          )
+        }
         bartArgs[[name]] <- value
       }
       call[["bart_args"]] <- bartArgs
     }
   }
-  
+
   call
 }
 
@@ -650,42 +925,81 @@ addStan4BartSamplingArguments <- function(call, args, env, defaultChains = 10L, 
 ## no fit read, and it has left dbarts' fitting functions; the refusal names
 ## the plain arguments the value translates to, where it is written as cgm() or
 ## dart(), and says to leave out a NULL, as dbarts::bart does
-refuseRetiredTreePrior <- function(expr)
-{
-  if (is.null(expr))
-    stop("'tree.prior' is not an argument of 'bartc': leave it out", call. = FALSE)
-  if (is.call(expr) && identical(expr[[1L]], quote(quote))) expr <- expr[[2L]]
+refuseRetiredTreePrior <- function(expr) {
+  if (is.null(expr)) {
+    stop(
+      "'tree.prior' is not an argument of 'bartc': leave it out",
+      call. = FALSE
+    )
+  }
+  if (is.call(expr) && identical(expr[[1L]], quote(quote))) {
+    expr <- expr[[2L]]
+  }
   shown <- NULL
   head <- if (is.call(expr)) {
     fn <- expr[[1L]]
-    if (is.call(fn)) fn <- fn[[length(fn)]]
+    if (is.call(fn)) {
+      fn <- fn[[length(fn)]]
+    }
     if (is.symbol(fn)) as.character(fn)
   }
   if (!is.null(head) && head %in% c("cgm", "dart")) {
-    signature <- switch(head,
+    signature <- switch(
+      head,
       cgm = function(power, base, split.probs) NULL,
-      dart = function(power, base, a, b, rho, alpha, update.alpha, update.delay) NULL)
+      dart = function(
+        power,
+        base,
+        a,
+        b,
+        rho,
+        alpha,
+        update.alpha,
+        update.delay
+      ) {
+        NULL
+      }
+    )
     args <- as.list(match.call(signature, expr))[-1L]
-    shown <- vapply(intersect(c("power", "base"), names(args)),
-                    function(name) paste(name, "=", deparse1(args[[name]])), "")
+    shown <- vapply(
+      intersect(c("power", "base"), names(args)),
+      function(name) paste(name, "=", deparse1(args[[name]])),
+      ""
+    )
     rest <- args[setdiff(names(args), c("power", "base"))]
     split <- if (head == "dart") {
       as.call(c(list(quote(dart)), rest))
-    } else rest$split.probs
-    if (!is.null(split)) shown <- c(shown, paste("split.probs =", deparse1(split)))
+    } else {
+      rest$split.probs
+    }
+    if (!is.null(split)) {
+      shown <- c(shown, paste("split.probs =", deparse1(split)))
+    }
   }
-  stop("'tree.prior' is not an argument of 'bartc': ",
-       if (length(shown) > 0L) paste0("write the tree prior as plain arguments, ", paste(shown, collapse = ", "))
-       else "write the tree prior as plain arguments, power, base and split.probs",
-       call. = FALSE)
+  stop(
+    "'tree.prior' is not an argument of 'bartc': ",
+    if (length(shown) > 0L) {
+      paste0(
+        "write the tree prior as plain arguments, ",
+        paste(shown, collapse = ", ")
+      )
+    } else {
+      "write the tree prior as plain arguments, power, base and split.probs"
+    },
+    call. = FALSE
+  )
 }
 
 ## The expression written for an argument a wrapper forwarded through its
 ## dots, which the matched call holds as ..1, ..2, and so on
-forwardedExpression <- function(expr, env)
-{
-  if (!is.symbol(expr) || !grepl("^\\.\\.[1-9][0-9]*$", as.character(expr))) return(expr)
-  given <- tryCatch(as.list(eval(quote(substitute(list(...))), env))[-1L], error = function(e) NULL)
+forwardedExpression <- function(expr, env) {
+  if (!is.symbol(expr) || !grepl("^\\.\\.[1-9][0-9]*$", as.character(expr))) {
+    return(expr)
+  }
+  given <- tryCatch(
+    as.list(eval(quote(substitute(list(...))), env))[-1L],
+    error = function(e) NULL
+  )
   index <- as.integer(substring(as.character(expr), 3L))
   if (is.null(given) || index > length(given)) expr else given[[index]]
 }
@@ -693,18 +1007,26 @@ forwardedExpression <- function(expr, env)
 ## The same refusal for a tree.prior in args.rsp or args.trt, whose entry the
 ## fits would otherwise report as an argument they do not use and fit the
 ## default depth. 'argsExpr' and 'args' are as for addArgsList.
-refuseRetiredTreePriorInList <- function(argsExpr, args)
-{
-  if (!hasArgsList(argsExpr, args) || "tree.prior" %not_in% argsListNames(argsExpr, args))
+refuseRetiredTreePriorInList <- function(argsExpr, args) {
+  if (
+    !hasArgsList(argsExpr, args) ||
+      "tree.prior" %not_in% argsListNames(argsExpr, args)
+  ) {
     return(invisible(NULL))
+  }
   written <- is.call(argsExpr) && identical(argsExpr[[1L]], quote(list))
-  refuseRetiredTreePrior(if (written) argsExpr[["tree.prior"]] else args[["tree.prior"]])
+  refuseRetiredTreePrior(
+    if (written) argsExpr[["tree.prior"]] else args[["tree.prior"]]
+  )
 }
 
 ## A call to a function of dbarts' prior vocabulary, chi(1.25, Inf) or fixed(2)
 ## as written in the call, which only the fits know how to evaluate
-isPriorCall <- function(expr)
-  is.call(expr) && is.symbol(expr[[1L]]) && as.character(expr[[1L]]) %in% names(dbarts::dbartsPriors)
+isPriorCall <- function(expr) {
+  is.call(expr) &&
+    is.symbol(expr[[1L]]) &&
+    as.character(expr[[1L]]) %in% names(dbarts::dbartsPriors)
+}
 
 ## bartCause 1.0-10 passed these names to dbarts, whose 0.9-x bart2 took them as
 ## arguments; dbarts 1.0-0 retired sigdf, sigquant and rngSeed, so a call that
@@ -716,45 +1038,74 @@ isPriorCall <- function(expr)
 ## element is the function. 'binary' is a response with no residual scale to
 ## give a prior to. Writing the successor as well as the retired name is
 ## refused, since the two would have to agree and nothing says which wins.
-translateRetiredBartArguments <- function(call, binary)
-{
+translateRetiredBartArguments <- function(call, binary) {
   elements <- as.list(call)
   argNames <- names(elements)
-  if (is.null(argNames)) argNames <- rep.int("", length(elements))
+  if (is.null(argNames)) {
+    argNames <- rep.int("", length(elements))
+  }
   notUsed <- character()
-  
-  refuseBoth <- function(retired, successor)
-    stop(paste0("'", retired, "'", collapse = ", "), " and '", successor, "' cannot both be given; ",
-         "dbarts 1.0-0 takes the one in '", successor, "'", call. = FALSE)
-  
+
+  refuseBoth <- function(retired, successor) {
+    stop(
+      paste0("'", retired, "'", collapse = ", "),
+      " and '",
+      successor,
+      "' cannot both be given; ",
+      "dbarts 1.0-0 takes the one in '",
+      successor,
+      "'",
+      call. = FALSE
+    )
+  }
+
   residNames <- intersect(c("sigdf", "sigquant"), argNames)
   if (length(residNames) > 0L) {
     if (binary) {
-      notUsed[residNames] <- "a binary response has no residual scale to give a prior"
+      notUsed[
+        residNames
+      ] <- "a binary response has no residual scale to give a prior"
     } else {
-      if ("family" %in% argNames) refuseBoth(residNames, "family")
+      if ("family" %in% argNames) {
+        refuseBoth(residNames, "family")
+      }
       ## the defaults of 0.9-x's bart2
-      sigdf    <- if ("sigdf" %in% residNames) elements[[match("sigdf", argNames)]] else 3
-      sigquant <- if ("sigquant" %in% residNames) elements[[match("sigquant", argNames)]] else 0.9
+      sigdf <- if ("sigdf" %in% residNames) {
+        elements[[match("sigdf", argNames)]]
+      } else {
+        3
+      }
+      sigquant <- if ("sigquant" %in% residNames) {
+        elements[[match("sigquant", argNames)]]
+      } else {
+        0.9
+      }
       elements[match(residNames, argNames)] <- NULL
-      elements[["family"]] <- call("gaussian", sigma = call("chisq", sigdf, sigquant))
+      elements[["family"]] <- call(
+        "gaussian",
+        sigma = call("chisq", sigdf, sigquant)
+      )
     }
-    if (binary) elements[match(residNames, argNames)] <- NULL
+    if (binary) {
+      elements[match(residNames, argNames)] <- NULL
+    }
     argNames <- names(elements)
   }
-  
+
   if ("rngSeed" %in% argNames) {
-    if ("seed" %in% argNames) refuseBoth("rngSeed", "seed")
+    if ("seed" %in% argNames) {
+      refuseBoth("rngSeed", "seed")
+    }
     names(elements)[match("rngSeed", argNames)] <- "seed"
     argNames <- names(elements)
   }
-  
+
   noForm <- intersect(c("rngKind", "rngNormalKind"), argNames)
   if (length(noForm) > 0L) {
     notUsed[noForm] <- "dbarts 1.0-0 has no choice of random number generator"
     elements[match(noForm, argNames)] <- NULL
   }
-  
+
   list(call = as.call(elements), notUsed = notUsed)
 }
 
@@ -765,34 +1116,47 @@ argumentReports <- new.env(parent = emptyenv())
 ## The reports gathered, each argument once for each reason. An argument no fit
 ## takes is said so by each fit in words of its own, and is named once; where
 ## one fit gives a reason of its own, that is the one kept.
-mergeArgumentReports <- function(notUsed)
-{
+mergeArgumentReports <- function(notUsed) {
   notTaken <- startsWith(notUsed, "not an argument of")
   ## a reason of its own says more than that no fit takes the argument
   specific <- names(notUsed)[!notTaken]
   notUsed <- notUsed[!(notTaken & names(notUsed) %in% specific)]
   notTaken <- startsWith(notUsed, "not an argument of")
   ## the response fit reports after the propensity fit, and its wording is kept
-  keep <- !duplicated(paste(names(notUsed), ifelse(notTaken, "", notUsed)), fromLast = TRUE)
+  keep <- !duplicated(
+    paste(names(notUsed), ifelse(notTaken, "", notUsed)),
+    fromLast = TRUE
+  )
   notUsed[keep]
 }
 
 ## One warning for a call, naming each argument that did not reach the sampler
 ## and why, in the order given. 'notUsed' is a character vector of reasons
 ## named by argument.
-warnArgumentsNotUsed <- function(notUsed)
-{
-  if (length(notUsed) == 0L) return(invisible(NULL))
-  
+warnArgumentsNotUsed <- function(notUsed) {
+  if (length(notUsed) == 0L) {
+    return(invisible(NULL))
+  }
+
   ## inside bartc the reports of its fits are gathered and given as one warning
   if (!is.null(argumentReports$gathered)) {
     argumentReports$gathered <- c(argumentReports$gathered, notUsed)
     return(invisible(NULL))
   }
-  
+
   reasons <- unique(notUsed)
-  parts <- vapply(reasons, function(reason)
-    paste0(paste0("'", names(notUsed)[notUsed == reason], "'", collapse = ", "), " (", reason, ")"), "")
+  parts <- vapply(
+    reasons,
+    function(reason) {
+      paste0(
+        paste0("'", names(notUsed)[notUsed == reason], "'", collapse = ", "),
+        " (",
+        reason,
+        ")"
+      )
+    },
+    ""
+  )
   warning("arguments not used: ", paste0(parts, collapse = "; "), call. = FALSE)
 }
 
@@ -801,10 +1165,19 @@ warnArgumentsNotUsed <- function(notUsed)
 ## travels to the BART fits as well, which have no use for it and are not to
 ## report it as dropped: "p.weight" and "tmle" fit their response through
 ## getBartResponseFit, and the propensity fit sees whatever the response does.
-responseMethodArguments <- function()
-  unique(unlist(lapply(list(getBartResponseFit, getStan4BartResponseFit, getPWeightResponseFit,
-                            getTMLEResponseFit, getBCFResponseFit, bcf),
-                       function(fn) names(formals(fn)))))
+responseMethodArguments <- function() {
+  unique(unlist(lapply(
+    list(
+      getBartResponseFit,
+      getStan4BartResponseFit,
+      getPWeightResponseFit,
+      getTMLEResponseFit,
+      getBCFResponseFit,
+      bcf
+    ),
+    function(fn) names(formals(fn))
+  )))
+}
 
 ## args.rsp and args.trt hand arguments to a fit. Written as a list() call, each
 ## element is an expression that the fit evaluates as though it were written in
@@ -816,33 +1189,49 @@ responseMethodArguments <- function()
 ## Whether there is a list to add. A list() call written out is empty or not by
 ## its call alone, so it is not evaluated here; 'args' is a promise, forced only
 ## for any other expression.
-hasArgsList <- function(argsExpr, args)
-{
-  if (is.call(argsExpr) && identical(argsExpr[[1L]], quote(list)))
+hasArgsList <- function(argsExpr, args) {
+  if (is.call(argsExpr) && identical(argsExpr[[1L]], quote(list))) {
     return(length(argsExpr) > 1L)
+  }
   !is.null(args) && length(args) > 0L
 }
 
 ## The names an args list gives, read as addArgsList reads them.
-argsListNames <- function(argsExpr, args)
-  if (is.call(argsExpr) && identical(argsExpr[[1L]], quote(list))) names(argsExpr)[-1L] else names(args)
+argsListNames <- function(argsExpr, args) {
+  if (is.call(argsExpr) && identical(argsExpr[[1L]], quote(list))) {
+    names(argsExpr)[-1L]
+  } else {
+    names(args)
+  }
+}
 
 ## Whether an element of an args list is NULL, which gives nothing.
-argsListElementIsNull <- function(argsExpr, args, name)
-{
-  if (is.call(argsExpr) && identical(argsExpr[[1L]], quote(list)))
+argsListElementIsNull <- function(argsExpr, args, name) {
+  if (is.call(argsExpr) && identical(argsExpr[[1L]], quote(list))) {
     return(is.null(argsExpr[[name]]))
+  }
   is.null(args[[name]])
 }
 
-addArgsList <- function(call, argsExpr, args, argName)
-{
+addArgsList <- function(call, argsExpr, args, argName) {
   written <- is.call(argsExpr) && identical(argsExpr[[1L]], quote(list))
-  if (!written && !is.list(args))
-    stop("'", argName, "' must be a list of arguments, each element named for the argument it gives", call. = FALSE)
+  if (!written && !is.list(args)) {
+    stop(
+      "'",
+      argName,
+      "' must be a list of arguments, each element named for the argument it gives",
+      call. = FALSE
+    )
+  }
   argNames <- if (written) names(argsExpr)[-1L] else names(args)
-  if (is.null(argNames) || anyNA(argNames) || any(argNames == ""))
-    stop("every element of '", argName, "' must be named for the argument it gives", call. = FALSE)
+  if (is.null(argNames) || anyNA(argNames) || any(argNames == "")) {
+    stop(
+      "every element of '",
+      argName,
+      "' must be named for the argument it gives",
+      call. = FALSE
+    )
+  }
 
   if (written) {
     call <- dropOverriddenSpellings(call, argNames, argName)
@@ -853,7 +1242,9 @@ addArgsList <- function(call, argsExpr, args, argName)
   call <- dropOverriddenSpellings(call, argNames, argName)
   for (i in seq_along(args)) {
     value <- args[i]
-    if (is.language(value[[1L]])) value[[1L]] <- call("quote", value[[1L]])
+    if (is.language(value[[1L]])) {
+      value[[1L]] <- call("quote", value[[1L]])
+    }
     call[argNames[i]] <- value
   }
   call
@@ -867,10 +1258,8 @@ addArgsList <- function(call, argsExpr, args, argName)
 ## call returned, for bartc to warn of: a dropped argument is never silent. The
 ## list is of one fit, the other of which may still use the argument, so the
 ## reason says which fit it governs.
-retiredSpellings <- list(family = c("sigdf", "sigquant"),
-                         seed   = "rngSeed")
-dropOverriddenSpellings <- function(call, listNames, argName = "the list")
-{
+retiredSpellings <- list(family = c("sigdf", "sigquant"), seed = "rngSeed")
+dropOverriddenSpellings <- function(call, listNames, argName = "the list") {
   overridden <- character()
   for (successor in names(retiredSpellings)) {
     retired <- retiredSpellings[[successor]]
@@ -885,9 +1274,18 @@ dropOverriddenSpellings <- function(call, listNames, argName = "the list")
     }
     for (name in intersect(setdiff(dropped, listNames), names(call))) {
       call[[name]] <- NULL
-      overridden[name] <- paste0(argName, " gives ", paste0("'", governing, "'", collapse = ", "),
-                                 if (length(governing) > 1L) ", which govern" else ", which governs",
-                                 switch(argName, args.trt = " in the propensity fit", args.rsp = " in the response fit", ""))
+      overridden[name] <- paste0(
+        argName,
+        " gives ",
+        paste0("'", governing, "'", collapse = ", "),
+        if (length(governing) > 1L) ", which govern" else ", which governs",
+        switch(
+          argName,
+          args.trt = " in the propensity fit",
+          args.rsp = " in the response fit",
+          ""
+        )
+      )
     }
   }
   attr(call, "overridden") <- overridden
@@ -902,17 +1300,30 @@ dropOverriddenSpellings <- function(call, listNames, argName = "the list")
 ## are not values the caller can see. Each is evaluated in the caller's frame
 ## where an error or a warning means "not a value there", and nothing else is
 ## forced.
-refuseDataGivenByPosition <- function(matchedCall, env)
-{
-  if (is.null(matchedCall[["parametric"]]) || !is.null(matchedCall[["data"]])) return(invisible(NULL))
-  
-  valueOf <- function(expr) tryCatch(eval(expr, env), error = function(e) NULL, warning = function(w) NULL)
-  
+refuseDataGivenByPosition <- function(matchedCall, env) {
+  if (is.null(matchedCall[["parametric"]]) || !is.null(matchedCall[["data"]])) {
+    return(invisible(NULL))
+  }
+
+  valueOf <- function(expr) {
+    tryCatch(eval(expr, env), error = function(e) NULL, warning = function(w) {
+      NULL
+    })
+  }
+
   fourth <- valueOf(matchedCall[["parametric"]])
-  if (!is.data.frame(fourth)) return(invisible(NULL))
+  if (!is.data.frame(fourth)) {
+    return(invisible(NULL))
+  }
   confounders <- valueOf(matchedCall[["confounders"]])
-  if (is.numeric(confounders) || is.data.frame(confounders)) return(invisible(NULL))
-  
-  stop("the fourth argument of bartc is 'parametric', which was given a data frame; ",
-       "'data' must be passed by name, data = ", paste0(deparse(matchedCall[["parametric"]]), collapse = " "), call. = FALSE)
+  if (is.numeric(confounders) || is.data.frame(confounders)) {
+    return(invisible(NULL))
+  }
+
+  stop(
+    "the fourth argument of bartc is 'parametric', which was given a data frame; ",
+    "'data' must be passed by name, data = ",
+    paste0(deparse(matchedCall[["parametric"]]), collapse = " "),
+    call. = FALSE
+  )
 }

@@ -3,26 +3,53 @@ context("binary outcomes")
 source(system.file("common", "binaryData.R", package = "bartCause"))
 
 set.seed(22)
-bartcFit <- bartc(y, z, x, data = testData,
-                  method.rsp = "bart", method.trt = "bart", verbose = FALSE,
-                  n.samples = 5L, n.burn = 5L, n.chains = 1L, n.threads = 1L)
+bartcFit <- bartc(
+  y,
+  z,
+  x,
+  data = testData,
+  method.rsp = "bart",
+  method.trt = "bart",
+  verbose = FALSE,
+  n.samples = 5L,
+  n.burn = 5L,
+  n.chains = 1L,
+  n.threads = 1L
+)
 
 test_that("binary outcome model matches manual", {
   set.seed(22)
-  fit.trt <- dbarts::bart(z ~ x, testData, verbose = FALSE,
-                           n.samples = 5L, n.burn = 5L, n.chains = 1L, n.threads = 1L)
+  fit.trt <- dbarts::bart(
+    z ~ x,
+    testData,
+    verbose = FALSE,
+    n.samples = 5L,
+    n.burn = 5L,
+    n.chains = 1L,
+    n.threads = 1L
+  )
   p.score <- apply(pnorm(fit.trt$yhat.train), 2L, mean)
   expect_equal(p.score, fitted(bartcFit, type = "p.score"))
-  
+
   x.train <- cbind(z = testData$z, testData$x, ps = p.score)
-  x.test  <- cbind(z = 1, testData$x, ps = p.score)
+  x.test <- cbind(z = 1, testData$x, ps = p.score)
   x.test <- rbind(x.test, x.test)
-  x.test[seq.int(nrow(testData$x) + 1L, nrow(x.test)),"z"] <- 0
-  
-  fit.rsp <- dbarts::bart(x.train, testData$y, x.test, verbose = FALSE,
-                           n.samples = 5L, n.burn = 5L, n.chains = 1L, n.threads = 1L)
-  expect_equal(extract(bartcFit, type = "mu.0"),
-               pnorm(fit.rsp$yhat.test)[,seq.int(nrow(testData$x) + 1L, nrow(x.test))])
+  x.test[seq.int(nrow(testData$x) + 1L, nrow(x.test)), "z"] <- 0
+
+  fit.rsp <- dbarts::bart(
+    x.train,
+    testData$y,
+    x.test,
+    verbose = FALSE,
+    n.samples = 5L,
+    n.burn = 5L,
+    n.chains = 1L,
+    n.threads = 1L
+  )
+  expect_equal(
+    extract(bartcFit, type = "mu.0"),
+    pnorm(fit.rsp$yhat.test)[, seq.int(nrow(testData$x) + 1L, nrow(x.test))]
+  )
 })
 
 test_that("summary works for binary outcomes", {
@@ -34,25 +61,51 @@ test_that("summary works for binary outcomes", {
 
 test_that("binary outcome runs with tmle", {
   oldWarn <- getOption("warn")
-  if (!requireNamespace("tmle", quietly = TRUE))
+  if (!requireNamespace("tmle", quietly = TRUE)) {
     options(warn = -1)
+  }
 
-  expect_is(bartc(y, z, x, data = testData,
-                  method.rsp = "tmle", method.trt = "bart", verbose = FALSE,
-                  n.samples = 5L, n.burn = 5L, n.chains = 1L, n.threads = 1L), "bartcFit")
+  expect_is(
+    bartc(
+      y,
+      z,
+      x,
+      data = testData,
+      method.rsp = "tmle",
+      method.trt = "bart",
+      verbose = FALSE,
+      n.samples = 5L,
+      n.burn = 5L,
+      n.chains = 1L,
+      n.threads = 1L
+    ),
+    "bartcFit"
+  )
 
   options(warn = oldWarn)
 })
 
 test_that("extract and predict draw {0,1} posterior predictive samples for binary outcomes", {
   n.samples <- 7L
-  n.chains  <- 2L
+  n.chains <- 2L
   set.seed(22)
-  fit <- bartc(y, z, x, data = testData, method.rsp = "bart", method.trt = "bart", verbose = FALSE,
-               n.samples = n.samples, n.burn = 3L, n.chains = n.chains, n.threads = 1L, keepTrees = TRUE)
+  fit <- bartc(
+    y,
+    z,
+    x,
+    data = testData,
+    method.rsp = "bart",
+    method.trt = "bart",
+    verbose = FALSE,
+    n.samples = n.samples,
+    n.burn = 3L,
+    n.chains = n.chains,
+    n.threads = 1L,
+    keepTrees = TRUE
+  )
 
   mu.cf <- extract(fit, "mu.cf", combineChains = FALSE)
-  y.cf  <- extract(fit, "y.cf",  combineChains = FALSE)
+  y.cf <- extract(fit, "y.cf", combineChains = FALSE)
   expect_equal(dim(y.cf), dim(mu.cf))
   expect_true(all(y.cf %in% c(0, 1)))
 
@@ -60,7 +113,7 @@ test_that("extract and predict draw {0,1} posterior predictive samples for binar
   expect_true(all(ite %in% c(-1, 0, 1)))
 
   n.train <- 80L
-  x.new <- testData$x[seq.int(n.train + 1L, nrow(testData$x)),]
+  x.new <- testData$x[seq.int(n.train + 1L, nrow(testData$x)), ]
   mu <- predict(fit, cbind(x.new, z = 1), type = "mu", combineChains = FALSE)
 
   set.seed(404)
@@ -69,4 +122,3 @@ test_that("extract and predict draw {0,1} posterior predictive samples for binar
   manual <- array(rbinom(length(mu), 1L, mu), dim(mu), dimnames = dimnames(mu))
   expect_equal(y.pred, manual)
 })
-

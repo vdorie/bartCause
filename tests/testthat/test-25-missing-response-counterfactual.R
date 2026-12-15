@@ -9,13 +9,37 @@ mrData$yb <- as.integer(mrData$y > median(mrData$y))
 mrData$w <- runif(mrN, 0.5, 1.5)
 mrMissing <- c(1L, 5L, 22L, 37L, mrN)
 
-mrFit <- function(response = "y", estimand = "ate", missing = mrMissing, data = mrData, method.trt = "none", ...) {
+mrFit <- function(
+  response = "y",
+  estimand = "ate",
+  missing = mrMissing,
+  data = mrData,
+  method.trt = "none",
+  ...
+) {
   data[[response]][missing] <- NA
   extra <- list(...)
-  call <- c(list(quote(bartCause::bartc), as.name(response), quote(z), quote(x), data = quote(data),
-                 estimand = estimand, method.trt = method.trt, p.scoreAsCovariate = FALSE, verbose = FALSE,
-                 seed = 3L, n.samples = 12L, n.burn = 8L, n.trees = 8L, n.chains = 2L, n.threads = 1L,
-                 keepTrees = TRUE), extra)
+  call <- c(
+    list(
+      quote(bartCause::bartc),
+      as.name(response),
+      quote(z),
+      quote(x),
+      data = quote(data),
+      estimand = estimand,
+      method.trt = method.trt,
+      p.scoreAsCovariate = FALSE,
+      verbose = FALSE,
+      seed = 3L,
+      n.samples = 12L,
+      n.burn = 8L,
+      n.trees = 8L,
+      n.chains = 2L,
+      n.threads = 1L,
+      keepTrees = TRUE
+    ),
+    extra
+  )
   eval(as.call(call))
 }
 
@@ -28,7 +52,9 @@ mrHand <- function(fit, data, trt, byGroup = FALSE, combine = TRUE) {
     newdata$g <- data$g
   }
   ## the glm propensity score the p.weight and tmle fits take as a covariate
-  if ("ps" %in% colnames(fit$data.rsp@x)) newdata$ps <- unname(fitted(fit$fit.trt))
+  if ("ps" %in% colnames(fit$data.rsp@x)) {
+    newdata$ps <- unname(fitted(fit$fit.trt))
+  }
   newdata <- newdata[, colnames(fit$data.rsp@x), drop = FALSE]
   predict(fit$fit.rsp, newdata, type = "ev", combineChains = combine)
 }
@@ -36,8 +62,16 @@ mrHand <- function(fit, data, trt, byGroup = FALSE, combine = TRUE) {
 expectOwnCounterfactual <- function(fit, data = mrData, byGroup = FALSE) {
   mu.0 <- extract(fit, "mu.0", sample = "all")
   mu.1 <- extract(fit, "mu.1", sample = "all")
-  expect_equal(unname(mu.0), unname(mrHand(fit, data, 0, byGroup)), tolerance = 1e-8)
-  expect_equal(unname(mu.1), unname(mrHand(fit, data, 1, byGroup)), tolerance = 1e-8)
+  expect_equal(
+    unname(mu.0),
+    unname(mrHand(fit, data, 0, byGroup)),
+    tolerance = 1e-8
+  )
+  expect_equal(
+    unname(mu.1),
+    unname(mrHand(fit, data, 1, byGroup)),
+    tolerance = 1e-8
+  )
   ## a row's individual effect is not zero by construction
   icate <- extract(fit, "icate", sample = "all")
   expect_equal(unname(icate), unname(mu.1 - mu.0), tolerance = 1e-8)
@@ -48,17 +82,32 @@ expectOwnCounterfactual <- function(fit, data = mrData, byGroup = FALSE) {
 ## the response method's two arrays, observed treatment and counterfactual, by chain
 expectOwnArrays <- function(fit, data = mrData) {
   trt <- fit$trt
-  expect_equal(unname(fit$mu.hat.obs), unname(mrHand(fit, data, trt, combine = FALSE)), tolerance = 1e-8)
-  expect_equal(unname(fit$mu.hat.cf), unname(mrHand(fit, data, 1 - trt, combine = FALSE)), tolerance = 1e-8)
+  expect_equal(
+    unname(fit$mu.hat.obs),
+    unname(mrHand(fit, data, trt, combine = FALSE)),
+    tolerance = 1e-8
+  )
+  expect_equal(
+    unname(fit$mu.hat.cf),
+    unname(mrHand(fit, data, 1 - trt, combine = FALSE)),
+    tolerance = 1e-8
+  )
   rows <- which(fit$missingRows)
-  expect_true(all(apply(fit$mu.hat.cf[, , rows, drop = FALSE] != fit$mu.hat.obs[, , rows, drop = FALSE], 3L, any)))
+  expect_true(all(apply(
+    fit$mu.hat.cf[,, rows, drop = FALSE] !=
+      fit$mu.hat.obs[,, rows, drop = FALSE],
+    3L,
+    any
+  )))
 }
 
 test_that("a missing-response row is predicted at both treatments at its own predictors, for each estimand and outcome", {
-  for (response in c("y", "yb")) for (estimand in c("ate", "att", "atc")) {
-    fit <- mrFit(response, estimand)
-    expect_equal(sum(fit$missingRows), length(mrMissing))
-    expectOwnCounterfactual(fit)
+  for (response in c("y", "yb")) {
+    for (estimand in c("ate", "att", "atc")) {
+      fit <- mrFit(response, estimand)
+      expect_equal(sum(fit$missingRows), length(mrMissing))
+      expectOwnCounterfactual(fit)
+    }
   }
 })
 
@@ -88,12 +137,20 @@ test_that("a missing-response row is predicted at both treatments at its own pre
     rows <- fit$commonSup.sub & fit$trt > 0
     expect_true(any(rows) && !all(fit$commonSup.sub))
     hand <- mrHand(fit, mrData, 1) - mrHand(fit, mrData, 0)
-    expect_equal(summary(fit, target = "cate")$estimates$estimate, mean(rowMeans(hand[, rows, drop = FALSE])),
-                 tolerance = 1e-8)
+    expect_equal(
+      summary(fit, target = "cate")$estimates$estimate,
+      mean(rowMeans(hand[, rows, drop = FALSE])),
+      tolerance = 1e-8
+    )
   }
   fit <- mrFit(weights = quote(w))
   expectOwnCounterfactual(fit)
-  fit <- mrFit(weights = quote(w), method.rsp = "p.weight", method.trt = "glm", estimand = "att")
+  fit <- mrFit(
+    weights = quote(w),
+    method.rsp = "p.weight",
+    method.trt = "glm",
+    estimand = "att"
+  )
   expectOwnArrays(fit)
 })
 

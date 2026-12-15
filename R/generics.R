@@ -1,14 +1,23 @@
 combineChains <- function(samples, n.chains) {
-  if (is.null(dim(samples)) || length(dim(samples)) <= 1L) return(samples)
-  if (length(dim(samples)) == 2L) {
-    if (n.chains == 1L) return(samples)
-    else return(as.vector(t(samples)))
+  if (is.null(dim(samples)) || length(dim(samples)) <= 1L) {
+    return(samples)
   }
-  
+  if (length(dim(samples)) == 2L) {
+    if (n.chains == 1L) {
+      return(samples)
+    } else {
+      return(as.vector(t(samples)))
+    }
+  }
+
   x <- NULL
-  res <- evalx(dim(samples), matrix(aperm(samples, c(2L, 1L, 3L)), prod(x[1L:2L]), x[3L]))
-  if (!is.null(dimnames(samples)))
-  dimnames(res) <- evalx(dimnames(samples), list(NULL, x[[length(x)]]))
+  res <- evalx(
+    dim(samples),
+    matrix(aperm(samples, c(2L, 1L, 3L)), prod(x[1L:2L]), x[3L])
+  )
+  if (!is.null(dimnames(samples))) {
+    dimnames(res) <- evalx(dimnames(samples), list(NULL, x[[length(x)]]))
+  }
   res
 }
 
@@ -35,19 +44,27 @@ subtractArrayFromVec <- function(v, x) {
 ## left out, their draws being NA where the response fit has no noise scale.
 ## Rows of no weight in all are an error, or NA draws where 'emptyIsNA' (a
 ## group of a grouped fit, which leaves the other groups to be estimated).
-averageDifferences <- function(samples.indiv.diff, treatmentRows, weights, estimand, commonSup.sub,
-                               emptyIsNA = FALSE)
-{
-  if (!is.character(estimand) || estimand[1L] %not_in% c("ate", "att", "atc"))
+averageDifferences <- function(
+  samples.indiv.diff,
+  treatmentRows,
+  weights,
+  estimand,
+  commonSup.sub,
+  emptyIsNA = FALSE
+) {
+  if (!is.character(estimand) || estimand[1L] %not_in% c("ate", "att", "atc")) {
     stop("estimand must be one of 'ate', 'att', or 'atc'")
+  }
   estimand <- estimand[1L]
-  
+
   origDims <- dim(samples.indiv.diff)
-  rows <- switch(estimand,
-                 att = treatmentRows & commonSup.sub,
-                 atc = !treatmentRows & commonSup.sub,
-                 ate = commonSup.sub)
-  
+  rows <- switch(
+    estimand,
+    att = treatmentRows & commonSup.sub,
+    atc = !treatmentRows & commonSup.sub,
+    ate = commonSup.sub
+  )
+
   if (is.null(weights)) {
     return(
       if (length(origDims) > 2L) {
@@ -55,38 +72,82 @@ averageDifferences <- function(samples.indiv.diff, treatmentRows, weights, estim
         ## which R's default drop = TRUE would silently remove along with the
         ## subsetted margin, leaving apply()'s MARGIN = c(1L, 2L) result
         ## transposed relative to what matrix() below expects
-        matrix(apply(samples.indiv.diff[,,rows, drop = FALSE], c(1L, 2L), mean), origDims[1L], origDims[2L])
+        matrix(
+          apply(samples.indiv.diff[,, rows, drop = FALSE], c(1L, 2L), mean),
+          origDims[1L],
+          origDims[2L]
+        )
       } else {
-        apply(samples.indiv.diff[,rows, drop = FALSE], 1L, mean)
-      })
+        apply(samples.indiv.diff[, rows, drop = FALSE], 1L, mean)
+      }
+    )
   }
-  
-  if (emptyIsNA && !(sum(weights[rows]) > 0))
-    return(if (length(origDims) > 2L) matrix(NA_real_, origDims[1L], origDims[2L]) else rep(NA_real_, origDims[1L]))
+
+  if (emptyIsNA && !(sum(weights[rows]) > 0)) {
+    return(
+      if (length(origDims) > 2L) {
+        matrix(NA_real_, origDims[1L], origDims[2L])
+      } else {
+        rep(NA_real_, origDims[1L])
+      }
+    )
+  }
   shares <- weightShares(weights, rows)
   rows <- which(rows)[shares > 0]
   shares <- shares[shares > 0]
   if (length(origDims) > 2L) {
     result <- matrix(0, origDims[1L], origDims[2L])
-    for (i in seq_len(origDims[1L]))
-      result[i,] <- matrix(samples.indiv.diff[i,,rows], origDims[2L], length(rows)) %*% shares
+    for (i in seq_len(origDims[1L])) {
+      result[i, ] <- matrix(
+        samples.indiv.diff[i, , rows],
+        origDims[2L],
+        length(rows)
+      ) %*%
+        shares
+    }
     result
   } else {
-    as.vector(samples.indiv.diff[,rows, drop = FALSE] %*% shares)
+    as.vector(samples.indiv.diff[, rows, drop = FALSE] %*% shares)
   }
 }
 
-getEstimateSamples <- function(samples.indiv.diff, treatmentRows, weights, estimand, group.by, group.effects, commonSup.sub) {
+getEstimateSamples <- function(
+  samples.indiv.diff,
+  treatmentRows,
+  weights,
+  estimand,
+  group.by,
+  group.effects,
+  commonSup.sub
+) {
   if (is.null(group.by) || !group.effects) {
-    samples.est <- averageDifferences(samples.indiv.diff, treatmentRows, weights, estimand, commonSup.sub)
+    samples.est <- averageDifferences(
+      samples.indiv.diff,
+      treatmentRows,
+      weights,
+      estimand,
+      commonSup.sub
+    )
   } else {
     ## a row missing its group is in no group's estimate
     samples.est <- lapply(levels(group.by), function(level) {
       levelRows <- group.by %in% level
-      if (!is.null(weights)) weights <- weights[levelRows]
-      
-      averageDifferences(if (length(dim(samples.indiv.diff)) > 2L) samples.indiv.diff[,,levelRows, drop = FALSE] else samples.indiv.diff[,levelRows],
-                         treatmentRows[levelRows], weights, estimand, commonSup.sub[levelRows], emptyIsNA = TRUE)
+      if (!is.null(weights)) {
+        weights <- weights[levelRows]
+      }
+
+      averageDifferences(
+        if (length(dim(samples.indiv.diff)) > 2L) {
+          samples.indiv.diff[,, levelRows, drop = FALSE]
+        } else {
+          samples.indiv.diff[, levelRows]
+        },
+        treatmentRows[levelRows],
+        weights,
+        estimand,
+        commonSup.sub[levelRows],
+        emptyIsNA = TRUE
+      )
     })
     names(samples.est) <- levels(group.by)
   }
@@ -99,404 +160,704 @@ getEstimateSamples <- function(samples.indiv.diff, treatmentRows, weights, estim
 ## it is NULL, so its absence marks the old ones, and the failure that follows
 ## without this check (a missing 'ps' column, a missing slot in a dbarts
 ## object) does not say what to do.
-stopIfFitIsFromEarlierVersion <- function(object)
-{
-  if ("name.p.score" %not_in% names(object))
-    stop("this fit was made by an earlier version of bartCause, with an earlier version of dbarts, ",
-         "and predict cannot use it; refit it with the current versions. ",
-         "print, summary, extract, fitted and refit still read it")
+stopIfFitIsFromEarlierVersion <- function(object) {
+  if ("name.p.score" %not_in% names(object)) {
+    stop(
+      "this fit was made by an earlier version of bartCause, with an earlier version of dbarts, ",
+      "and predict cannot use it; refit it with the current versions. ",
+      "print, summary, extract, fitted and refit still read it"
+    )
+  }
 }
 
 ## Saved trees are what predict replays, whichever sampler fit the model, and
 ## bartc's 'keepTrees' reaches both the dbarts and the stan4bart fits, so it is
 ## the one argument to name.
-noTreesMessage <- function(model, method)
-  paste0("predict with ", method, " requires the ", model, " model to be fit with keepTrees = TRUE; ",
-         "pass keepTrees = TRUE to bartc")
+noTreesMessage <- function(model, method) {
+  paste0(
+    "predict with ",
+    method,
+    " requires the ",
+    model,
+    " model to be fit with keepTrees = TRUE; ",
+    "pass keepTrees = TRUE to bartc"
+  )
+}
 
 predict.bartcFit <-
-  function(object, newdata,
-           group.by,
-           type = c("mu", "y", "mu.0", "mu.1", "y.0", "y.1", "icate", "ite", "p.score"),
-           combineChains = TRUE, ...)
-{
-  matchedCall <- match.call()
-  
-  stopIfFitIsFromEarlierVersion(object)
-  
-  if (!is.character(type) || type[1L] %not_in% eval(formals(predict.bartcFit)$type))
-    stop("type must be in '", paste0(eval(formals(predict.bartcFit)$type), collapse = "', '"), "'")
-  type <- type[1L]
+  function(
+    object,
+    newdata,
+    group.by,
+    type = c(
+      "mu",
+      "y",
+      "mu.0",
+      "mu.1",
+      "y.0",
+      "y.1",
+      "icate",
+      "ite",
+      "p.score"
+    ),
+    combineChains = TRUE,
+    ...
+  ) {
+    matchedCall <- match.call()
 
-  if (type != "p.score") {
-    ## bcf is designed to make individual predictions; what it cannot do is make
-    ## them out of sample, so it gets its own refusal rather than the one below
-    if (object$method.rsp == "bcf")
-      stop("predict(type = '", type, "', ...) is not available for method.rsp == 'bcf'; out-of-sample mu(x) and tau(x) need per-forest saved-tree replay, which dbarts does not expose")
-    if (object$method.rsp != "bart")
-      stop("predict(type = '", type, "', ...) requires method.rsp == 'bart'; other methods not designed to make individual predictions")
-    
-    ## a hurdle fit keeps its trees in its two parts
-    trees <- if (inherits(object$fit.rsp, "stan4bartFit")) object$fit.rsp$sampler.bart
-             else if (inherits(object$fit.rsp, "bartHurdle")) object$fit.rsp$zero$fit
-             else object$fit.rsp$fit
-    if (is.null(trees))
-      stop(noTreesMessage("response", "method.rsp = 'bart'"))
-    
-    ## the column the response fitter put the score in, taken from the fit
-    ## rather than re-derived: a name ladder over the design columns cannot
-    ## tell the score from a confounder sharing its stem (a confounder "psps"
-    ## against a score "ps" resolved to "psps", and the score was then written
-    ## over the confounder). It is NULL exactly when the response model has no
-    ## score column, which is what the membership test used to stand in for.
-    p.scoreName <- object$name.p.score
-    p.scoreAsCovariate <- !is.null(object$p.score) && !is.null(p.scoreName)
-    if (p.scoreAsCovariate && object$method.trt == "given")
-      stop("predict requires fitting propensity scores to use in response model, however no treatment model exists");
-  }
-  
-  x.new <- as.data.frame(if (is.null(dim(newdata)) && length(newdata) > 0L)
-                           matrix(newdata, ncol = length(newdata))
-                         else
-                           newdata)
+    stopIfFitIsFromEarlierVersion(object)
 
-  ## a treatment written as an expression of the columns (z > 0) is read from
-  ## newdata where it does not hold the column the fit made of it (z...0)
-  treatmentExpr <- if (!is.null(object$call)) object$call$treatment
-  if (type %in% c("mu", "y") && is.call(treatmentExpr) && is.null(x.new[[object$name.trt]])) {
-    z <- tryCatch(eval(treatmentExpr, x.new, parent.frame()), error = function(e) NULL)
-    if (inherits(z, "AsIs")) class(z) <- setdiff(class(z), "AsIs")
-    if (length(z) == nrow(x.new)) x.new[[object$name.trt]] <- z
-  }
-  ## a two-level factor treatment was fit as 0/1 by its levels, second treated;
-  ## newdata's, a factor or its labels, is coded by the fit's levels. Only the
-  ## types at the treatment a row got read it; the others set it or ignore it.
-  if (!is.null(object$levels.trt) && (is.factor(x.new[[object$name.trt]]) || is.character(x.new[[object$name.trt]]))) {
-    given <- as.character(x.new[[object$name.trt]])
-    if (type %in% c("mu", "y") && !all(given %in% c(object$levels.trt, NA)))
-      stop("newdata's treatment holds values other than the levels it was fit with, ",
-           paste0("'", object$levels.trt, "'", collapse = " and "), call. = FALSE)
-    x.new[[object$name.trt]] <- as.numeric(given == object$levels.trt[2L])
-  }
-  ## stan4bart reads the treatment column as its class in the fit: a logical
-  ## column of data stays logical, and the numeric matrix a fit made without
-  ## data binds makes it numeric; the one newdata gives takes that class
-  stored <- if (inherits(object$fit.rsp, "stan4bartFit")) object$fit.rsp$frame[[object$name.trt]]
-  given <- x.new[[object$name.trt]]
-  if (is.numeric(stored) && is.logical(given)) {
-    x.new[[object$name.trt]] <- as.numeric(given)
-  } else if (is.logical(stored) && is.numeric(given) && all(given %in% c(0, 1))) {
-    x.new[[object$name.trt]] <- as.logical(given)
-  }
+    if (
+      !is.character(type) ||
+        type[1L] %not_in% eval(formals(predict.bartcFit)$type)
+    ) {
+      stop(
+        "type must be in '",
+        paste0(eval(formals(predict.bartcFit)$type), collapse = "', '"),
+        "'"
+      )
+    }
+    type <- type[1L]
 
-  ## a stan4bart fit made without data names its columns itself, and its model
-  ## frame would look a column newdata lacks up outside newdata: refuse it,
-  ## naming the columns, as dbarts does for its own fits. The treatment model
-  ## is read for p.score, and for the response model's score column.
-  if (!is.null(object$call) && is.null(object$call$data)) {
-    columnsOf <- function(terms, drop)
-      if (!is.null(terms)) setdiff(c(attr(terms, "varnames.fixed"), attr(terms, "varnames.bart")), drop)
-    terms.trt <- if (inherits(object$fit.trt, "stan4bartFit")) attr(object$fit.trt$frame, "terms")
-    lacking <- c(if (type != "p.score")
-                   columnsOf(attr(object$data.rsp, "terms"), c(object$name.trt, p.scoreName)),
-                 if (type == "p.score" || p.scoreAsCovariate)
-                   columnsOf(terms.trt, deparse(attr(terms.trt, "variables")[[2L]])))
-    lacking <- setdiff(unique(lacking), names(x.new))
-    if (length(lacking) > 0L)
-      stop("newdata lacks the column", if (length(lacking) > 1L) "s " else " ", paste0("'", lacking, "'", collapse = ", "),
-           " of the ", if (type == "p.score") "treatment" else "response", " model",
-           "; a fit made without data names its columns as names(fit$data.rsp) shows", call. = FALSE)
-  }
-
-  ## the new rows' groups are read as bartc reads them, within newdata first,
-  ## then where predict was called
-  groupExpr <- if (!is.null(object$call)) object$call$group.by
-  if (!is.null(object[["group.by"]]) && missing(group.by)) {
-    group.by <- if (!is.null(groupExpr)) tryCatch(eval(groupExpr, x.new, parent.frame()), error = function(e) NULL)
-    if (length(group.by) != nrow(x.new))
-      stop(if (is.null(groupExpr))
-             "the fit keeps no call (keepCall = FALSE) to read the new rows' groups from newdata by; pass them as group.by"
-           else paste0("the fit is grouped by group.by = ", deparse(groupExpr), ", which newdata does not hold; add it ",
-                       "to newdata, or pass the new rows' groups as group.by"), call. = FALSE)
-  }
-  ## the grouping factor's column where it is a fixed effect: its term as
-  ## written, or the one design column newdata does not hold
-  groupTerm <- function(varNames) {
-    written <- if (!is.null(groupExpr)) deparse(groupExpr)
-    if (length(written) == 1L && written %in% varNames) return(written)
-    unheld <- varNames[varNames %not_in% c(names(x.new), object$name.trt)]
-    if (is.null(groupExpr) && length(unheld) != 1L)
-      stop("the grouping factor's column in the fit is found by the fit's call, which it does not keep (keepCall = ",
-           "FALSE); leave the grouping column out of newdata and pass the new rows' groups as group.by", call. = FALSE)
-    unheld[1L]
-  }
-  ## the response model's predictions laid out as bartc's draws
-  responseDraws <- function(mu) {
-    if (inherits(object$fit.rsp, "stan4bartFit")) return(aperm(mu, c(3L, 2L, 1L)))
-    ## dbarts >= 1.0-0 keeps the one-chain margin predict() used to drop
-    dropSingleChainDim(mu, object$n.chains, 2L)
-  }
-  ## the response model's predictions with every row given each of 'values' as
-  ## its treatment, set in its column (FALSE or TRUE where the treatment was fit
-  ## as a logical), in one call so that a new group's effects are drawn once for
-  ## a row under every treatment; each keeps the names of the rows of newdata
-  predictAtTreatments <- function(predictArgs, values) {
-    x <- predictArgs[[2L]]
-    predictArgs[[2L]] <- do.call(rbind, lapply(values, function(value) {
-      x[[object$name.trt]] <- if (is.logical(object$trt)) as.logical(value) else value
-      x
-    }))
-    mu <- responseDraws(do.call("predict", predictArgs))
-    blocks <- lapply(seq_along(values) - 1L, function(i) {
-      rows <- i * nrow(x) + seq_len(nrow(x))
-      if (length(dim(mu)) > 2L) mu[, , rows, drop = FALSE] else mu[, rows, drop = FALSE]
-    })
-    lapply(blocks, function(block) {
-      dimnames(block) <- dimnames(blocks[[1L]])
-      block
-    })
-  }
-
-  if (!is.null(object[["group.by"]]))
-    use.ranef <- !is.null(object[["use.ranef"]]) && object[["use.ranef"]]
-  
-  if (type == "p.score" || p.scoreAsCovariate) {
-    if (object$method.trt %in% c("given", "none"))
-      stop("predict(type = 'p.score', ...) requires method.trt to specify a model")
-    
-    if (object$method.trt == "glm") {
-      if (!is.null(object[["group.by"]])) {
-        # have to put group.by in correct place
-        x.new.g <- x.new
-        if (use.ranef) {
-          # uses lmer
-          if (anyNA(group.by))
-            stop("method.trt = \"glm\" cannot use a row with a missing group, and group.by is missing in ",
-                 sum(is.na(group.by)), if (sum(is.na(group.by)) == 1L) " row" else " rows",
-                 " of newdata; leave such rows out, or fit with method.trt = \"bart\"", call. = FALSE)
-          x.new.g[[names(object$fit.trt@flist)]] <- group.by
-          p.score <- predict(object$fit.trt, x.new.g, type = "response", ...)
-        } else {
-          # uses lm
-          varNames <- attr(object$fit.trt$terms, "term.labels")
-          x.new.g[[groupTerm(varNames)]] <- group.by
-          p.score <- predict(object$fit.trt, x.new.g, type = "response", ...)
-        }
-      } else {
-        p.score <- predict(object$fit.trt, x.new, type = "response", ...)
+    if (type != "p.score") {
+      ## bcf is designed to make individual predictions; what it cannot do is make
+      ## them out of sample, so it gets its own refusal rather than the one below
+      if (object$method.rsp == "bcf") {
+        stop(
+          "predict(type = '",
+          type,
+          "', ...) is not available for method.rsp == 'bcf'; out-of-sample mu(x) and tau(x) need per-forest saved-tree replay, which dbarts does not expose"
+        )
       }
-    } else {
-      if (is.null(if (inherits(object$fit.trt, "stan4bartFit")) object$fit.trt$sampler.bart else object$fit.trt$fit))
-        stop(noTreesMessage("treatment", paste0("method.trt = '", object$method.trt, "'")))
-      
-      x.new.trt <- x.new
-      if (!is.null(object[["group.by"]])) {
-        # the grouping factor is a column of the design either way: named by the
-        # random-effect term when it is modeled, and by the one design column
-        # the new data does not carry when it is not
-        if (use.ranef) {
-          x.new.trt[[names(object$fit.trt$reTrms$flist)[1L]]] <- group.by
-        } else {
-          varNames <- attr(object$fit.trt$fit$data@x, "term.labels")
-          x.new.trt[[groupTerm(varNames)]] <- group.by
-        }
+      if (object$method.rsp != "bart") {
+        stop(
+          "predict(type = '",
+          type,
+          "', ...) requires method.rsp == 'bart'; other methods not designed to make individual predictions"
+        )
       }
-      if (inherits(object$fit.trt, "stan4bartFit")) {
-        # stan4bart returns n.obs x n.samples x n.chains
-        x.new.trt <- withNewGroups(withGroupColumns(x.new.trt, object[["groupColumns"]]), formula(object$fit.trt),
-                                   fittedGroupLevels(object$fit.trt))
-        p.score <- predict(object$fit.trt, x.new.trt, combine_chains = FALSE, ...)
-        p.score <- aperm(p.score, c(3L, 2L, 1L))
+
+      ## a hurdle fit keeps its trees in its two parts
+      trees <- if (inherits(object$fit.rsp, "stan4bartFit")) {
+        object$fit.rsp$sampler.bart
+      } else if (inherits(object$fit.rsp, "bartHurdle")) {
+        object$fit.rsp$zero$fit
       } else {
-        p.score <- predict(object$fit.trt, x.new.trt, combineChains = FALSE, ...)
-        ## dbarts >= 1.0-0 keeps the one-chain margin predict() used to drop
-        p.score <- dropSingleChainDim(p.score, object$n.chains, 2L)
+        object$fit.rsp$fit
+      }
+      if (is.null(trees)) {
+        stop(noTreesMessage("response", "method.rsp = 'bart'"))
+      }
+
+      ## the column the response fitter put the score in, taken from the fit
+      ## rather than re-derived: a name ladder over the design columns cannot
+      ## tell the score from a confounder sharing its stem (a confounder "psps"
+      ## against a score "ps" resolved to "psps", and the score was then written
+      ## over the confounder). It is NULL exactly when the response model has no
+      ## score column, which is what the membership test used to stand in for.
+      p.scoreName <- object$name.p.score
+      p.scoreAsCovariate <- !is.null(object$p.score) && !is.null(p.scoreName)
+      if (p.scoreAsCovariate && object$method.trt == "given") {
+        stop(
+          "predict requires fitting propensity scores to use in response model, however no treatment model exists"
+        )
       }
     }
-  }
-  
-  n.chains <- object$n.chains
-  if (type == "p.score")
-    return(
-      if (object$method.trt %in% "glm") p.score
-      else if (combineChains) combineChains(p.score, n.chains)
-      else if (n.chains == 1L) addSingleChainDim(p.score, 2L)
-      else p.score)
-  
-  if (p.scoreAsCovariate) {
-    if (!is.null(dim(p.score))) p.score <- apply(p.score, length(dim(p.score)), mean)
-    x.new[[p.scoreName]] <- p.score
-  }
-    
-  if (!is.null(object$group.by)) {
-    x.new.g <- x.new
-    if (use.ranef) {
-      x.new.g[[names(object$fit.rsp$reTrms$flist)[1L]]] <- group.by
-    } else {
-      varNames <- attr(object$fit.rsp$fit$data@x, "term.labels")
-      x.new.g[[groupTerm(varNames)]] <- group.by
+
+    x.new <- as.data.frame(
+      if (is.null(dim(newdata)) && length(newdata) > 0L) {
+        matrix(newdata, ncol = length(newdata))
+      } else {
+        newdata
+      }
+    )
+
+    ## a treatment written as an expression of the columns (z > 0) is read from
+    ## newdata where it does not hold the column the fit made of it (z...0)
+    treatmentExpr <- if (!is.null(object$call)) object$call$treatment
+    if (
+      type %in%
+        c("mu", "y") &&
+        is.call(treatmentExpr) &&
+        is.null(x.new[[object$name.trt]])
+    ) {
+      z <- tryCatch(
+        eval(treatmentExpr, x.new, parent.frame()),
+        error = function(e) NULL
+      )
+      if (inherits(z, "AsIs")) {
+        class(z) <- setdiff(class(z), "AsIs")
+      }
+      if (length(z) == nrow(x.new)) x.new[[object$name.trt]] <- z
     }
-    predictArgs <- list(object$fit.rsp, x.new.g, combineChains = FALSE, ...)
-  } else {
-    predictArgs <- list(object$fit.rsp, x.new, combineChains = FALSE, ...)
-  }
-  
-  if (inherits(predictArgs[[1L]], "stan4bartFit") && any(names(predictArgs) == "combineChains"))
+    ## a two-level factor treatment was fit as 0/1 by its levels, second treated;
+    ## newdata's, a factor or its labels, is coded by the fit's levels. Only the
+    ## types at the treatment a row got read it; the others set it or ignore it.
+    if (
+      !is.null(object$levels.trt) &&
+        (is.factor(x.new[[object$name.trt]]) ||
+          is.character(x.new[[object$name.trt]]))
+    ) {
+      given <- as.character(x.new[[object$name.trt]])
+      if (type %in% c("mu", "y") && !all(given %in% c(object$levels.trt, NA))) {
+        stop(
+          "newdata's treatment holds values other than the levels it was fit with, ",
+          paste0("'", object$levels.trt, "'", collapse = " and "),
+          call. = FALSE
+        )
+      }
+      x.new[[object$name.trt]] <- as.numeric(given == object$levels.trt[2L])
+    }
+    ## stan4bart reads the treatment column as its class in the fit: a logical
+    ## column of data stays logical, and the numeric matrix a fit made without
+    ## data binds makes it numeric; the one newdata gives takes that class
+    stored <- if (inherits(object$fit.rsp, "stan4bartFit")) {
+      object$fit.rsp$frame[[object$name.trt]]
+    }
+    given <- x.new[[object$name.trt]]
+    if (is.numeric(stored) && is.logical(given)) {
+      x.new[[object$name.trt]] <- as.numeric(given)
+    } else if (
+      is.logical(stored) && is.numeric(given) && all(given %in% c(0, 1))
+    ) {
+      x.new[[object$name.trt]] <- as.logical(given)
+    }
+
+    ## a stan4bart fit made without data names its columns itself, and its model
+    ## frame would look a column newdata lacks up outside newdata: refuse it,
+    ## naming the columns, as dbarts does for its own fits. The treatment model
+    ## is read for p.score, and for the response model's score column.
+    if (!is.null(object$call) && is.null(object$call$data)) {
+      columnsOf <- function(terms, drop) {
+        if (!is.null(terms)) {
+          setdiff(
+            c(attr(terms, "varnames.fixed"), attr(terms, "varnames.bart")),
+            drop
+          )
+        }
+      }
+      terms.trt <- if (inherits(object$fit.trt, "stan4bartFit")) {
+        attr(object$fit.trt$frame, "terms")
+      }
+      lacking <- c(
+        if (type != "p.score") {
+          columnsOf(
+            attr(object$data.rsp, "terms"),
+            c(object$name.trt, p.scoreName)
+          )
+        },
+        if (type == "p.score" || p.scoreAsCovariate) {
+          columnsOf(terms.trt, deparse(attr(terms.trt, "variables")[[2L]]))
+        }
+      )
+      lacking <- setdiff(unique(lacking), names(x.new))
+      if (length(lacking) > 0L) {
+        stop(
+          "newdata lacks the column",
+          if (length(lacking) > 1L) "s " else " ",
+          paste0("'", lacking, "'", collapse = ", "),
+          " of the ",
+          if (type == "p.score") "treatment" else "response",
+          " model",
+          "; a fit made without data names its columns as names(fit$data.rsp) shows",
+          call. = FALSE
+        )
+      }
+    }
+
+    ## the new rows' groups are read as bartc reads them, within newdata first,
+    ## then where predict was called
+    groupExpr <- if (!is.null(object$call)) object$call$group.by
+    if (!is.null(object[["group.by"]]) && missing(group.by)) {
+      group.by <- if (!is.null(groupExpr)) {
+        tryCatch(eval(groupExpr, x.new, parent.frame()), error = function(e) {
+          NULL
+        })
+      }
+      if (length(group.by) != nrow(x.new)) {
+        stop(
+          if (is.null(groupExpr)) {
+            "the fit keeps no call (keepCall = FALSE) to read the new rows' groups from newdata by; pass them as group.by"
+          } else {
+            paste0(
+              "the fit is grouped by group.by = ",
+              deparse(groupExpr),
+              ", which newdata does not hold; add it ",
+              "to newdata, or pass the new rows' groups as group.by"
+            )
+          },
+          call. = FALSE
+        )
+      }
+    }
+    ## the grouping factor's column where it is a fixed effect: its term as
+    ## written, or the one design column newdata does not hold
+    groupTerm <- function(varNames) {
+      written <- if (!is.null(groupExpr)) deparse(groupExpr)
+      if (length(written) == 1L && written %in% varNames) {
+        return(written)
+      }
+      unheld <- varNames[varNames %not_in% c(names(x.new), object$name.trt)]
+      if (is.null(groupExpr) && length(unheld) != 1L) {
+        stop(
+          "the grouping factor's column in the fit is found by the fit's call, which it does not keep (keepCall = ",
+          "FALSE); leave the grouping column out of newdata and pass the new rows' groups as group.by",
+          call. = FALSE
+        )
+      }
+      unheld[1L]
+    }
+    ## the response model's predictions laid out as bartc's draws
+    responseDraws <- function(mu) {
+      if (inherits(object$fit.rsp, "stan4bartFit")) {
+        return(aperm(mu, c(3L, 2L, 1L)))
+      }
+      ## dbarts >= 1.0-0 keeps the one-chain margin predict() used to drop
+      dropSingleChainDim(mu, object$n.chains, 2L)
+    }
+    ## the response model's predictions with every row given each of 'values' as
+    ## its treatment, set in its column (FALSE or TRUE where the treatment was fit
+    ## as a logical), in one call so that a new group's effects are drawn once for
+    ## a row under every treatment; each keeps the names of the rows of newdata
+    predictAtTreatments <- function(predictArgs, values) {
+      x <- predictArgs[[2L]]
+      predictArgs[[2L]] <- do.call(
+        rbind,
+        lapply(values, function(value) {
+          x[[object$name.trt]] <- if (is.logical(object$trt)) {
+            as.logical(value)
+          } else {
+            value
+          }
+          x
+        })
+      )
+      mu <- responseDraws(do.call("predict", predictArgs))
+      blocks <- lapply(seq_along(values) - 1L, function(i) {
+        rows <- i * nrow(x) + seq_len(nrow(x))
+        if (length(dim(mu)) > 2L) {
+          mu[,, rows, drop = FALSE]
+        } else {
+          mu[, rows, drop = FALSE]
+        }
+      })
+      lapply(blocks, function(block) {
+        dimnames(block) <- dimnames(blocks[[1L]])
+        block
+      })
+    }
+
+    if (!is.null(object[["group.by"]])) {
+      use.ranef <- !is.null(object[["use.ranef"]]) && object[["use.ranef"]]
+    }
+
+    if (type == "p.score" || p.scoreAsCovariate) {
+      if (object$method.trt %in% c("given", "none")) {
+        stop(
+          "predict(type = 'p.score', ...) requires method.trt to specify a model"
+        )
+      }
+
+      if (object$method.trt == "glm") {
+        if (!is.null(object[["group.by"]])) {
+          # have to put group.by in correct place
+          x.new.g <- x.new
+          if (use.ranef) {
+            # uses lmer
+            if (anyNA(group.by)) {
+              stop(
+                "method.trt = \"glm\" cannot use a row with a missing group, and group.by is missing in ",
+                sum(is.na(group.by)),
+                if (sum(is.na(group.by)) == 1L) " row" else " rows",
+                " of newdata; leave such rows out, or fit with method.trt = \"bart\"",
+                call. = FALSE
+              )
+            }
+            x.new.g[[names(object$fit.trt@flist)]] <- group.by
+            p.score <- predict(object$fit.trt, x.new.g, type = "response", ...)
+          } else {
+            # uses lm
+            varNames <- attr(object$fit.trt$terms, "term.labels")
+            x.new.g[[groupTerm(varNames)]] <- group.by
+            p.score <- predict(object$fit.trt, x.new.g, type = "response", ...)
+          }
+        } else {
+          p.score <- predict(object$fit.trt, x.new, type = "response", ...)
+        }
+      } else {
+        if (
+          is.null(
+            if (inherits(object$fit.trt, "stan4bartFit")) {
+              object$fit.trt$sampler.bart
+            } else {
+              object$fit.trt$fit
+            }
+          )
+        ) {
+          stop(noTreesMessage(
+            "treatment",
+            paste0("method.trt = '", object$method.trt, "'")
+          ))
+        }
+
+        x.new.trt <- x.new
+        if (!is.null(object[["group.by"]])) {
+          # the grouping factor is a column of the design either way: named by the
+          # random-effect term when it is modeled, and by the one design column
+          # the new data does not carry when it is not
+          if (use.ranef) {
+            x.new.trt[[names(object$fit.trt$reTrms$flist)[1L]]] <- group.by
+          } else {
+            varNames <- attr(object$fit.trt$fit$data@x, "term.labels")
+            x.new.trt[[groupTerm(varNames)]] <- group.by
+          }
+        }
+        if (inherits(object$fit.trt, "stan4bartFit")) {
+          # stan4bart returns n.obs x n.samples x n.chains
+          x.new.trt <- withNewGroups(
+            withGroupColumns(x.new.trt, object[["groupColumns"]]),
+            formula(object$fit.trt),
+            fittedGroupLevels(object$fit.trt)
+          )
+          p.score <- predict(
+            object$fit.trt,
+            x.new.trt,
+            combine_chains = FALSE,
+            ...
+          )
+          p.score <- aperm(p.score, c(3L, 2L, 1L))
+        } else {
+          p.score <- predict(
+            object$fit.trt,
+            x.new.trt,
+            combineChains = FALSE,
+            ...
+          )
+          ## dbarts >= 1.0-0 keeps the one-chain margin predict() used to drop
+          p.score <- dropSingleChainDim(p.score, object$n.chains, 2L)
+        }
+      }
+    }
+
+    n.chains <- object$n.chains
+    if (type == "p.score") {
+      return(
+        if (object$method.trt %in% "glm") {
+          p.score
+        } else if (combineChains) {
+          combineChains(p.score, n.chains)
+        } else if (n.chains == 1L) {
+          addSingleChainDim(p.score, 2L)
+        } else {
+          p.score
+        }
+      )
+    }
+
+    if (p.scoreAsCovariate) {
+      if (!is.null(dim(p.score))) {
+        p.score <- apply(p.score, length(dim(p.score)), mean)
+      }
+      x.new[[p.scoreName]] <- p.score
+    }
+
+    if (!is.null(object$group.by)) {
+      x.new.g <- x.new
+      if (use.ranef) {
+        x.new.g[[names(object$fit.rsp$reTrms$flist)[1L]]] <- group.by
+      } else {
+        varNames <- attr(object$fit.rsp$fit$data@x, "term.labels")
+        x.new.g[[groupTerm(varNames)]] <- group.by
+      }
+      predictArgs <- list(object$fit.rsp, x.new.g, combineChains = FALSE, ...)
+    } else {
+      predictArgs <- list(object$fit.rsp, x.new, combineChains = FALSE, ...)
+    }
+
+    if (
+      inherits(predictArgs[[1L]], "stan4bartFit") &&
+        any(names(predictArgs) == "combineChains")
+    ) {
       evalx(names(predictArgs), x[x == "combineChains"] <- "combine_chains")
-  ## a row missing its group is at a new group of its own, whose effects
-  ## stan4bart draws from the fitted distribution of the groups, as bartc draws
-  ## those of a row it models that is missing its group and its response
-  if (inherits(predictArgs[[1L]], "stan4bartFit"))
-    predictArgs[[2L]] <- withNewGroups(withGroupColumns(predictArgs[[2L]], object[["groupColumns"]]),
-                                       formula(predictArgs[[1L]]), fittedGroupLevels(predictArgs[[1L]]))
-  
-  ## dbarts draws a hurdle or Student t fit's outcomes itself, in place of the
-  ## expected values the draws are otherwise made at; a new row is drawn at
-  ## weight 1, as bartc draws one
-  drawn <- type %in% c("y", "y.0", "y.1", "ite") && outcomesDrawnByDbarts(object)
-  if (drawn) {
-    predictArgs[["type"]] <- "ppd"
-    if (!is.null(object$fit.rsp[["weights"]])) predictArgs[["weights"]] <- 1
-  }
-  
-  if (type %in% c("mu", "y")) {
-    if (is.null(x.new[[object$name.trt]]) || anyNA(x.new[[object$name.trt]]))
-      stop("for predict type '", type, "', newdata must have '", object$name.trt, "' column filled")
-    
-    mu <- responseDraws(do.call("predict", predictArgs))
+    }
+    ## a row missing its group is at a new group of its own, whose effects
+    ## stan4bart draws from the fitted distribution of the groups, as bartc draws
+    ## those of a row it models that is missing its group and its response
+    if (inherits(predictArgs[[1L]], "stan4bartFit")) {
+      predictArgs[[2L]] <- withNewGroups(
+        withGroupColumns(predictArgs[[2L]], object[["groupColumns"]]),
+        formula(predictArgs[[1L]]),
+        fittedGroupLevels(predictArgs[[1L]])
+      )
+    }
 
-    if (type == "y")
-      y <- if (drawn) mu else sampleFromPPD(object, mu)
-  }
+    ## dbarts draws a hurdle or Student t fit's outcomes itself, in place of the
+    ## expected values the draws are otherwise made at; a new row is drawn at
+    ## weight 1, as bartc draws one
+    drawn <- type %in%
+      c("y", "y.0", "y.1", "ite") &&
+      outcomesDrawnByDbarts(object)
+    if (drawn) {
+      predictArgs[["type"]] <- "ppd"
+      if (!is.null(object$fit.rsp[["weights"]])) predictArgs[["weights"]] <- 1
+    }
 
-  if (type %in% c("mu.0", "y.0")) {
-    mu.0 <- predictAtTreatments(predictArgs, 0)[[1L]]
-  } else if (type %in% c("mu.1", "y.1")) {
-    mu.1 <- predictAtTreatments(predictArgs, 1)[[1L]]
-  } else if (type %in% c("icate", "ite")) {
-    massign[mu.0, mu.1] <- predictAtTreatments(predictArgs, c(0, 1))
+    if (type %in% c("mu", "y")) {
+      if (
+        is.null(x.new[[object$name.trt]]) || anyNA(x.new[[object$name.trt]])
+      ) {
+        stop(
+          "for predict type '",
+          type,
+          "', newdata must have '",
+          object$name.trt,
+          "' column filled"
+        )
+      }
+
+      mu <- responseDraws(do.call("predict", predictArgs))
+
+      if (type == "y") {
+        y <- if (drawn) mu else sampleFromPPD(object, mu)
+      }
+    }
+
+    if (type %in% c("mu.0", "y.0")) {
+      mu.0 <- predictAtTreatments(predictArgs, 0)[[1L]]
+    } else if (type %in% c("mu.1", "y.1")) {
+      mu.1 <- predictAtTreatments(predictArgs, 1)[[1L]]
+    } else if (type %in% c("icate", "ite")) {
+      massign[mu.0, mu.1] <- predictAtTreatments(predictArgs, c(0, 1))
+    }
+
+    if (type %in% c("y.0", "ite")) {
+      y.0 <- if (drawn) mu.0 else sampleFromPPD(object, mu.0)
+    }
+    if (type %in% c("y.1", "ite")) {
+      y.1 <- if (drawn) mu.1 else sampleFromPPD(object, mu.1)
+    }
+
+    result <-
+      switch(
+        type,
+        mu = mu,
+        y = y,
+        mu.0 = mu.0,
+        mu.1 = mu.1,
+        icate = mu.1 - mu.0,
+        y.0 = y.0,
+        y.1 = y.1,
+        ite = y.1 - y.0
+      )
+
+    if (combineChains) {
+      combineChains(result, n.chains)
+    } else if (n.chains == 1L) {
+      addSingleChainDim(result, 2L)
+    } else {
+      result
+    }
   }
-  
-  if (type %in% c("y.0", "ite"))
-    y.0 <- if (drawn) mu.0 else sampleFromPPD(object, mu.0)
-  if (type %in% c("y.1", "ite"))
-    y.1 <- if (drawn) mu.1 else sampleFromPPD(object, mu.1)
-  
-  result <-
-    switch(type,
-           mu    = mu,
-           y     = y,
-           mu.0  = mu.0,
-           mu.1  = mu.1,
-           icate = mu.1 - mu.0,
-           y.0   = y.0,
-           y.1   = y.1,
-           ite   = y.1 - y.0)
-    
-  if (combineChains) combineChains(result, n.chains)
-  else if (n.chains == 1L) addSingleChainDim(result, 2L)
-  else result
-}
 
 fitted.bartcFit <-
-  function(object, 
-           type = c("pate", "sate", "cate", "mu.obs", "mu.cf", "mu.0", "mu.1",
-                    "y.cf", "y.0", "y.1", "icate", "ite", "p.score", "p.weights"),
-           sample = c("inferential", "all"),
-           ...)
-{
-  issueWarningForUnknownArguments()
+  function(
+    object,
+    type = c(
+      "pate",
+      "sate",
+      "cate",
+      "mu.obs",
+      "mu.cf",
+      "mu.0",
+      "mu.1",
+      "y.cf",
+      "y.0",
+      "y.1",
+      "icate",
+      "ite",
+      "p.score",
+      "p.weights"
+    ),
+    sample = c("inferential", "all"),
+    ...
+  ) {
+    issueWarningForUnknownArguments()
 
-  if (!is.character(type) || type[1L] %not_in% eval(formals(fitted.bartcFit)$type))
-    stop("type must be in '", paste0(eval(formals(fitted.bartcFit)$type), collapse = "', '"), "'")
-  type <- type[1L]
-  
-  if (!is.character(sample) || sample[1L] %not_in% eval(formals(fitted.bartcFit)$sample))
-    stop("sample must be in '", paste0(eval(formals(fitted.bartcFit)$sample), collapse = "', '"), "'")
-  sample <- sample[1L]
-  
-  if (type == "p.weights" && is.null(object$p.score))
-    stop("p.score cannot be NULL to obtain fitted p.weights")
-  
-  if (type == "p.score") {
-    subset <- rep_len(TRUE, length(object$trt))
-    if (sample == "inferential") {
-      if (object$estimand == "att") subset <- object$trt > 0
-      else if (object$estimand == "atc") subset <- object$trt <= 0
+    if (
+      !is.character(type) ||
+        type[1L] %not_in% eval(formals(fitted.bartcFit)$type)
+    ) {
+      stop(
+        "type must be in '",
+        paste0(eval(formals(fitted.bartcFit)$type), collapse = "', '"),
+        "'"
+      )
     }
-    return(object$p.score[subset])
+    type <- type[1L]
+
+    if (
+      !is.character(sample) ||
+        sample[1L] %not_in% eval(formals(fitted.bartcFit)$sample)
+    ) {
+      stop(
+        "sample must be in '",
+        paste0(eval(formals(fitted.bartcFit)$sample), collapse = "', '"),
+        "'"
+      )
+    }
+    sample <- sample[1L]
+
+    if (type == "p.weights" && is.null(object$p.score)) {
+      stop("p.score cannot be NULL to obtain fitted p.weights")
+    }
+
+    if (type == "p.score") {
+      subset <- rep_len(TRUE, length(object$trt))
+      if (sample == "inferential") {
+        if (object$estimand == "att") {
+          subset <- object$trt > 0
+        } else if (object$estimand == "atc") {
+          subset <- object$trt <= 0
+        }
+      }
+      return(object$p.score[subset])
+    }
+
+    result <- extractBartcFit(object, type, sample, combineChains = TRUE)
+
+    group.effects <- if (!is.null(object[["group.effects"]])) {
+      object[["group.effects"]]
+    } else {
+      FALSE
+    }
+    if (
+      !is.null(object$group.by) &&
+        group.effects &&
+        type %in% c("pate", "sate", "cate")
+    ) {
+      return(sapply(result, function(result.i) {
+        if (object$method.rsp %in% c("tmle", "p.weight") && type == "pate") {
+          return(mean(result.i))
+        }
+
+        ifelse_3(
+          !is.null(dim(result.i)),
+          type != "p.score",
+          apply(result.i, length(dim(result.i)), mean),
+          mean(result.i),
+          result.i
+        )
+      }))
+    }
+
+    if (object$method.rsp %in% c("tmle", "p.weight") && type == "pate") {
+      return(mean(result))
+    }
+
+    if (!is.null(dim(result))) {
+      apply(result, length(dim(result)), mean)
+    } else if (type == "p.weights") {
+      ## no draws: one weight per observation already
+      result
+    } else {
+      mean(result)
+    }
   }
-  
-  result <- extractBartcFit(object, type, sample, combineChains = TRUE)
-  
-  group.effects <- if (!is.null(object[["group.effects"]])) object[["group.effects"]] else FALSE
-  if (!is.null(object$group.by) && group.effects && type %in% c("pate", "sate", "cate")) {
-    return(sapply(result, function(result.i) {
-      if (object$method.rsp %in% c("tmle", "p.weight") && type == "pate")
-        return(mean(result.i))
-      
-      ifelse_3(!is.null(dim(result.i)), type != "p.score",
-               apply(result.i, length(dim(result.i)), mean), mean(result.i), result.i)
-    }))
-  }
-  
-  if (object$method.rsp %in% c("tmle", "p.weight") && type == "pate")
-    return(mean(result))
-  
-  if (!is.null(dim(result)))
-    apply(result, length(dim(result)), mean)
-  else if (type == "p.weights")
-    result ## no draws: one weight per observation already
-  else
-    mean(result)
-}
 
 extract.bartcFit <-
-  function(object,
-           type = c("pate", "sate", "cate", "mu.obs", "mu.cf", "mu.0", "mu.1", "y.cf",
-                    "y.0", "y.1", "icate", "ite", "p.score", "p.weights", "sigma"),
-           sample = c("inferential", "all"),
-           combineChains = TRUE,
-           ...)
-{
-  issueWarningForUnknownArguments()
+  function(
+    object,
+    type = c(
+      "pate",
+      "sate",
+      "cate",
+      "mu.obs",
+      "mu.cf",
+      "mu.0",
+      "mu.1",
+      "y.cf",
+      "y.0",
+      "y.1",
+      "icate",
+      "ite",
+      "p.score",
+      "p.weights",
+      "sigma"
+    ),
+    sample = c("inferential", "all"),
+    combineChains = TRUE,
+    ...
+  ) {
+    issueWarningForUnknownArguments()
 
-  if (!is.character(type) || type[1L] %not_in% eval(formals(extract.bartcFit)$type))
-    stop("type must be in '", paste0(eval(formals(extract.bartcFit)$type), collapse = "', '"), "'")
-  type <- type[1L]
+    if (
+      !is.character(type) ||
+        type[1L] %not_in% eval(formals(extract.bartcFit)$type)
+    ) {
+      stop(
+        "type must be in '",
+        paste0(eval(formals(extract.bartcFit)$type), collapse = "', '"),
+        "'"
+      )
+    }
+    type <- type[1L]
 
-  if (!is.character(sample) || sample[1L] %not_in% eval(formals(extract.bartcFit)$sample))
-    stop("sample must be in '", paste0(eval(formals(extract.bartcFit)$sample), collapse = "', '"), "'")
-  sample <- sample[1L]
+    if (
+      !is.character(sample) ||
+        sample[1L] %not_in% eval(formals(extract.bartcFit)$sample)
+    ) {
+      stop(
+        "sample must be in '",
+        paste0(eval(formals(extract.bartcFit)$sample), collapse = "', '"),
+        "'"
+      )
+    }
+    sample <- sample[1L]
 
-  result <- extractBartcFit(object, type, sample, combineChains)
-  if (combineChains || object$n.chains != 1L || is.null(result)) return(result)
+    result <- extractBartcFit(object, type, sample, combineChains)
+    if (combineChains || object$n.chains != 1L || is.null(result)) {
+      return(result)
+    }
 
-  ## a one-chain result keeps its chain margin, as dbarts and stan4bart do:
-  ## 1 x n.samples for a scalar draw, 1 x n.samples x n.obs for a per-observation one
-  oldRank <- if (type %in% c("pate", "sate", "cate", "sigma")) 1L else 2L
-  if (is.list(result)) lapply(result, addSingleChainDim, oldRank)
-  else addSingleChainDim(result, oldRank)
-}
+    ## a one-chain result keeps its chain margin, as dbarts and stan4bart do:
+    ## 1 x n.samples for a scalar draw, 1 x n.samples x n.obs for a per-observation one
+    oldRank <- if (type %in% c("pate", "sate", "cate", "sigma")) 1L else 2L
+    if (is.list(result)) {
+      lapply(result, addSingleChainDim, oldRank)
+    } else {
+      addSingleChainDim(result, oldRank)
+    }
+  }
 
 ## The response fit's residual standard deviation draws, in the layout
 ## [n.chains, n.samples] with the chain margin dropped at one chain; a held
 ## sigma is one number, repeated 'n.samples' times.
-sigmaDraws <- function(object, n.samples)
-{
-  if (!responseHasSigma(object))
-    stop(switch(responseKind(object),
-                binary = "binary response model does not have a residual standard deviation parameter (sigma)",
-                count  = "count response model does not have a residual standard deviation parameter (sigma)",
-                hurdle = paste0("bartc does not extract a residual standard deviation (sigma) from a ",
-                                "hurdle.lognormal fit, whose outcome has none. Its positive part's, on the log ",
-                                "scale, is extract(fit$fit.rsp, \"sigma\")"),
-                paste0("bartc does not extract a residual standard deviation (sigma) from a ",
-                       object$fit.rsp[["family"]], " fit")))
+sigmaDraws <- function(object, n.samples) {
+  if (!responseHasSigma(object)) {
+    stop(switch(
+      responseKind(object),
+      binary = "binary response model does not have a residual standard deviation parameter (sigma)",
+      count = "count response model does not have a residual standard deviation parameter (sigma)",
+      hurdle = paste0(
+        "bartc does not extract a residual standard deviation (sigma) from a ",
+        "hurdle.lognormal fit, whose outcome has none. Its positive part's, on the log ",
+        "scale, is extract(fit$fit.rsp, \"sigma\")"
+      ),
+      paste0(
+        "bartc does not extract a residual standard deviation (sigma) from a ",
+        object$fit.rsp[["family"]],
+        " fit"
+      )
+    ))
+  }
   n.chains <- object$n.chains
   held <- heldSigma(object)
   if (!is.null(held)) {
-    if (n.chains > 1L) matrix(held, n.chains, n.samples) else rep(held, n.samples)
+    if (n.chains > 1L) {
+      matrix(held, n.chains, n.samples)
+    } else {
+      rep(held, n.samples)
+    }
   } else if (inherits(object$fit.rsp, "stan4bartFit")) {
     t(extract(object$fit.rsp, "sigma", combine_chains = FALSE))
   } else {
@@ -514,175 +875,302 @@ sigmaDraws <- function(object, n.samples)
 ## Works in the stored layout, where a one-chain result has no chain margin;
 ## extract.bartcFit() adds the margin on the way out. Internal callers use this.
 extractBartcFit <-
-  function(object, type, sample = "inferential", combineChains = TRUE)
-{
-  if (type == "p.weights" && is.null(object$p.score))
-    stop("p.score cannot be NULL to extract p.weights")
+  function(object, type, sample = "inferential", combineChains = TRUE) {
+    if (type == "p.weights" && is.null(object$p.score)) {
+      stop("p.score cannot be NULL to extract p.weights")
+    }
 
-  n.chains <- object$n.chains
-  if (type == "sigma") {
-    ## a held sigma is repeated for each sample, whose count the draws give
-    n.samples <- if (!is.null(heldSigma(object))) {
-      dims <- dim(bartcDraws(object, "mu")$mu.hat.obs)
-      dims[length(dims) - 1L]
-    }
-    sigma <- sigmaDraws(object, n.samples)
-    ## combined is a plain vector at every chain count
-    return(if (combineChains) as.vector(t(sigma)) else sigma)
-  }
-  
-  group.effects <- if (!is.null(object[["group.effects"]])) object[["group.effects"]] else FALSE
-  
-  if (object$method.rsp %in% c("p.weight", "tmle")) {
-    if (type %in% c("sate", "cate"))
-      stop("method '", object$method.rsp, "' does not produce estimates of ", type)
-    if (type %in% c("mu", "mu.0", "mu.1", "y.0", "y.1"))
-      warning("for method '", object$method.rsp, "' type '", type, "' does not have a clear interpretation")
-    
-    if (type == "pate") {
-      pateOf <- function(result) {
-        result <- ifelse_3(is.null(dim(result)), length(dim(result)) == 2L, result["est"], result[,"est"], result[,,"est"])
-        if (combineChains && length(dim(result)) == 2L) as.vector(t(result)) else result
+    n.chains <- object$n.chains
+    if (type == "sigma") {
+      ## a held sigma is repeated for each sample, whose count the draws give
+      n.samples <- if (!is.null(heldSigma(object))) {
+        dims <- dim(bartcDraws(object, "mu")$mu.hat.obs)
+        dims[length(dims) - 1L]
       }
-      result <- object$est
-      return(
-        if (is.null(object$group.by) || !group.effects) pateOf(result)
-        else lapply(result, pateOf)
-      )
+      sigma <- sigmaDraws(object, n.samples)
+      ## combined is a plain vector at every chain count
+      return(if (combineChains) as.vector(t(sigma)) else sigma)
     }
-  }
-  
-  ## not 'weights', which with(object, ...) below would shadow
-  pop <- populationWeights(object)
-  
-  oldSeed <- .GlobalEnv[[".Random.seed"]]
-  .GlobalEnv$.Random.seed <- object$seed
-  
-  n.chains  <- object$n.chains
-  trtSign <- ifelse(object$trt == 1, 1, -1)
-  
-  ## a unit's noise is drawn as the response fit has it; inside an average a
-  ## row of counts is the average of its units
-  noise <- noiseScale(object, average = type %in% c("pate", "sate"))
-  needs <- c(if (type %in% c("p.score", "p.weights")) "p.score",
-             if (type %in% c("pate", "sate", "cate", "y.cf", "y.0", "y.1", "ite",
-                             "mu.obs", "mu.cf", "mu.0", "mu.1", "icate")) "mu")
-  draws <- bartcDraws(object, needs)
-  mu.hat.obs <- draws$mu.hat.obs
-  mu.hat.cf  <- draws$mu.hat.cf
-  samples.p.score <- draws$samples.p.score
-  ## dbarts draws a hurdle or a Student t fit's outcomes itself
-  byDbarts <- outcomesDrawnByDbarts(object)
-  if (type %in% c("pate", "sate", "y.cf", "y.0", "y.1", "ite")) {
-    y.obs <- observedResponse(object)
-    if (byDbarts) {
-      drawn <- dbartsOutcomeDraws(object)
-      ## dbarts draws a row of counts as one of its units; inside an average,
-      ## the row's noise is that of the average of its units, as for gaussian
-      ## noise (noiseScale)
-      if (responseIsStudent(object) && responseFitWeightsAreCounts(object) && !is.null(noise)) {
-        drawn$y.obs <- mu.hat.obs + multiplyArrayByVec(drawn$y.obs - mu.hat.obs, noise)
-        drawn$y.cf  <- mu.hat.cf  + multiplyArrayByVec(drawn$y.cf  - mu.hat.cf,  noise)
-      }
-      y.cf <- drawn$y.cf
+
+    group.effects <- if (!is.null(object[["group.effects"]])) {
+      object[["group.effects"]]
     } else {
-      y.cf <- sampleFromPPD(object, mu.hat.cf, noise)
+      FALSE
     }
-  }
-  
-  if (type == "pate" || (type %in% c("sate", "y.0", "y.1", "ite") && anyNA(y.obs)))
-    y.obs.ppd <- if (byDbarts) drawn$y.obs else sampleFromPPD(object, mu.hat.obs, noise)
-  ## a missing response is drawn from its posterior predictive, as a
-  ## counterfactual is
-  if (type %in% c("sate", "y.0", "y.1", "ite") && anyNA(y.obs)) {
-    observed <- !is.na(y.obs)
-    ppd <- y.obs.ppd
-    if (length(dim(ppd)) > 2L) ppd[,,observed] <- rep(y.obs[observed], each = prod(dim(ppd)[1L:2L]))
-    else ppd[,observed] <- rep(y.obs[observed], each = nrow(ppd))
-    y.obs <- ppd
-  }
-  
-  if (!is.null(oldSeed))
-    .GlobalEnv$.Random.seed <- oldSeed
-  else
-    rm(list = ".Random.seed", envir = .GlobalEnv)
-  
-  obsCfToTrtCtl <- function(obs, cf, trt) {
-    if (is.null(dim(obs))) {
-      if (length(dim(cf)) > 2L) {
-        aperm(obs * trt + aperm(cf, c(3L, 1L, 2L)) * (1 - trt), c(2L, 3L, 1L))
+
+    if (object$method.rsp %in% c("p.weight", "tmle")) {
+      if (type %in% c("sate", "cate")) {
+        stop(
+          "method '",
+          object$method.rsp,
+          "' does not produce estimates of ",
+          type
+        )
+      }
+      if (type %in% c("mu", "mu.0", "mu.1", "y.0", "y.1")) {
+        warning(
+          "for method '",
+          object$method.rsp,
+          "' type '",
+          type,
+          "' does not have a clear interpretation"
+        )
+      }
+
+      if (type == "pate") {
+        pateOf <- function(result) {
+          result <- ifelse_3(
+            is.null(dim(result)),
+            length(dim(result)) == 2L,
+            result["est"],
+            result[, "est"],
+            result[,, "est"]
+          )
+          if (combineChains && length(dim(result)) == 2L) {
+            as.vector(t(result))
+          } else {
+            result
+          }
+        }
+        result <- object$est
+        return(
+          if (is.null(object$group.by) || !group.effects) {
+            pateOf(result)
+          } else {
+            lapply(result, pateOf)
+          }
+        )
+      }
+    }
+
+    ## not 'weights', which with(object, ...) below would shadow
+    pop <- populationWeights(object)
+
+    oldSeed <- .GlobalEnv[[".Random.seed"]]
+    .GlobalEnv$.Random.seed <- object$seed
+
+    n.chains <- object$n.chains
+    trtSign <- ifelse(object$trt == 1, 1, -1)
+
+    ## a unit's noise is drawn as the response fit has it; inside an average a
+    ## row of counts is the average of its units
+    noise <- noiseScale(object, average = type %in% c("pate", "sate"))
+    needs <- c(
+      if (type %in% c("p.score", "p.weights")) "p.score",
+      if (
+        type %in%
+          c(
+            "pate",
+            "sate",
+            "cate",
+            "y.cf",
+            "y.0",
+            "y.1",
+            "ite",
+            "mu.obs",
+            "mu.cf",
+            "mu.0",
+            "mu.1",
+            "icate"
+          )
+      ) {
+        "mu"
+      }
+    )
+    draws <- bartcDraws(object, needs)
+    mu.hat.obs <- draws$mu.hat.obs
+    mu.hat.cf <- draws$mu.hat.cf
+    samples.p.score <- draws$samples.p.score
+    ## dbarts draws a hurdle or a Student t fit's outcomes itself
+    byDbarts <- outcomesDrawnByDbarts(object)
+    if (type %in% c("pate", "sate", "y.cf", "y.0", "y.1", "ite")) {
+      y.obs <- observedResponse(object)
+      if (byDbarts) {
+        drawn <- dbartsOutcomeDraws(object)
+        ## dbarts draws a row of counts as one of its units; inside an average,
+        ## the row's noise is that of the average of its units, as for gaussian
+        ## noise (noiseScale)
+        if (
+          responseIsStudent(object) &&
+            responseFitWeightsAreCounts(object) &&
+            !is.null(noise)
+        ) {
+          drawn$y.obs <- mu.hat.obs +
+            multiplyArrayByVec(drawn$y.obs - mu.hat.obs, noise)
+          drawn$y.cf <- mu.hat.cf +
+            multiplyArrayByVec(drawn$y.cf - mu.hat.cf, noise)
+        }
+        y.cf <- drawn$y.cf
       } else {
-        t(obs * trt + t(cf) * (1 - trt))
+        y.cf <- sampleFromPPD(object, mu.hat.cf, noise)
       }
-    } else if (length(dim(obs)) > 2L) {
-      aperm(aperm(obs, c(3L, 1L, 2L)) * trt + aperm(cf, c(3L, 1L, 2L)) * (1 - trt), c(2L, 3L, 1L))
+    }
+
+    if (
+      type == "pate" ||
+        (type %in% c("sate", "y.0", "y.1", "ite") && anyNA(y.obs))
+    ) {
+      y.obs.ppd <- if (byDbarts) {
+        drawn$y.obs
+      } else {
+        sampleFromPPD(object, mu.hat.obs, noise)
+      }
+    }
+    ## a missing response is drawn from its posterior predictive, as a
+    ## counterfactual is
+    if (type %in% c("sate", "y.0", "y.1", "ite") && anyNA(y.obs)) {
+      observed <- !is.na(y.obs)
+      ppd <- y.obs.ppd
+      if (length(dim(ppd)) > 2L) {
+        ppd[,, observed] <- rep(y.obs[observed], each = prod(dim(ppd)[1L:2L]))
+      } else {
+        ppd[, observed] <- rep(y.obs[observed], each = nrow(ppd))
+      }
+      y.obs <- ppd
+    }
+
+    if (!is.null(oldSeed)) {
+      .GlobalEnv$.Random.seed <- oldSeed
     } else {
-      t(t(obs) * trt + t(cf) * (1 - trt))
+      rm(list = ".Random.seed", envir = .GlobalEnv)
+    }
+
+    obsCfToTrtCtl <- function(obs, cf, trt) {
+      if (is.null(dim(obs))) {
+        if (length(dim(cf)) > 2L) {
+          aperm(obs * trt + aperm(cf, c(3L, 1L, 2L)) * (1 - trt), c(2L, 3L, 1L))
+        } else {
+          t(obs * trt + t(cf) * (1 - trt))
+        }
+      } else if (length(dim(obs)) > 2L) {
+        aperm(
+          aperm(obs, c(3L, 1L, 2L)) *
+            trt +
+            aperm(cf, c(3L, 1L, 2L)) * (1 - trt),
+          c(2L, 3L, 1L)
+        )
+      } else {
+        t(t(obs) * trt + t(cf) * (1 - trt))
+      }
+    }
+
+    if (type %in% c("pate", "sate", "cate")) {
+      samples.indiv.diff <- multiplyArrayByVec(
+        with(
+          object,
+          switch(
+            type,
+            pate = y.obs.ppd - y.cf,
+            sate = if (is.null(dim(y.obs))) {
+              subtractArrayFromVec(y.obs, y.cf)
+            } else {
+              y.obs - y.cf
+            },
+            cate = mu.hat.obs - mu.hat.cf
+          )
+        ),
+        trtSign
+      )
+
+      if (is.null(object$group.by)) {
+        group.by <- NULL
+      }
+      result <- with(
+        object,
+        getEstimateSamples(
+          samples.indiv.diff,
+          trt > 0,
+          pop,
+          estimand,
+          group.by,
+          group.effects,
+          commonSup.sub
+        )
+      )
+
+      ## combined draws run chain by chain, as combineChains() lays out the
+      ## per-observation types and sigma
+      chainMajor <- function(est) {
+        if (length(dim(est)) == 2L) as.vector(t(est)) else as.vector(est)
+      }
+      if (!is.null(object$group.by) && group.effects) {
+        return(if (combineChains) lapply(result, chainMajor) else result)
+      } else {
+        return(if (combineChains) chainMajor(result) else result)
+      }
+    }
+
+    result <-
+      with(
+        object,
+        switch(
+          type,
+          mu.obs = mu.hat.obs,
+          mu.cf = mu.hat.cf,
+          mu.1 = obsCfToTrtCtl(mu.hat.obs, mu.hat.cf, trt),
+          mu.0 = obsCfToTrtCtl(mu.hat.obs, mu.hat.cf, 1 - trt),
+          y.cf = y.cf,
+          y.1 = obsCfToTrtCtl(y.obs, y.cf, trt),
+          y.0 = obsCfToTrtCtl(y.obs, y.cf, 1 - trt),
+          ite = multiplyArrayByVec(
+            if (is.null(dim(y.obs))) {
+              subtractArrayFromVec(y.obs, y.cf)
+            } else {
+              y.obs - y.cf
+            },
+            trtSign
+          ),
+          icate = multiplyArrayByVec(mu.hat.obs - mu.hat.cf, trtSign),
+          p.score = samples.p.score,
+          p.weights = getPWeights(
+            estimand,
+            trt,
+            if (!is.null(pop)) pop / sum(pop),
+            if (!is.null(samples.p.score)) samples.p.score else p.score,
+            fitPars$p.scoreBounds
+          )
+        )
+      )
+
+    if (is.null(result)) {
+      return(NULL)
+    }
+
+    ## a fit made with combineChains = TRUE holds its draws combined already
+    if (combineChains && length(dim(result)) > 2L) {
+      result <- combineChains(result, n.chains)
+    }
+
+    ## a score without samples (method.trt = "glm") gives weights with no draws
+    subset <- rep_len(
+      TRUE,
+      if (is.null(dim(result))) {
+        length(result)
+      } else {
+        dim(result)[length(dim(result))]
+      }
+    )
+    if (sample == "inferential") {
+      if (object$estimand == "att") {
+        subset <- object$trt > 0
+      } else if (object$estimand == "atc") {
+        subset <- object$trt <= 0
+      }
+    }
+
+    if (is.null(dim(result))) {
+      result[subset]
+    } else if (length(dim(result)) > 2L) {
+      result[,, subset]
+    } else {
+      result[, subset]
     }
   }
-  
-  if (type %in% c("pate", "sate", "cate")) {
-    
-    samples.indiv.diff <- multiplyArrayByVec(with(object,
-      switch(type,
-             pate = y.obs.ppd - y.cf,
-             sate = if (is.null(dim(y.obs))) subtractArrayFromVec(y.obs, y.cf) else y.obs - y.cf,
-             cate = mu.hat.obs - mu.hat.cf)),
-      trtSign)
-    
-    if (is.null(object$group.by)) group.by <- NULL
-    result <- with(object,
-      getEstimateSamples(samples.indiv.diff, trt > 0, pop, estimand, group.by, group.effects, commonSup.sub))
-    
-    ## combined draws run chain by chain, as combineChains() lays out the
-    ## per-observation types and sigma
-    chainMajor <- function(est) if (length(dim(est)) == 2L) as.vector(t(est)) else as.vector(est)
-    if (!is.null(object$group.by) && group.effects)
-      return(if (combineChains) lapply(result, chainMajor) else result)
-    else
-      return(if (combineChains) chainMajor(result) else result)
-  }
-  
-  result <-
-    with(object, switch(type,
-           mu.obs      = mu.hat.obs,
-           mu.cf       = mu.hat.cf,
-           mu.1        = obsCfToTrtCtl(mu.hat.obs, mu.hat.cf, trt),
-           mu.0        = obsCfToTrtCtl(mu.hat.obs, mu.hat.cf, 1 - trt),
-           y.cf        = y.cf,
-           y.1         = obsCfToTrtCtl(y.obs, y.cf, trt),
-           y.0         = obsCfToTrtCtl(y.obs, y.cf, 1 - trt),
-           ite         = multiplyArrayByVec(if (is.null(dim(y.obs))) subtractArrayFromVec(y.obs, y.cf) else y.obs - y.cf, trtSign),
-           icate       = multiplyArrayByVec(mu.hat.obs - mu.hat.cf, trtSign),
-           p.score     = samples.p.score,
-           p.weights   = getPWeights(estimand, trt, if (!is.null(pop)) pop / sum(pop),
-                                     if (!is.null(samples.p.score)) samples.p.score else p.score, fitPars$p.scoreBounds)))
-  
-  if (is.null(result)) return(NULL)
-  
-  ## a fit made with combineChains = TRUE holds its draws combined already
-  if (combineChains && length(dim(result)) > 2L) result <- combineChains(result, n.chains)
-  
-  ## a score without samples (method.trt = "glm") gives weights with no draws
-  subset <- rep_len(TRUE, if (is.null(dim(result))) length(result) else dim(result)[length(dim(result))])
-  if (sample == "inferential") {
-    if (object$estimand == "att") subset <- object$trt > 0
-    else if (object$estimand == "atc") subset <- object$trt <= 0
-  }
-  
-  if (is.null(dim(result)))
-    result[subset]
-  else if (length(dim(result)) > 2L)
-    result[,,subset]
-  else
-    result[,subset]
-}
 
 ## A count response fit's shape draw for each draw of 'ev', which is
 ## chains x samples x observations, or draws x observations with the chains
 ## one after another.
-shapeAlong <- function(object, ev)
-{
+shapeAlong <- function(object, ev) {
   dims <- dim(ev)
   n.draws <- prod(dims[-length(dims)])
   shape <- shapeDraws(object, n.draws %/% object$n.chains)
@@ -696,21 +1184,31 @@ shapeAlong <- function(object, ev)
 ## probability and a count a negative binomial at its mean and the draw's
 ## shape, neither read on a scale. A hurdle or Student t outcome is drawn by
 ## dbarts (dbartsOutcomeDraws).
-sampleFromPPD <- function(object, ev, scale = NULL)
-{
+sampleFromPPD <- function(object, ev, scale = NULL) {
   stopIfNoOutcomeDraws(object)
   kind <- responseKind(object)
-  if (outcomesDrawnByDbarts(object)) stop("this fit's outcomes are drawn by dbarts, not from expected values")
+  if (outcomesDrawnByDbarts(object)) {
+    stop("this fit's outcomes are drawn by dbarts, not from expected values")
+  }
   if (kind != "continuous") {
     values <- if (kind == "binary") {
       rbinom(length(ev), 1L, ev)
     } else {
-      rnbinom(length(ev), size = rep_len(shapeAlong(object, ev), length(ev)), mu = ev)
+      rnbinom(
+        length(ev),
+        size = rep_len(shapeAlong(object, ev), length(ev)),
+        mu = ev
+      )
     }
     if (length(dim(ev)) > 2L) {
       result <- array(values, dim(ev), dimnames = dimnames(ev))
     } else {
-      result <- matrix(values, nrow(ev), ncol(ev), dimnames = list(rownames(ev), colnames(ev)))
+      result <- matrix(
+        values,
+        nrow(ev),
+        ncol(ev),
+        dimnames = list(rownames(ev), colnames(ev))
+      )
     }
   } else {
     n.obs <- dim(ev)[length(dim(ev))]
@@ -720,71 +1218,129 @@ sampleFromPPD <- function(object, ev, scale = NULL)
     ## rnorm(n, 0, s) is s times standard normal draws, so an unscaled draw is
     ## the one drawn before the scale was read
     epsilon <- rnorm(length(sigma)) * sigma
-    if (!is.null(scale)) epsilon <- epsilon * rep(scale, each = n.draws)
+    if (!is.null(scale)) {
+      epsilon <- epsilon * rep(scale, each = n.draws)
+    }
     dim(epsilon) <- dim(ev)
-    result <- ev + epsilon 
+    result <- ev + epsilon
   }
-  
+
   result
 }
 
 # extract <- function(object, ...) UseMethod("extract")
 
-
-refit.bartcFit <- function(object, newresp = NULL,
-                           commonSup.rule = c("none", "sd", "chisq"),
-                           commonSup.cut  = c(NA_real_, 1, 0.05), ...)
-{
+refit.bartcFit <- function(
+  object,
+  newresp = NULL,
+  commonSup.rule = c("none", "sd", "chisq"),
+  commonSup.cut = c(NA_real_, 1, 0.05),
+  ...
+) {
   issueWarningForUnknownArguments()
 
   matchedCall <- match.call()
-  if (!is.null(newresp)) warning("'newresp' argument ignored, provided only for generic signature compatibility")
-  
+  if (!is.null(newresp)) {
+    warning(
+      "'newresp' argument ignored, provided only for generic signature compatibility"
+    )
+  }
+
   if (!is.null(matchedCall$commonSup.rule)) {
-     if (is.null(matchedCall$commonSup.cut))
-       commonSup.cut <- eval(formals(refit.bartcFit)$commonSup.cut)[match(commonSup.rule, eval(formals(refit.bartcFit)$commonSup.rule))]
+    if (is.null(matchedCall$commonSup.cut)) {
+      commonSup.cut <- eval(formals(refit.bartcFit)$commonSup.cut)[match(
+        commonSup.rule,
+        eval(formals(refit.bartcFit)$commonSup.rule)
+      )]
+    }
     commonSup.rule <- commonSup.rule[1L]
     commonSup.cut <- commonSup.cut[1L]
   } else {
     commonSup.rule <- "none"
-    commonSup.cut  <- NA_real_
+    commonSup.cut <- NA_real_
   }
-  
+
   object$commonSup.rule <- commonSup.rule
-  object$commonSup.cut  <- commonSup.cut
-  
-  object$commonSup.sub <- with(object, getCommonSupportSubset(sd.obs, sd.cf, commonSup.rule, commonSup.cut, trt, missingRows))
+  object$commonSup.cut <- commonSup.cut
+
+  object$commonSup.sub <- with(
+    object,
+    getCommonSupportSubset(
+      sd.obs,
+      sd.cf,
+      commonSup.rule,
+      commonSup.cut,
+      trt,
+      missingRows
+    )
+  )
   commonSup.sub <- object$commonSup.sub
-  
-  
+
   treatmentRows <- object$trt > 0
   ## the estimators below run over every row, as in the response fits, the
   ## response of a row out of the fit missing
   y.rsp <- observedResponse(object)
   ## not 'weights', which with(object, ...) below would shadow
   pop <- populationWeights(object)
-  
+
   ## a fit made before the population weights were stored kept them for the
   ## rows with a response only
-  if (object$method.rsp %in% c("p.weight", "tmle") && any(object$missingRows) && !is.null(pop) &&
-      !populationWeightsAreStored(object))
-    stop("refit of a weighted '", object$method.rsp, "' fit with missing responses is not supported, ",
-         "as the fit does not keep the weights of the rows with a missing response; ",
-         "call bartc again with the new common support rule instead")
-  
-  group.effects <- if (!is.null(object[["group.effects"]])) object[["group.effects"]] else FALSE
+  if (
+    object$method.rsp %in%
+      c("p.weight", "tmle") &&
+      any(object$missingRows) &&
+      !is.null(pop) &&
+      !populationWeightsAreStored(object)
+  ) {
+    stop(
+      "refit of a weighted '",
+      object$method.rsp,
+      "' fit with missing responses is not supported, ",
+      "as the fit does not keep the weights of the rows with a missing response; ",
+      "call bartc again with the new common support rule instead"
+    )
+  }
+
+  group.effects <- if (!is.null(object[["group.effects"]])) {
+    object[["group.effects"]]
+  } else {
+    FALSE
+  }
   group.by <- if (!is.null(object[["group.by"]])) object[["group.by"]] else NULL
-  
+
   if (object$method.rsp %in% c("bart", "bcf")) {
-    samples.indiv.diff <- extractBartcFit(object, "icate", sample = "all", combineChains = FALSE)
-    
-    object$est <- with(object,
-      getEstimateSamples(samples.indiv.diff, treatmentRows, pop, estimand, group.by, group.effects, commonSup.sub))
-   
-  
+    samples.indiv.diff <- extractBartcFit(
+      object,
+      "icate",
+      sample = "all",
+      combineChains = FALSE
+    )
+
+    object$est <- with(
+      object,
+      getEstimateSamples(
+        samples.indiv.diff,
+        treatmentRows,
+        pop,
+        estimand,
+        group.by,
+        group.effects,
+        commonSup.sub
+      )
+    )
   } else if (object$method.rsp == "p.weight") {
-    mu.hat.0 <- extractBartcFit(object, "mu.0", sample = "all", combineChains = FALSE)
-    mu.hat.1 <- extractBartcFit(object, "mu.1", sample = "all", combineChains = FALSE)
+    mu.hat.0 <- extractBartcFit(
+      object,
+      "mu.0",
+      sample = "all",
+      combineChains = FALSE
+    )
+    mu.hat.1 <- extractBartcFit(
+      object,
+      "mu.1",
+      sample = "all",
+      combineChains = FALSE
+    )
     if (length(dim(mu.hat.0)) > 2L) {
       mu.hat.0 <- aperm(mu.hat.0, c(3L, 1L, 2L))
       mu.hat.1 <- aperm(mu.hat.1, c(3L, 1L, 2L))
@@ -792,25 +1348,44 @@ refit.bartcFit <- function(object, newresp = NULL,
       mu.hat.0 <- t(mu.hat.0)
       mu.hat.1 <- t(mu.hat.1)
     }
-    
+
     ## NB: the local variable cannot be named 'p.score' -- object$p.score also
     ## exists (the flat, posterior-averaged score), and with(object, ...) below
     ## would have this local shadowed by that field, silently reusing the
     ## averaged score for every posterior draw instead of the per-draw samples
     samples.p.score <- object[["samples.p.score"]]
-    p.score.samples <- if (!is.null(samples.p.score)) samples.p.score else object$p.score
-    if (!is.null(dim(p.score.samples)) && length(dim(p.score.samples)) < length(dim(mu.hat.0))) {
+    p.score.samples <- if (!is.null(samples.p.score)) {
+      samples.p.score
+    } else {
+      object$p.score
+    }
+    if (
+      !is.null(dim(p.score.samples)) &&
+        length(dim(p.score.samples)) < length(dim(mu.hat.0))
+    ) {
       # chains were collapsed. The chain count is the fit's own record, as in
       # bartc(); mu.hat.0's second extent agrees with it only while the
       # response fit kept its chains apart, which a combineChains = TRUE fit
       # does not
-      n.chains  <- if (!is.null(object$n.chains)) object$n.chains else dim(mu.hat.0)[2L]
+      n.chains <- if (!is.null(object$n.chains)) {
+        object$n.chains
+      } else {
+        dim(mu.hat.0)[2L]
+      }
       n.samples <- dim(mu.hat.0)[3L]
-      n.obs     <- dim(mu.hat.0)[1L]
-      p.score.samples <- aperm(array(p.score.samples, c(n.chains, n.obs, n.samples)), c(3L, 1L, 2L))
+      n.obs <- dim(mu.hat.0)[1L]
+      p.score.samples <- aperm(
+        array(p.score.samples, c(n.chains, n.obs, n.samples)),
+        c(3L, 1L, 2L)
+      )
     } else {
-      if (!is.null(dim(p.score.samples)))
-        p.score.samples <- if (length(dim(p.score.samples)) > 2L) aperm(p.score.samples, c(3L, 1L, 2L)) else t(p.score.samples)
+      if (!is.null(dim(p.score.samples))) {
+        p.score.samples <- if (length(dim(p.score.samples)) > 2L) {
+          aperm(p.score.samples, c(3L, 1L, 2L))
+        } else {
+          t(p.score.samples)
+        }
+      }
     }
 
     if (is.null(object$group.by) || !group.effects) {
@@ -818,33 +1393,77 @@ refit.bartcFit <- function(object, newresp = NULL,
         addDimsToSubset(mu.hat.0 <- mu.hat.0[commonSup.sub, drop = FALSE])
         addDimsToSubset(mu.hat.1 <- mu.hat.1[commonSup.sub, drop = FALSE])
 
-        p.score.samples <- addDimsToSubset(p.score.samples[commonSup.sub, drop = FALSE])
+        p.score.samples <- addDimsToSubset(p.score.samples[
+          commonSup.sub,
+          drop = FALSE
+        ])
 
         if (!is.null(pop)) pop <- pop[commonSup.sub]
       }
       stopIfNoWeight(pop, object$trt[object$commonSup.sub], object$estimand)
 
-      object$est <- with(object, getPWeightEstimates(y.rsp[commonSup.sub], trt[commonSup.sub], pop, estimand, mu.hat.0, mu.hat.1, p.score.samples, fitPars$yBounds, fitPars$p.scoreBounds))
+      object$est <- with(
+        object,
+        getPWeightEstimates(
+          y.rsp[commonSup.sub],
+          trt[commonSup.sub],
+          pop,
+          estimand,
+          mu.hat.0,
+          mu.hat.1,
+          p.score.samples,
+          fitPars$yBounds,
+          fitPars$p.scoreBounds
+        )
+      )
     } else {
       object$est <- lapply(levels(object$group.by), function(level) {
         levelRows <- object$group.by %in% level & object$commonSup.sub
 
         addDimsToSubset(mu.hat.0 <- mu.hat.0[levelRows, drop = FALSE])
         addDimsToSubset(mu.hat.1 <- mu.hat.1[levelRows, drop = FALSE])
-        addDimsToSubset(p.score.samples  <- p.score.samples[levelRows, drop = FALSE])
+        addDimsToSubset(
+          p.score.samples <- p.score.samples[levelRows, drop = FALSE]
+        )
 
-        if (!is.null(pop)) pop <- pop[levelRows]
-        if (groupHasNoWeight(pop, object$trt[levelRows], object$estimand)) return(NULL)
+        if (!is.null(pop)) {
+          pop <- pop[levelRows]
+        }
+        if (groupHasNoWeight(pop, object$trt[levelRows], object$estimand)) {
+          return(NULL)
+        }
 
-        with(object, getPWeightEstimates(y.rsp[levelRows], trt[levelRows], pop, estimand, mu.hat.0, mu.hat.1, p.score.samples,
-                                         fitPars$yBounds, fitPars$p.scoreBounds))
+        with(
+          object,
+          getPWeightEstimates(
+            y.rsp[levelRows],
+            trt[levelRows],
+            pop,
+            estimand,
+            mu.hat.0,
+            mu.hat.1,
+            p.score.samples,
+            fitPars$yBounds,
+            fitPars$p.scoreBounds
+          )
+        )
       })
       object$est <- fillEmptyGroups(object$est)
       names(object$est) <- levels(object$group.by)
     }
   } else if (object$method.rsp == "tmle") {
-    mu.hat.0 <- extractBartcFit(object, "mu.0", sample = "all", combineChains = FALSE)
-    mu.hat.1 <- extractBartcFit(object, "mu.1", sample = "all", combineChains = FALSE)
+    mu.hat.0 <- extractBartcFit(
+      object,
+      "mu.0",
+      sample = "all",
+      combineChains = FALSE
+    )
+    mu.hat.1 <- extractBartcFit(
+      object,
+      "mu.1",
+      sample = "all",
+      combineChains = FALSE
+    )
     if (length(dim(mu.hat.0)) > 2L) {
       mu.hat.0 <- aperm(mu.hat.0, c(3L, 1L, 2L))
       mu.hat.1 <- aperm(mu.hat.1, c(3L, 1L, 2L))
@@ -852,23 +1471,42 @@ refit.bartcFit <- function(object, newresp = NULL,
       mu.hat.0 <- t(mu.hat.0)
       mu.hat.1 <- t(mu.hat.1)
     }
-    
+
     ## see the p.weight branch above: keep this off the name 'p.score' so it
     ## isn't shadowed by object$p.score inside with(object, ...) below
     samples.p.score <- object[["samples.p.score"]]
-    p.score.samples <- if (!is.null(samples.p.score)) samples.p.score else object$p.score
-    if (!is.null(dim(p.score.samples)) && length(dim(p.score.samples)) < length(dim(mu.hat.0))) {
+    p.score.samples <- if (!is.null(samples.p.score)) {
+      samples.p.score
+    } else {
+      object$p.score
+    }
+    if (
+      !is.null(dim(p.score.samples)) &&
+        length(dim(p.score.samples)) < length(dim(mu.hat.0))
+    ) {
       # chains were collapsed. The chain count is the fit's own record, as in
       # bartc(); mu.hat.0's second extent agrees with it only while the
       # response fit kept its chains apart, which a combineChains = TRUE fit
       # does not
-      n.chains  <- if (!is.null(object$n.chains)) object$n.chains else dim(mu.hat.0)[2L]
+      n.chains <- if (!is.null(object$n.chains)) {
+        object$n.chains
+      } else {
+        dim(mu.hat.0)[2L]
+      }
       n.samples <- dim(mu.hat.0)[3L]
-      n.obs     <- dim(mu.hat.0)[1L]
-      p.score.samples <- aperm(array(p.score.samples, c(n.chains, n.obs, n.samples)), c(3L, 1L, 2L))
+      n.obs <- dim(mu.hat.0)[1L]
+      p.score.samples <- aperm(
+        array(p.score.samples, c(n.chains, n.obs, n.samples)),
+        c(3L, 1L, 2L)
+      )
     } else {
-      if (!is.null(dim(p.score.samples)))
-        p.score.samples <- if (length(dim(p.score.samples)) > 2L) aperm(p.score.samples, c(3L, 1L, 2L)) else t(p.score.samples)
+      if (!is.null(dim(p.score.samples))) {
+        p.score.samples <- if (length(dim(p.score.samples)) > 2L) {
+          aperm(p.score.samples, c(3L, 1L, 2L))
+        } else {
+          t(p.score.samples)
+        }
+      }
     }
 
     if (is.null(object$group.by) || !group.effects) {
@@ -876,7 +1514,9 @@ refit.bartcFit <- function(object, newresp = NULL,
         addDimsToSubset(mu.hat.0 <- mu.hat.0[commonSup.sub, drop = FALSE])
         addDimsToSubset(mu.hat.1 <- mu.hat.1[commonSup.sub, drop = FALSE])
 
-        addDimsToSubset(p.score.samples <- p.score.samples[commonSup.sub, drop = FALSE])
+        addDimsToSubset(
+          p.score.samples <- p.score.samples[commonSup.sub, drop = FALSE]
+        )
 
         if (!is.null(pop)) pop <- pop[commonSup.sub]
       }
@@ -885,32 +1525,64 @@ refit.bartcFit <- function(object, newresp = NULL,
       ## fitPars doesn't carry the n.threads originally used to fit; re-derive
       ## single-threaded rather than spawn a fresh parallel cluster as a side
       ## effect of what should be a lightweight commonSup.rule recompute
-      object$est <- with(object, getTMLEEstimates(y.rsp[commonSup.sub], trt[commonSup.sub], pop, estimand, mu.hat.0, mu.hat.1, p.score.samples,
-                                                  fitPars$yBounds, fitPars$p.scoreBounds, fitPars$depsilon, fitPars$maxIter,
-                                                  n.threads = 1L))
+      object$est <- with(
+        object,
+        getTMLEEstimates(
+          y.rsp[commonSup.sub],
+          trt[commonSup.sub],
+          pop,
+          estimand,
+          mu.hat.0,
+          mu.hat.1,
+          p.score.samples,
+          fitPars$yBounds,
+          fitPars$p.scoreBounds,
+          fitPars$depsilon,
+          fitPars$maxIter,
+          n.threads = 1L
+        )
+      )
     } else {
       object$est <- lapply(levels(object$group.by), function(level) {
         levelRows <- object$group.by %in% level & object$commonSup.sub
 
         addDimsToSubset(mu.hat.0 <- mu.hat.0[levelRows, drop = FALSE])
         addDimsToSubset(mu.hat.1 <- mu.hat.1[levelRows, drop = FALSE])
-        addDimsToSubset(p.score.samples <- p.score.samples[levelRows, drop = FALSE])
+        addDimsToSubset(
+          p.score.samples <- p.score.samples[levelRows, drop = FALSE]
+        )
 
-        if (!is.null(pop)) pop <- pop[levelRows]
-        if (groupHasNoWeight(pop, object$trt[levelRows], object$estimand)) return(NULL)
+        if (!is.null(pop)) {
+          pop <- pop[levelRows]
+        }
+        if (groupHasNoWeight(pop, object$trt[levelRows], object$estimand)) {
+          return(NULL)
+        }
 
-        with(object, getTMLEEstimates(y.rsp[levelRows], trt[levelRows], pop, estimand, mu.hat.0, mu.hat.1, p.score.samples,
-                                      fitPars$yBounds, fitPars$p.scoreBounds, fitPars$depsilon, fitPars$maxIter,
-                                      n.threads = 1L))
+        with(
+          object,
+          getTMLEEstimates(
+            y.rsp[levelRows],
+            trt[levelRows],
+            pop,
+            estimand,
+            mu.hat.0,
+            mu.hat.1,
+            p.score.samples,
+            fitPars$yBounds,
+            fitPars$p.scoreBounds,
+            fitPars$depsilon,
+            fitPars$maxIter,
+            n.threads = 1L
+          )
+        )
       })
       object$est <- fillEmptyGroups(object$est)
       names(object$est) <- levels(object$group.by)
     }
-
   }
-  
+
   invisible(object)
 }
 
 refit <- function(object, newresp, ...) UseMethod("refit")
-

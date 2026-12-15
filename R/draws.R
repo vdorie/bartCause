@@ -12,46 +12,65 @@
 ## comes from; missingRows says which rows they were. 'type' is the channel
 ## extract() reads, "ev" the expected outcomes; "ppd" draws the outcomes, at
 ## the training rows and then at the test rows, missing at a row of weight 0.
-bartResponseDraws <- function(bartFit, combineChains, missingRows, type = "ev")
-{
-  mu.hat.train <- extract(bartFit, type = type, sample = "train", combineChains = combineChains)
-  mu.hat.test  <- extract(bartFit, type = type, sample = "test",  combineChains = combineChains)
+bartResponseDraws <- function(
+  bartFit,
+  combineChains,
+  missingRows,
+  type = "ev"
+) {
+  mu.hat.train <- extract(
+    bartFit,
+    type = type,
+    sample = "train",
+    combineChains = combineChains
+  )
+  mu.hat.test <- extract(
+    bartFit,
+    type = type,
+    sample = "test",
+    combineChains = combineChains
+  )
 
   if (!combineChains) {
     ## dbarts >= 1.0-0 keeps the one-chain margin extract() used to drop
     mu.hat.train <- dropSingleChainDim(mu.hat.train, bartFit$n.chains, 2L)
-    mu.hat.test  <- dropSingleChainDim(mu.hat.test,  bartFit$n.chains, 2L)
+    mu.hat.test <- dropSingleChainDim(mu.hat.test, bartFit$n.chains, 2L)
   }
 
   if (!any(missingRows)) {
     mu.hat.obs <- mu.hat.train
-    mu.hat.cf  <- mu.hat.test
+    mu.hat.cf <- mu.hat.test
     ## the counterfactual rows are the observed ones, so they share their names
     dimnames(mu.hat.cf) <- dimnames(mu.hat.obs)
   } else {
-    n     <- length(missingRows)
+    n <- length(missingRows)
     n.mis <- sum(missingRows)
     # input dims are n.chains x n.samples x n.obs
     # perm to n.obs x n.chains x n.samples and then perm back
     if (length(dim(mu.hat.train)) > 2L) {
       mu.hat.train <- aperm(mu.hat.train, c(3L, 1L, 2L))
-      mu.hat.test  <- aperm(mu.hat.test, c(3L, 1L, 2L))
+      mu.hat.test <- aperm(mu.hat.test, c(3L, 1L, 2L))
     } else {
       mu.hat.train <- t(mu.hat.train)
-      mu.hat.test  <- t(mu.hat.test)
+      mu.hat.test <- t(mu.hat.test)
     }
     mu.hat.obs <- array(0, c(n, dim(mu.hat.train)[-1L]))
     addDimsToSubset(mu.hat.obs[!missingRows] <- mu.hat.train)
-    addDimsToSubset(mu.hat.obs[ missingRows] <- mu.hat.test[seq.int(n + 1L, n + n.mis), drop = FALSE])
-    
+    addDimsToSubset(
+      mu.hat.obs[missingRows] <- mu.hat.test[
+        seq.int(n + 1L, n + n.mis),
+        drop = FALSE
+      ]
+    )
+
     addDimsToSubset(mu.hat.cf <- mu.hat.test[seq_len(n)])
-    
+
     if (length(dim(mu.hat.train)) > 2L) {
       mu.hat.obs <- aperm(mu.hat.obs, c(2L, 3L, 1L))
-      mu.hat.cf  <- aperm(mu.hat.cf, c(2L, 3L, 1L))
+      mu.hat.cf <- aperm(mu.hat.cf, c(2L, 3L, 1L))
     } else {
       mu.hat.obs <- t(mu.hat.obs)
-      mu.hat.cf  <- t(mu.hat.cf)
+      mu.hat.cf <- t(mu.hat.cf)
     }
   }
 
@@ -62,11 +81,19 @@ bartResponseDraws <- function(bartFit, combineChains, missingRows, type = "ev")
 ## bart has n.chains x n.samples x n.obs or (n.chains * n.samples) x n.obs. A
 ## row with a missing response is missing among the training draws, and rides
 ## the test rows after the counterfactual rows, as on the dbarts route.
-stan4bartResponseDraws <- function(bartFit, combineChains, missingRows = NULL, newGroup = NULL)
-{
-  mu.hat.train <- extract(bartFit, sample = "train", combine_chains = combineChains)
-  mu.hat.test  <- stan4bartTestDraws(bartFit, combineChains, newGroup)
-  
+stan4bartResponseDraws <- function(
+  bartFit,
+  combineChains,
+  missingRows = NULL,
+  newGroup = NULL
+) {
+  mu.hat.train <- extract(
+    bartFit,
+    sample = "train",
+    combine_chains = combineChains
+  )
+  mu.hat.test <- stan4bartTestDraws(bartFit, combineChains, newGroup)
+
   if (any(missingRows)) {
     n <- length(missingRows)
     trailing <- seq.int(n + 1L, n + sum(missingRows))
@@ -78,15 +105,15 @@ stan4bartResponseDraws <- function(bartFit, combineChains, missingRows = NULL, n
       mu.hat.test <- mu.hat.test[seq_len(n), , , drop = FALSE]
     }
   }
-  
+
   if (combineChains) {
     mu.hat.train <- t(mu.hat.train)
-    mu.hat.test  <- t(mu.hat.test)
+    mu.hat.test <- t(mu.hat.test)
   } else {
     mu.hat.train <- aperm(mu.hat.train, c(3L, 2L, 1L))
-    mu.hat.test  <- aperm(mu.hat.test,  c(3L, 2L, 1L))
+    mu.hat.test <- aperm(mu.hat.test, c(3L, 2L, 1L))
   }
-  
+
   list(mu.hat.obs = mu.hat.train, mu.hat.cf = mu.hat.test)
 }
 
@@ -98,32 +125,52 @@ stan4bartResponseDraws <- function(bartFit, combineChains, missingRows = NULL, n
 ## time the draws are read; they are drawn once, here, when the fit is made, and
 ## kept, so that every read of the fit agrees and a seeded fit is reproducible.
 ## NULL where no test row is at a new group.
-newGroupDraws <- function(bartFit, combineChains)
-{
+newGroupDraws <- function(bartFit, combineChains) {
   test <- bartFit$test$reTrms$flist
-  isNew <- Reduce(`|`, lapply(names(test), function(name)
-    test[[name]] %not_in% levels(bartFit$reTrms$flist[[name]])), FALSE)
-  if (!any(isNew)) return(NULL)
+  isNew <- Reduce(
+    `|`,
+    lapply(names(test), function(name) {
+      test[[name]] %not_in% levels(bartFit$reTrms$flist[[name]])
+    }),
+    FALSE
+  )
+  if (!any(isNew)) {
+    return(NULL)
+  }
   rows <- which(isNew)
   draws <- extract(bartFit, sample = "test", combine_chains = combineChains)
-  list(rows = rows,
-       draws = if (length(dim(draws)) > 2L) draws[rows, , , drop = FALSE] else draws[rows, , drop = FALSE])
+  list(
+    rows = rows,
+    draws = if (length(dim(draws)) > 2L) {
+      draws[rows, , , drop = FALSE]
+    } else {
+      draws[rows, , drop = FALSE]
+    }
+  )
 }
 
 ## A stan4bart fit's test draws, with those of its rows at a new group as kept
 ## in 'newGroup' (newGroupDraws), so that a read draws nothing.
-stan4bartTestDraws <- function(bartFit, combineChains, newGroup = NULL)
-{
-  draws <- extract(bartFit, sample = "test", combine_chains = combineChains, sample_new_levels = FALSE)
-  if (is.null(newGroup)) return(draws)
-  if (length(dim(draws)) > 2L) draws[newGroup$rows, , ] <- newGroup$draws
-  else draws[newGroup$rows, ] <- newGroup$draws
+stan4bartTestDraws <- function(bartFit, combineChains, newGroup = NULL) {
+  draws <- extract(
+    bartFit,
+    sample = "test",
+    combine_chains = combineChains,
+    sample_new_levels = FALSE
+  )
+  if (is.null(newGroup)) {
+    return(draws)
+  }
+  if (length(dim(draws)) > 2L) {
+    draws[newGroup$rows, , ] <- newGroup$draws
+  } else {
+    draws[newGroup$rows, ] <- newGroup$draws
+  }
   draws
 }
 
 ## A propensity fit's draws, observations last
-treatmentDraws <- function(bartFit, combineChains)
-{
+treatmentDraws <- function(bartFit, combineChains) {
   if (inherits(bartFit, "stan4bartFit")) {
     samples <- extract(bartFit, combine_chains = combineChains)
     if (length(dim(samples)) == 3L) {
@@ -134,7 +181,9 @@ treatmentDraws <- function(bartFit, combineChains)
   } else {
     samples <- extract(bartFit, combineChains = combineChains)
     ## dbarts >= 1.0-0 keeps the one-chain margin extract() used to drop
-    if (!combineChains) samples <- dropSingleChainDim(samples, bartFit$n.chains, 2L)
+    if (!combineChains) {
+      samples <- dropSingleChainDim(samples, bartFit$n.chains, 2L)
+    }
   }
   samples
 }
@@ -142,9 +191,16 @@ treatmentDraws <- function(bartFit, combineChains)
 ## What bartc() records so that a reader can lay the draws out as the fit did:
 ## combined chains have no chain margin, and a one-chain fit left apart has none
 ## either except under stan4bart, so the shape of the draws is the record.
-combineChainsRecord <- function(mu.hat.obs, samples.p.score)
-  c(rsp = length(dim(mu.hat.obs)) == 2L,
-    trt = if (is.null(samples.p.score)) NA else length(dim(samples.p.score)) == 2L)
+combineChainsRecord <- function(mu.hat.obs, samples.p.score) {
+  c(
+    rsp = length(dim(mu.hat.obs)) == 2L,
+    trt = if (is.null(samples.p.score)) {
+      NA
+    } else {
+      length(dim(samples.p.score)) == 2L
+    }
+  )
+}
 
 ## The elements a bartc fit does not hold: read out of the fits when asked for
 computedElements <- c("mu.hat.obs", "mu.hat.cf", "samples.p.score")
@@ -153,10 +209,13 @@ computedElements <- c("mu.hat.obs", "mu.hat.cf", "samples.p.score")
 ## hurdle or a Student t fit), its posterior predictive ones, at the treatment
 ## each row got ('y.obs') and at the other one ('y.cf'), laid out as
 ## bartcDraws lays out the expected values.
-dbartsOutcomeDraws <- function(object)
-{
-  draws <- bartResponseDraws(.subset2(object, "fit.rsp"), .subset2(object, "combineChains")[["rsp"]],
-                             .subset2(object, "missingRows"), "ppd")
+dbartsOutcomeDraws <- function(object) {
+  draws <- bartResponseDraws(
+    .subset2(object, "fit.rsp"),
+    .subset2(object, "combineChains")[["rsp"]],
+    .subset2(object, "missingRows"),
+    "ppd"
+  )
   list(y.obs = draws$mu.hat.obs, y.cf = draws$mu.hat.cf)
 }
 
@@ -164,31 +223,48 @@ dbartsOutcomeDraws <- function(object)
 ## mu.hat.cf together (they share the extract calls) and "p.score" for
 ## samples.p.score. An element the fit holds (one saved by an earlier version,
 ## or a propensity matrix that was given) is returned as held.
-bartcDraws <- function(object, which = c("mu", "p.score"))
-{
+bartcDraws <- function(object, which = c("mu", "p.score")) {
   which <- match.arg(which, several.ok = TRUE)
   result <- list()
   if ("mu" %in% which) {
     if (all(c("mu.hat.obs", "mu.hat.cf") %in% names(unclass(object)))) {
       result$mu.hat.obs <- .subset2(object, "mu.hat.obs")
-      result$mu.hat.cf  <- .subset2(object, "mu.hat.cf")
+      result$mu.hat.cf <- .subset2(object, "mu.hat.cf")
     } else {
       fit <- .subset2(object, "fit.rsp")
       combine <- .subset2(object, "combineChains")[["rsp"]]
       draws <-
-        if (inherits(fit, "bartBCF")) list(mu.hat.obs = fit[["mu.hat.obs"]], mu.hat.cf = fit[["mu.hat.cf"]])
-        else if (inherits(fit, "stan4bartFit"))
-          stan4bartResponseDraws(fit, combine, .subset2(object, "missingRows"), .subset2(object, "newGroup.rsp"))
-        else bartResponseDraws(fit, combine, .subset2(object, "missingRows"))
+        if (inherits(fit, "bartBCF")) {
+          list(mu.hat.obs = fit[["mu.hat.obs"]], mu.hat.cf = fit[["mu.hat.cf"]])
+        } else if (inherits(fit, "stan4bartFit")) {
+          stan4bartResponseDraws(
+            fit,
+            combine,
+            .subset2(object, "missingRows"),
+            .subset2(object, "newGroup.rsp")
+          )
+        } else {
+          bartResponseDraws(fit, combine, .subset2(object, "missingRows"))
+        }
       result$mu.hat.obs <- draws$mu.hat.obs
-      result$mu.hat.cf  <- draws$mu.hat.cf
+      result$mu.hat.cf <- draws$mu.hat.cf
     }
   }
   if ("p.score" %in% which) {
     result["samples.p.score"] <-
-      if ("samples.p.score" %in% names(unclass(object))) list(.subset2(object, "samples.p.score"))
-      else if (is.null(.subset2(object, "fit.trt")) || !inherits(.subset2(object, "fit.trt"), c("bart", "stan4bartFit"))) list(NULL)
-      else list(treatmentDraws(.subset2(object, "fit.trt"), .subset2(object, "combineChains")[["trt"]]))
+      if ("samples.p.score" %in% names(unclass(object))) {
+        list(.subset2(object, "samples.p.score"))
+      } else if (
+        is.null(.subset2(object, "fit.trt")) ||
+          !inherits(.subset2(object, "fit.trt"), c("bart", "stan4bartFit"))
+      ) {
+        list(NULL)
+      } else {
+        list(treatmentDraws(
+          .subset2(object, "fit.trt"),
+          .subset2(object, "combineChains")[["trt"]]
+        ))
+      }
   }
   result
 }
@@ -196,20 +272,23 @@ bartcDraws <- function(object, which = c("mu", "p.score"))
 ## A copy of the fit that holds what was asked for, as a fit saved by an
 ## earlier version does, for a call that would otherwise read the draws out of
 ## the fits at each use. The copy is the call's own and is not returned.
-withDraws <- function(object, which = c("mu", "p.score"))
-{
+withDraws <- function(object, which = c("mu", "p.score")) {
   draws <- bartcDraws(object, which)
   held <- unclass(object)
-  for (name in names(draws)) held[name] <- list(draws[[name]])
+  for (name in names(draws)) {
+    held[name] <- list(draws[[name]])
+  }
   structure(held, class = oldClass(object))
 }
 
 ## One of the three elements, as a plain list would answer for a name it holds
-bartcElement <- function(x, name)
-{
+bartcElement <- function(x, name) {
   if (name %in% computedElements && !(name %in% names(unclass(x)))) {
-    if (name == "samples.p.score") bartcDraws(x, "p.score")[[name]]
-    else bartcDraws(x, "mu")[[name]]
+    if (name == "samples.p.score") {
+      bartcDraws(x, "p.score")[[name]]
+    } else {
+      bartcDraws(x, "mu")[[name]]
+    }
   } else {
     .subset2(x, name)
   }
@@ -218,20 +297,17 @@ bartcElement <- function(x, name)
 ## The element a name stands for as a list's $ matches it: an exact name, else
 ## a unique prefix, over the names held and the three that are computed; NA for
 ## none or an ambiguous prefix.
-bartcMatch <- function(x, name)
-{
+bartcMatch <- function(x, name) {
   candidates <- unique(c(names(unclass(x)), computedElements))
   candidates[pmatch(name, candidates)]
 }
 
-`$.bartcFit` <- function(x, name)
-{
+`$.bartcFit` <- function(x, name) {
   name <- bartcMatch(x, name)
   if (is.na(name)) NULL else bartcElement(x, name)
 }
 
-`[[.bartcFit` <- function(x, i, exact = TRUE, ...)
-{
+`[[.bartcFit` <- function(x, i, exact = TRUE, ...) {
   if (is.character(i) && length(i) == 1L) {
     if (!isTRUE(exact)) {
       i <- bartcMatch(x, i)

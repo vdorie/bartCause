@@ -4,8 +4,20 @@ source(system.file("common", "linearData.R", package = "bartCause"))
 
 test_that("print.bartcFit shows the call and matches the conditional average estimate", {
   set.seed(22)
-  fit <- bartc(y, z, x, data = testData, method.trt = "glm", method.rsp = "bart", verbose = FALSE,
-               n.burn = 3L, n.samples = 13L, n.trees = 7L, n.chains = 2L, n.threads = 1L)
+  fit <- bartc(
+    y,
+    z,
+    x,
+    data = testData,
+    method.trt = "glm",
+    method.rsp = "bart",
+    verbose = FALSE,
+    n.burn = 3L,
+    n.samples = 13L,
+    n.trees = 7L,
+    n.chains = 2L,
+    n.threads = 1L
+  )
 
   out <- capture.output(print(fit))
   expect_true(any(grepl("^Call:", out)))
@@ -13,13 +25,29 @@ test_that("print.bartcFit shows the call and matches the conditional average est
 
   digits <- max(3L, getOption("digits") - 3L)
   expected <- format(fitted(fit, "cate"), digits = digits)
-  expect_true(any(grepl(paste0("Treatment effect \\(ate, conditional average\\): ", expected), out, fixed = FALSE)))
+  expect_true(any(grepl(
+    paste0("Treatment effect \\(ate, conditional average\\): ", expected),
+    out,
+    fixed = FALSE
+  )))
 })
 
 test_that("print.bartcFit uses population average for p.weight/tmle methods", {
   set.seed(22)
-  fit <- bartc(y, z, x, data = testData, method.trt = "bart", method.rsp = "p.weight", verbose = FALSE,
-               n.burn = 3L, n.samples = 13L, n.trees = 7L, n.chains = 1L, n.threads = 1L)
+  fit <- bartc(
+    y,
+    z,
+    x,
+    data = testData,
+    method.trt = "bart",
+    method.rsp = "p.weight",
+    verbose = FALSE,
+    n.burn = 3L,
+    n.samples = 13L,
+    n.trees = 7L,
+    n.chains = 1L,
+    n.threads = 1L
+  )
 
   out <- capture.output(print(fit))
   digits <- max(3L, getOption("digits") - 3L)
@@ -30,8 +58,21 @@ test_that("print.bartcFit uses population average for p.weight/tmle methods", {
 
 test_that("print.bartcFit.summary reports call, method, estimates table, and sample counts", {
   set.seed(22)
-  fit <- bartc(y, z, x, data = testData, method.trt = "bart", method.rsp = "bart", estimand = "att", verbose = FALSE,
-               n.burn = 3L, n.samples = 13L, n.trees = 7L, n.chains = 2L, n.threads = 1L)
+  fit <- bartc(
+    y,
+    z,
+    x,
+    data = testData,
+    method.trt = "bart",
+    method.rsp = "bart",
+    estimand = "att",
+    verbose = FALSE,
+    n.burn = 3L,
+    n.samples = 13L,
+    n.trees = 7L,
+    n.chains = 2L,
+    n.threads = 1L
+  )
   sum <- summary(fit, target = "cate")
   out <- capture.output(print(sum))
 
@@ -41,9 +82,15 @@ test_that("print.bartcFit.summary reports call, method, estimates table, and sam
   expect_true(any(grepl("conditional average", out)))
 
   digits <- max(3L, getOption("digits") - 3L)
-  expect_true(any(grepl(format(round(sum$estimates$estimate, digits), nsmall = 0), out)))
+  expect_true(any(grepl(
+    format(round(sum$estimates$estimate, digits), nsmall = 0),
+    out
+  )))
 
-  expect_true(any(grepl(paste0("Estimates fit from ", sum$n.obs, " total observations"), out)))
+  expect_true(any(grepl(
+    paste0("Estimates fit from ", sum$n.obs, " total observations"),
+    out
+  )))
   expect_true(any(grepl("normal approximation", out)))
   expect_true(any(grepl(paste0(sum$n.samples, " posterior samples"), out)))
   expect_true(any(grepl(paste0("times ", sum$n.chains, " chains"), out)))
@@ -51,10 +98,22 @@ test_that("print.bartcFit.summary reports call, method, estimates table, and sam
 
 test_that("print.bartcFit.summary omits the population-TE line for non-norm ci styles", {
   set.seed(22)
-  fit <- bartc(y, z, x, data = testData, method.trt = "bart", method.rsp = "bart", verbose = FALSE,
-               n.burn = 3L, n.samples = 13L, n.trees = 7L, n.chains = 1L, n.threads = 1L)
+  fit <- bartc(
+    y,
+    z,
+    x,
+    data = testData,
+    method.trt = "bart",
+    method.rsp = "bart",
+    verbose = FALSE,
+    n.burn = 3L,
+    n.samples = 13L,
+    n.trees = 7L,
+    n.chains = 1L,
+    n.threads = 1L
+  )
 
-  out.norm  <- capture.output(print(summary(fit, ci.style = "norm")))
+  out.norm <- capture.output(print(summary(fit, ci.style = "norm")))
   out.quant <- capture.output(print(summary(fit, ci.style = "quant")))
 
   expect_true(any(grepl("population TE approximated by", out.norm)))
@@ -64,14 +123,33 @@ test_that("print.bartcFit.summary omits the population-TE line for non-norm ci s
 
 test_that("print.bartcFit.summary reports common support cutoffs and suppressed counts", {
   set.seed(22)
-  fit <- bartc(y, z, x, data = testData, method.trt = "bart", method.rsp = "bart", verbose = FALSE,
-               commonSup.rule = "sd", n.burn = 3L, n.samples = 13L, n.trees = 7L, n.chains = 1L, n.threads = 1L)
+  fit <- bartc(
+    y,
+    z,
+    x,
+    data = testData,
+    method.trt = "bart",
+    method.rsp = "bart",
+    verbose = FALSE,
+    commonSup.rule = "sd",
+    n.burn = 3L,
+    n.samples = 13L,
+    n.trees = 7L,
+    n.chains = 1L,
+    n.threads = 1L
+  )
   sum <- summary(fit)
   out <- capture.output(print(sum))
 
-  expect_true(any(grepl("Common support enforced by cutting using 'sd' rule", out)))
+  expect_true(any(grepl(
+    "Common support enforced by cutting using 'sd' rule",
+    out
+  )))
   expect_true(any(grepl("Suppressed observations:", out)))
-  expect_equal(sum(sum$n.cut), sum(fit$trt & !fit$commonSup.sub) + sum(!fit$trt & !fit$commonSup.sub))
+  expect_equal(
+    sum(sum$n.cut),
+    sum(fit$trt & !fit$commonSup.sub) + sum(!fit$trt & !fit$commonSup.sub)
+  )
 })
 
 test_that("print.bartcFit.summary warns about unstable small-group estimates", {
@@ -79,12 +157,25 @@ test_that("print.bartcFit.summary warns about unstable small-group estimates", {
   n <- 60L
   xx <- matrix(rnorm(3 * n), n, 3)
   zz <- rbinom(n, 1, 0.5)
-  yy <- 2 * zz + xx[,1] + rnorm(n)
+  yy <- 2 * zz + xx[, 1] + rnorm(n)
   gg <- factor(c(rep("small", 5L), rep("big", n - 5L)))
 
-  fit <- bartc(yy, zz, xx, group.by = gg, group.effects = TRUE, use.ranef = FALSE,
-               method.trt = "bart", method.rsp = "bart", verbose = FALSE,
-               n.burn = 3L, n.samples = 13L, n.trees = 7L, n.chains = 1L, n.threads = 1L)
+  fit <- bartc(
+    yy,
+    zz,
+    xx,
+    group.by = gg,
+    group.effects = TRUE,
+    use.ranef = FALSE,
+    method.trt = "bart",
+    method.rsp = "bart",
+    verbose = FALSE,
+    n.burn = 3L,
+    n.samples = 13L,
+    n.trees = 7L,
+    n.chains = 1L,
+    n.threads = 1L
+  )
   sum <- summary(fit)
   expect_true(any(sum$estimates$n <= 10L))
 
@@ -99,35 +190,89 @@ test_that("print.bartcFit of a grouped fit gives each group's effect, named", {
   xx <- matrix(rnorm(nn * 2L), nn)
   zz <- rbinom(nn, 1L, 0.5)
   yy <- xx[, 1L] + zz + rnorm(nn)
-  fit <- bartc(yy, zz, xx, group.by = gg, group.effects = TRUE, use.ranef = FALSE, method.trt = "glm",
-               verbose = FALSE, n.burn = 3L, n.samples = 10L, n.trees = 5L, n.chains = 1L, n.threads = 1L)
+  fit <- bartc(
+    yy,
+    zz,
+    xx,
+    group.by = gg,
+    group.effects = TRUE,
+    use.ranef = FALSE,
+    method.trt = "glm",
+    verbose = FALSE,
+    n.burn = 3L,
+    n.samples = 10L,
+    n.trees = 5L,
+    n.chains = 1L,
+    n.threads = 1L
+  )
   out <- capture.output(print(fit))
   digits <- max(3L, getOption("digits") - 3L)
-  expect_true(any(grepl("Treatment effect \\(ate, conditional average\\), by group:", out)))
+  expect_true(any(grepl(
+    "Treatment effect \\(ate, conditional average\\), by group:",
+    out
+  )))
   effects <- fitted(fit, "cate")
   expect_length(effects, 3L)
   header <- grep("by group:", out)
-  expect_identical(out[header + 0:2], c(out[header], capture.output(print(effects, digits = digits))))
-  expect_true(all(names(effects) %in% strsplit(trimws(out[header + 1L]), " +")[[1L]]))
+  expect_identical(
+    out[header + 0:2],
+    c(out[header], capture.output(print(effects, digits = digits)))
+  )
+  expect_true(all(
+    names(effects) %in% strsplit(trimws(out[header + 1L]), " +")[[1L]]
+  ))
   ## the values are not run together on one line
-  expect_false(any(grepl(paste0("average\\): ", format(effects[[1L]], digits = digits), format(effects[[2L]], digits = digits)), out)))
+  expect_false(any(grepl(
+    paste0(
+      "average\\): ",
+      format(effects[[1L]], digits = digits),
+      format(effects[[2L]], digits = digits)
+    ),
+    out
+  )))
 })
 
 test_that("keepCall = FALSE stores no call: print and summary omit it and update refuses, as for a base R fit", {
-  fitWith <- function(...)
-    bartc(y, z, x, data = testData, method.trt = "glm", method.rsp = "bart", verbose = FALSE, seed = 5L,
-          n.burn = 3L, n.samples = 13L, n.trees = 7L, n.chains = 1L, n.threads = 1L, ...)
+  fitWith <- function(...) {
+    bartc(
+      y,
+      z,
+      x,
+      data = testData,
+      method.trt = "glm",
+      method.rsp = "bart",
+      verbose = FALSE,
+      seed = 5L,
+      n.burn = 3L,
+      n.samples = 13L,
+      n.trees = 7L,
+      n.chains = 1L,
+      n.threads = 1L,
+      ...
+    )
+  }
   fit <- fitWith(keepCall = FALSE)
-  
+
   expect_false("call" %in% names(unclass(fit)))
   expect_null(fit$call)
   expect_null(stats::getCall(fit))
   expect_null(summary(fit)$call)
   expect_false(any(grepl("Call:", capture.output(print(fit)), fixed = TRUE)))
-  expect_false(any(grepl("Call:", capture.output(print(summary(fit))), fixed = TRUE)))
-  expect_false(any(grepl("NULL", capture.output(print(summary(fit))), fixed = TRUE)))
-  expect_error(stats::update(fit, n.trees = 9L), "need an object with call component")
-  
+  expect_false(any(grepl(
+    "Call:",
+    capture.output(print(summary(fit))),
+    fixed = TRUE
+  )))
+  expect_false(any(grepl(
+    "NULL",
+    capture.output(print(summary(fit))),
+    fixed = TRUE
+  )))
+  expect_error(
+    stats::update(fit, n.trees = 9L),
+    "need an object with call component"
+  )
+
   ## a fit saved by an earlier version holds the placeholder NULL(), and reads the same
   old <- unclass(fit)
   old[["call"]] <- call("NULL")
@@ -135,9 +280,16 @@ test_that("keepCall = FALSE stores no call: print and summary omit it and update
   expect_null(stats::getCall(old))
   expect_null(summary(old)$call)
   expect_false(any(grepl("Call:", capture.output(print(old)), fixed = TRUE)))
-  expect_false(any(grepl("Call:", capture.output(print(summary(old))), fixed = TRUE)))
-  expect_error(stats::update(old, n.trees = 9L), "need an object with call component")
-  
+  expect_false(any(grepl(
+    "Call:",
+    capture.output(print(summary(old))),
+    fixed = TRUE
+  )))
+  expect_error(
+    stats::update(old, n.trees = 9L),
+    "need an object with call component"
+  )
+
   ## a kept call still prints and updates
   kept <- fitWith()
   expect_true(any(grepl("^Call:", capture.output(print(summary(kept))))))

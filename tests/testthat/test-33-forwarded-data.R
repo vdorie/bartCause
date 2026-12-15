@@ -1,4 +1,6 @@
-context("data and the arguments read with it, forwarded through a wrapper's dots")
+context(
+  "data and the arguments read with it, forwarded through a wrapper's dots"
+)
 
 ## a wrapper that holds its defaults and forwards its dots reads data, a local
 ## subset and local weights where they were written, and a name in a condition
@@ -6,45 +8,92 @@ context("data and the arguments read with it, forwarded through a wrapper's dots
 
 mkData <- function(n, effect, seed) {
   set.seed(seed)
-  x <- rnorm(n); x2 <- runif(n)
+  x <- rnorm(n)
+  x2 <- runif(n)
   z <- rbinom(n, 1L, pnorm(0.3 * x))
   data.frame(x = x, x2 = x2, z = z, y = 1 + x + effect * z + rnorm(n, 0, 0.3))
 }
 good <- mkData(60L, 1, 1)
 other <- mkData(60L, 3, 3)
 
-w1 <- function(...) bartc(..., verbose = FALSE, seed = 7L, n.samples = 20L, n.burn = 20L, n.trees = 10L,
-                          n.chains = 1L, n.threads = 1L, method.trt = "glm")
+w1 <- function(...) {
+  bartc(
+    ...,
+    verbose = FALSE,
+    seed = 7L,
+    n.samples = 20L,
+    n.burn = 20L,
+    n.trees = 10L,
+    n.chains = 1L,
+    n.threads = 1L,
+    method.trt = "glm"
+  )
+}
 w2 <- function(...) w1(...)
-direct <- function(...) bartc(..., verbose = FALSE, seed = 7L, n.samples = 20L, n.burn = 20L, n.trees = 10L,
-                              n.chains = 1L, n.threads = 1L, method.trt = "glm")
+direct <- function(...) {
+  bartc(
+    ...,
+    verbose = FALSE,
+    seed = 7L,
+    n.samples = 20L,
+    n.burn = 20L,
+    n.trees = 10L,
+    n.chains = 1L,
+    n.threads = 1L,
+    method.trt = "glm"
+  )
+}
 
 ## the fit's estimate and the rows it used
-summ <- function(fit) list(est = as.vector(extract(fit, "cate")), trt = fit$trt, n = length(fit$trt))
+summ <- function(fit) {
+  list(
+    est = as.vector(extract(fit, "cate")),
+    trt = fit$trt,
+    n = length(fit$trt)
+  )
+}
 
 test_that("data read in the function that wrote it, not the wrapper's frame or the workspace", {
   ref <- summ(direct(y, z, x, data = good))
   decoy <- mkData(40L, 50, 9)
   dat <- decoy
-  
+
   expect_equal(summ((function(dat) w1(y, z, x, data = dat))(good)), ref)
   expect_equal(summ((function(dat) w2(y, z, x, data = dat))(good)), ref)
   expect_equal(summ((function(d) w1(y, z, x, data = d))(good)), ref)
-  
+
   ## no object of that name in the workspace
   rm(dat)
   expect_equal(summ((function(dat) w1(y, z, x, data = dat))(good)), ref)
-  
+
   ## the wrapper writes a data set of its own under the same name
-  wOwn <- function(...) { dat <- other; bartc(..., verbose = FALSE, seed = 7L, n.samples = 20L, n.burn = 20L,
-                                              n.trees = 10L, n.chains = 1L, n.threads = 1L, method.trt = "glm") }
+  wOwn <- function(...) {
+    dat <- other
+    bartc(
+      ...,
+      verbose = FALSE,
+      seed = 7L,
+      n.samples = 20L,
+      n.burn = 20L,
+      n.trees = 10L,
+      n.chains = 1L,
+      n.threads = 1L,
+      method.trt = "glm"
+    )
+  }
   expect_equal(summ((function(dat) wOwn(y, z, x, data = dat))(good)), ref)
-  
+
   ## the data is an expression of the caller's variables
   rows <- 1:40
   ref40 <- summ(direct(y, z, x, data = good[rows, ]))
-  expect_equal(summ((function(dat) { rows <- 1:40; w1(y, z, x, data = dat[rows, ]) })(good)), ref40)
-  
+  expect_equal(
+    summ((function(dat) {
+      rows <- 1:40
+      w1(y, z, x, data = dat[rows, ])
+    })(good)),
+    ref40
+  )
+
   ## over a list of data sets, a Map and a split
   both <- list(good, other)
   refs <- lapply(both, function(d) summ(direct(y, z, x, data = d)))
@@ -52,7 +101,12 @@ test_that("data read in the function that wrote it, not the wrapper's frame or t
   expect_equal(unname(Map(function(d) summ(w1(y, z, x, data = d)), both)), refs)
   stacked <- rbind(good, other)
   stacked$g <- rep(1:2, each = 60L)
-  expect_equal(unname(lapply(split(stacked[, 1:4], stacked$g), function(d) summ(w1(y, z, x, data = d)))), refs)
+  expect_equal(
+    unname(lapply(split(stacked[, 1:4], stacked$g), function(d) {
+      summ(w1(y, z, x, data = d))
+    })),
+    refs
+  )
 })
 
 test_that("a local subset, local weights and local response are read in the function that wrote them", {
@@ -60,68 +114,185 @@ test_that("a local subset, local weights and local response are read in the func
   s <- rep(TRUE, 60L)
   refSub <- summ(direct(y, z, x, data = good, subset = keep))
   expect_equal(refSub$n, 30L)
-  expect_equal(summ((function(dat) { s <- keep; w1(y, z, x, data = dat, subset = s) })(good)), refSub)
-  expect_equal(summ((function(dat) { s <- keep; w2(y, z, x, data = dat, subset = s) })(good)), refSub)
-  
+  expect_equal(
+    summ((function(dat) {
+      s <- keep
+      w1(y, z, x, data = dat, subset = s)
+    })(good)),
+    refSub
+  )
+  expect_equal(
+    summ((function(dat) {
+      s <- keep
+      w2(y, z, x, data = dat, subset = s)
+    })(good)),
+    refSub
+  )
+
   pw <- runif(60L, 0.5, 2)
   refW <- summ(direct(y, z, x, data = good, weights = pw))
-  expect_equal(summ((function(dat) { pw <- pw; w1(y, z, x, data = dat, weights = pw) })(good)), refW)
-  expect_equal(summ((function(dat) { pw <- rep(2, 60L); w1(y, z, x, data = dat, weights = pw) })(good)),
-               summ(direct(y, z, x, data = good, weights = rep(2, 60L))))
-  
-  expect_equal(summ((function(dat) { yy <- dat$y; w1(yy, z, x, data = dat) })(good)),
-               summ((function(dat) { yy <- dat$y; direct(yy, z, x, data = dat) })(good)))
+  expect_equal(
+    summ((function(dat) {
+      pw <- pw
+      w1(y, z, x, data = dat, weights = pw)
+    })(good)),
+    refW
+  )
+  expect_equal(
+    summ((function(dat) {
+      pw <- rep(2, 60L)
+      w1(y, z, x, data = dat, weights = pw)
+    })(good)),
+    summ(direct(y, z, x, data = good, weights = rep(2, 60L)))
+  )
+
+  expect_equal(
+    summ((function(dat) {
+      yy <- dat$y
+      w1(yy, z, x, data = dat)
+    })(good)),
+    summ((function(dat) {
+      yy <- dat$y
+      direct(yy, z, x, data = dat)
+    })(good))
+  )
 })
 
 test_that("a name in a condition is read where the wrapper was called, at any depth", {
   cut <- -99
   ref <- summ(direct(y, z, x, data = good, subset = x > 0))
   expect_true(ref$n < 60L)
-  expect_equal(summ((function() { cut <- 0; w1(y, z, x, data = good, subset = x > cut) })()), ref)
-  expect_equal(summ((function() { cut <- 0; w2(y, z, x, data = good, subset = x > cut) })()), ref)
-  expect_equal(summ((function(dat) { cut <- 0; w1(y, z, x, data = dat, subset = x > cut) })(good)), ref)
-  expect_equal(summ(lapply(1L, function(i) { cut <- 0; w1(y, z, x, data = good, subset = x > cut) })[[1L]]), ref)
+  expect_equal(
+    summ((function() {
+      cut <- 0
+      w1(y, z, x, data = good, subset = x > cut)
+    })()),
+    ref
+  )
+  expect_equal(
+    summ((function() {
+      cut <- 0
+      w2(y, z, x, data = good, subset = x > cut)
+    })()),
+    ref
+  )
+  expect_equal(
+    summ((function(dat) {
+      cut <- 0
+      w1(y, z, x, data = dat, subset = x > cut)
+    })(good)),
+    ref
+  )
+  expect_equal(
+    summ(lapply(1L, function(i) {
+      cut <- 0
+      w1(y, z, x, data = good, subset = x > cut)
+    })[[1L]]),
+    ref
+  )
   ## a name of the workspace is still found
   cut <- 0
   expect_equal(summ(w1(y, z, x, data = good, subset = x > cut)), ref)
-  
+
   ## a condition written inside an intermediate wrapper reads its own variables
   ## there; one the outer caller wrote reads the outer caller's
-  inner <- function(...) { cut <- 0; direct(..., subset = x > cut) }
-  outer <- function(d) { cut <- -5; inner(y, z, x, data = d) }
+  inner <- function(...) {
+    cut <- 0
+    direct(..., subset = x > cut)
+  }
+  outer <- function(d) {
+    cut <- -5
+    inner(y, z, x, data = d)
+  }
   cut <- -5
   expect_equal(summ(outer(good)), ref)
   expect_equal(summ(inner(y, z, x, data = good)), ref)
   inner2 <- function(...) direct(...)
-  outer2 <- function(d) { cut <- 0; inner2(y, z, x, data = d, subset = x > cut) }
+  outer2 <- function(d) {
+    cut <- 0
+    inner2(y, z, x, data = d, subset = x > cut)
+  }
   expect_equal(summ(outer2(good)), ref)
   cut <- 0
-  outer3 <- function(d) { cut <- -5; inner2(y, z, x, data = d, subset = x > cut) }
+  outer3 <- function(d) {
+    cut <- -5
+    inner2(y, z, x, data = d, subset = x > cut)
+  }
   expect_equal(summ(outer3(good))$n, 60L)
-  
+
   ## two functions write a condition and weights that use the same name, in either order
   set.seed(5)
   big <- mkData(200L, 1, 5)
   big$w <- runif(200L, 0.5, 1.5)
-  refTwo <- summ(direct(y, z, x, data = big, subset = x > 0.5, weights = w * 0.2))
+  refTwo <- summ(direct(
+    y,
+    z,
+    x,
+    data = big,
+    subset = x > 0.5,
+    weights = w * 0.2
+  ))
   expect_equal(refTwo$n, sum(big$x > 0.5))
-  innerW <- function(...) { cut <- 0.2; direct(..., weights = w * cut) }
-  callerS <- function(d) { cut <- 0.5; innerW(y, z, x, data = d, subset = x > cut) }
+  innerW <- function(...) {
+    cut <- 0.2
+    direct(..., weights = w * cut)
+  }
+  callerS <- function(d) {
+    cut <- 0.5
+    innerW(y, z, x, data = d, subset = x > cut)
+  }
   expect_equal(summ(callerS(big)), refTwo)
-  innerS <- function(...) { cut <- 0.5; direct(..., subset = x > cut) }
-  callerW <- function(d) { cut <- 0.2; innerS(y, z, x, data = d, weights = w * cut) }
+  innerS <- function(...) {
+    cut <- 0.5
+    direct(..., subset = x > cut)
+  }
+  callerW <- function(d) {
+    cut <- 0.2
+    innerS(y, z, x, data = d, weights = w * cut)
+  }
   expect_equal(summ(callerW(big)), refTwo)
-  
+
   ## the same with a cut of 3 in the weights and 0.5 in the condition
-  refThree <- summ(direct(y, z, x, data = big, subset = x > 0.5, weights = w * 3))
-  innerW3 <- function(...) { cut <- 3; direct(..., weights = w * cut) }
-  expect_equal(summ((function(d) { cut <- 0.5; innerW3(y, z, x, data = d, subset = x > cut) })(big)), refThree)
-  innerS5 <- function(...) { cut <- 0.5; direct(..., subset = x > cut) }
-  expect_equal(summ((function(d) { cut <- 3; innerS5(y, z, x, data = d, weights = w * cut) })(big)), refThree)
-  
+  refThree <- summ(direct(
+    y,
+    z,
+    x,
+    data = big,
+    subset = x > 0.5,
+    weights = w * 3
+  ))
+  innerW3 <- function(...) {
+    cut <- 3
+    direct(..., weights = w * cut)
+  }
+  expect_equal(
+    summ((function(d) {
+      cut <- 0.5
+      innerW3(y, z, x, data = d, subset = x > cut)
+    })(big)),
+    refThree
+  )
+  innerS5 <- function(...) {
+    cut <- 0.5
+    direct(..., subset = x > cut)
+  }
+  expect_equal(
+    summ((function(d) {
+      cut <- 3
+      innerS5(y, z, x, data = d, weights = w * cut)
+    })(big)),
+    refThree
+  )
+
   ## and a transformed response with a local constant
   refLog <- summ(direct(log(y + 10), z, x, data = good))
-  expect_equal(summ((function() { c0 <- 10; w1(log(y + c0), z, x, data = good) })()), refLog)
+  expect_equal(
+    summ((function() {
+      c0 <- 10
+      w1(log(y + c0), z, x, data = good)
+    })()),
+    refLog
+  )
 })
 
 test_that("a fit made through a wrapper keeps the expressions as written, and updates as a direct fit does", {
@@ -129,11 +300,20 @@ test_that("a fit made through a wrapper keeps the expressions as written, and up
   fit <- w1(y, z, x, data = good, subset = x > cut)
   ref <- direct(y, z, x, data = good, subset = x > cut)
   expect_equal(getCall(fit)$subset, quote(x > cut))
-  expect_equal(summ(update(fit, n.samples = 30L)), summ(update(ref, n.samples = 30L)))
-  expect_equal(summ(update(fit, subset = x > 0)), summ(update(ref, subset = x > 0)))
-  
+  expect_equal(
+    summ(update(fit, n.samples = 30L)),
+    summ(update(ref, n.samples = 30L))
+  )
+  expect_equal(
+    summ(update(fit, subset = x > 0)),
+    summ(update(ref, subset = x > 0))
+  )
+
   ## a function's own variable
-  inFn <- function(d) { cut <- 0.5; w1(y, z, x, data = d, subset = x > cut) }
+  inFn <- function(d) {
+    cut <- 0.5
+    w1(y, z, x, data = d, subset = x > cut)
+  }
   expect_equal(getCall(inFn(good))$subset, quote(x > cut))
 })
 
@@ -143,9 +323,16 @@ test_that("a column or a variable named like a generated binding does not hide i
   clash <- good
   clash$.subset.cut <- 100
   expect_equal(summ(w1(y, z, x, data = clash, subset = x > cut))$n, ref$n)
-  inFn <- function(d) { cut <- 0; .subset.cut <- 100; w1(y, z, x, data = d, subset = x > cut) }
+  inFn <- function(d) {
+    cut <- 0
+    .subset.cut <- 100
+    w1(y, z, x, data = d, subset = x > cut)
+  }
   expect_equal(summ(inFn(good)), ref)
-  inFn2 <- function(d) { cut <- 0; w1(y, z, x, data = d, subset = x > cut + 0 * .subset.cut) }
+  inFn2 <- function(d) {
+    cut <- 0
+    w1(y, z, x, data = d, subset = x > cut + 0 * .subset.cut)
+  }
   .subset.cut <- 100
   expect_equal(summ(inFn2(good)), ref)
 })
@@ -167,15 +354,37 @@ test_that("the stored call keeps the written form of every forwarded argument, s
     response = list(response = quote(yy + 0)),
     confounders = list(confounders = quote(x + I(x2^2))),
     group.by = list(group.by = quote(as.factor(g + off)), data = quote(goodG)),
-    symbols = list(response = quote(yy), weights = quote(pw)))
+    symbols = list(response = quote(yy), weights = quote(pw))
+  )
   for (name in names(cases)) {
     args <- cases[[name]]
-    given <- utils::modifyList(list(response = quote(y), treatment = quote(z), confounders = quote(x), data = quote(good)), args)
+    given <- utils::modifyList(
+      list(
+        response = quote(y),
+        treatment = quote(z),
+        confounders = quote(x),
+        data = quote(good)
+      ),
+      args
+    )
     mk <- function(f) as.call(c(list(f), given))
-    fit <- eval(mk(quote(wg))); ref <- eval(mk(quote(dg)))
-    for (a in names(args)) expect_equal(getCall(fit)[[a]], args[[a]], info = name)
-    expect_false(any(grepl("^\\.(subset|weights|weights.rsp|data|response|treatment|group.by)\\.?", all.names(getCall(fit)))), info = name)
-    expect_equal(summ(update(fit, n.samples = 30L)), summ(update(ref, n.samples = 30L)), info = name)
+    fit <- eval(mk(quote(wg)))
+    ref <- eval(mk(quote(dg)))
+    for (a in names(args)) {
+      expect_equal(getCall(fit)[[a]], args[[a]], info = name)
+    }
+    expect_false(
+      any(grepl(
+        "^\\.(subset|weights|weights.rsp|data|response|treatment|group.by)\\.?",
+        all.names(getCall(fit))
+      )),
+      info = name
+    )
+    expect_equal(
+      summ(update(fit, n.samples = 30L)),
+      summ(update(ref, n.samples = 30L)),
+      info = name
+    )
   }
 })
 
@@ -183,7 +392,10 @@ test_that("no stored call, the glm treatment fit's included, holds a name genera
   cut <- 0
   fit <- w1(y, z, x, data = good, subset = x > cut, weights = x * cut + 1)
   expect_equal(fit$fit.trt$call$subset, quote(x > cut))
-  expect_false(any(grepl("^\\.(subset|weights)\\.", all.names(fit$fit.trt$call))))
+  expect_false(any(grepl(
+    "^\\.(subset|weights)\\.",
+    all.names(fit$fit.trt$call)
+  )))
   expect_false(any(grepl("^\\.(subset|weights)\\.", all.names(getCall(fit)))))
 })
 
@@ -192,62 +404,153 @@ test_that("a formula with a dot, a transformed confounder and a prior expression
   for (conf in list(quote(.), quote(x + I(x^2)), quote(x + x2))) {
     ref <- eval(bquote(direct(y, z, .(conf), data = dat)))
     got <- eval(bquote((function(dd) w1(y, z, .(conf), data = dd))(dat)))
-    expect_equal(as.vector(extract(got, "cate")), as.vector(extract(ref, "cate")))
+    expect_equal(
+      as.vector(extract(got, "cate")),
+      as.vector(extract(ref, "cate"))
+    )
     expect_equal(colnames(got$fit.rsp$varcount), colnames(ref$fit.rsp$varcount))
   }
-  
+
   ## a prior expression written in the forwarded dots is read as in the direct call
   refK <- direct(y, z, x, data = dat, k = 3)
-  gotK <- (function(dd) { kk <- 3; w1(y, z, x, data = dd, k = kk) })(dat)
-  expect_equal(as.vector(extract(gotK, "cate")), as.vector(extract(refK, "cate")))
+  gotK <- (function(dd) {
+    kk <- 3
+    w1(y, z, x, data = dd, k = kk)
+  })(dat)
+  expect_equal(
+    as.vector(extract(gotK, "cate")),
+    as.vector(extract(refK, "cate"))
+  )
 })
 
 test_that("a call through a wrapper without data reads the function's own variables, as a direct call does", {
-  yy <- good$y; zz <- good$z; xx <- good$x
+  yy <- good$y
+  zz <- good$z
+  xx <- good$x
   ref <- summ(direct(yy, zz, xx))
-  local <- function() { yy <- 2 * good$y; zz <- good$z; xx <- good$x; list(w1(yy, zz, xx), direct(yy, zz, xx)) }
+  local <- function() {
+    yy <- 2 * good$y
+    zz <- good$z
+    xx <- good$x
+    list(w1(yy, zz, xx), direct(yy, zz, xx))
+  }
   fits <- local()
   expect_equal(summ(fits[[1L]]), summ(fits[[2L]]))
   expect_false(isTRUE(all.equal(summ(fits[[1L]])$est, ref$est)))
 })
 
 test_that("a fit made through a wrapper without data stores the expressions as written, and updates", {
-  yy <- good$y; zz <- good$z; xx <- good$x; pp <- good$x2; ww <- runif(60L, 0.5, 1.5)
-  wn <- function(...) bartc(..., verbose = FALSE, seed = 7L, n.samples = 20L, n.burn = 20L, n.trees = 10L,
-                            n.chains = 1L, n.threads = 1L, method.trt = "none")
-  dn <- function(...) bartc(..., verbose = FALSE, seed = 7L, n.samples = 20L, n.burn = 20L, n.trees = 10L,
-                            n.chains = 1L, n.threads = 1L, method.trt = "none")
+  yy <- good$y
+  zz <- good$z
+  xx <- good$x
+  pp <- good$x2
+  ww <- runif(60L, 0.5, 1.5)
+  wn <- function(...) {
+    bartc(
+      ...,
+      verbose = FALSE,
+      seed = 7L,
+      n.samples = 20L,
+      n.burn = 20L,
+      n.trees = 10L,
+      n.chains = 1L,
+      n.threads = 1L,
+      method.trt = "none"
+    )
+  }
+  dn <- function(...) {
+    bartc(
+      ...,
+      verbose = FALSE,
+      seed = 7L,
+      n.samples = 20L,
+      n.burn = 20L,
+      n.trees = 10L,
+      n.chains = 1L,
+      n.threads = 1L,
+      method.trt = "none"
+    )
+  }
   fit <- wn(yy, zz, xx, parametric = pp, weights = ww)
   ref <- dn(yy, zz, xx, parametric = pp, weights = ww)
-  for (a in c("response", "treatment", "confounders", "parametric", "weights"))
+  for (a in c(
+    "response",
+    "treatment",
+    "confounders",
+    "parametric",
+    "weights"
+  )) {
     expect_equal(getCall(fit)[[a]], getCall(ref)[[a]], info = a)
+  }
   expect_false(any(grepl("^\\.\\.[0-9]+$", all.names(getCall(fit)))))
   expect_equal(summ(fit), summ(ref))
-  expect_equal(summ(update(fit, n.samples = 25L)), summ(update(ref, n.samples = 25L)))
-  
+  expect_equal(
+    summ(update(fit, n.samples = 25L)),
+    summ(update(ref, n.samples = 25L))
+  )
+
   ## a wrapper deeper still, and one that forwards some of its arguments only
   wn2 <- function(...) wn(...)
   expect_equal(getCall(wn2(yy, zz, xx))$treatment, quote(zz))
-  part <- function(resp, ...) bartc(resp, ..., verbose = FALSE, seed = 7L, n.samples = 20L, n.burn = 20L,
-                                    n.trees = 10L, n.chains = 1L, n.threads = 1L, method.trt = "none")
+  part <- function(resp, ...) {
+    bartc(
+      resp,
+      ...,
+      verbose = FALSE,
+      seed = 7L,
+      n.samples = 20L,
+      n.burn = 20L,
+      n.trees = 10L,
+      n.chains = 1L,
+      n.threads = 1L,
+      method.trt = "none"
+    )
+  }
   expect_equal(getCall(part(yy, zz, xx))$response, quote(resp))
   expect_equal(getCall(part(yy, zz, xx))$confounders, quote(xx))
 })
 
 test_that("a wrapper's own local named like a generated name is read as the wrapper wrote it", {
   set.seed(33)
-  dd <- data.frame(y = rnorm(60L), z = rbinom(60L, 1L, 0.5), x = rnorm(60L), w = runif(60L, 0.5, 1.5))
+  dd <- data.frame(
+    y = rnorm(60L),
+    z = rbinom(60L, 1L, 0.5),
+    x = rnorm(60L),
+    w = runif(60L, 0.5, 1.5)
+  )
   cut <- 0.2
   ## weights are shares, so only a power of them moves the average
   wr <- function(...) {
     .subset.cut <- 3
-    bartc(..., weights = w ^ .subset.cut, verbose = FALSE, seed = 3L, n.trees = 10L, n.samples = 20L,
-          n.burn = 20L, n.chains = 1L, n.threads = 1L)
+    bartc(
+      ...,
+      weights = w^.subset.cut,
+      verbose = FALSE,
+      seed = 3L,
+      n.trees = 10L,
+      n.samples = 20L,
+      n.burn = 20L,
+      n.chains = 1L,
+      n.threads = 1L
+    )
   }
   fit <- wr(y, z, x, data = dd, subset = x > cut)
   .subset.cut <- 3
-  ref <- bartc(y, z, x, data = dd, subset = x > cut, weights = w ^ .subset.cut, verbose = FALSE, seed = 3L,
-               n.trees = 10L, n.samples = 20L, n.burn = 20L, n.chains = 1L, n.threads = 1L)
+  ref <- bartc(
+    y,
+    z,
+    x,
+    data = dd,
+    subset = x > cut,
+    weights = w^.subset.cut,
+    verbose = FALSE,
+    seed = 3L,
+    n.trees = 10L,
+    n.samples = 20L,
+    n.burn = 20L,
+    n.chains = 1L,
+    n.threads = 1L
+  )
   expect_equal(extract(fit, "cate"), extract(ref, "cate"))
   expect_equal(fit$trt, ref$trt)
   expect_equal(getCall(fit)$subset, quote(x > cut))

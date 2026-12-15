@@ -8,49 +8,104 @@
 ## those with a missing response included. Returns NULL where the argument is
 ## absent or NULL, else a list of the values on the rows modeled ('value'), on
 ## every row of data ('full'), and the positions of the rows modeled ('rows').
-resolveRowWeights <- function(matchedCall, argName, env)
-{
+resolveRowWeights <- function(matchedCall, argName, env) {
   expr <- matchedCall[[argName]]
-  if (is.null(expr)) return(NULL)
+  if (is.null(expr)) {
+    return(NULL)
+  }
 
-  data <- if (!is.null(matchedCall[["data"]])) eval(matchedCall[["data"]], env) else NULL
+  data <- if (!is.null(matchedCall[["data"]])) {
+    eval(matchedCall[["data"]], env)
+  } else {
+    NULL
+  }
   value <- eval(expr, data, env)
-  if (is.null(value)) return(NULL)
+  if (is.null(value)) {
+    return(NULL)
+  }
 
-  if (!is.numeric(value) || (!is.null(dim(value)) && NCOL(value) != 1L))
-    stop("'", argName, "' must be a numeric vector with one value for each row",
-         if (argName == "weights") paste0("; for a survey design, pass weights(design), with the strata among ",
-                                          "the confounders and the clusters in group.by") else "",
-         call. = FALSE)
+  if (!is.numeric(value) || (!is.null(dim(value)) && NCOL(value) != 1L)) {
+    stop(
+      "'",
+      argName,
+      "' must be a numeric vector with one value for each row",
+      if (argName == "weights") {
+        paste0(
+          "; for a survey design, pass weights(design), with the strata among ",
+          "the confounders and the clusters in group.by"
+        )
+      } else {
+        ""
+      },
+      call. = FALSE
+    )
+  }
   value <- as.vector(value)
 
-  n <- if (is.data.frame(data)) nrow(data) else NROW(eval(matchedCall[["response"]], data, env))
-  if (length(value) != n)
-    stop("'", argName, "' must have one value for each row (", n, "), but its length is ", length(value),
-         call. = FALSE)
+  n <- if (is.data.frame(data)) {
+    nrow(data)
+  } else {
+    NROW(eval(matchedCall[["response"]], data, env))
+  }
+  if (length(value) != n) {
+    stop(
+      "'",
+      argName,
+      "' must have one value for each row (",
+      n,
+      "), but its length is ",
+      length(value),
+      call. = FALSE
+    )
+  }
 
   full <- value
   rows <- seq_len(n)
   if (!is.null(matchedCall[["subset"]])) {
-    rows <- normalizeBCFSubset(eval(matchedCall[["subset"]], data, env), n,
-                               if (is.data.frame(data)) rownames(data) else NULL)
+    rows <- normalizeBCFSubset(
+      eval(matchedCall[["subset"]], data, env),
+      n,
+      if (is.data.frame(data)) rownames(data) else NULL
+    )
     value <- value[rows]
   }
 
   listRows <- function(bad) {
     bad <- rows[bad]
-    paste0(if (length(bad) > 1L) "rows " else "row ",
-           paste0(head(bad, 5L), collapse = ", "),
-           if (length(bad) > 5L) paste0(" and ", length(bad) - 5L, " more") else "")
+    paste0(
+      if (length(bad) > 1L) "rows " else "row ",
+      paste0(head(bad, 5L), collapse = ", "),
+      if (length(bad) > 5L) paste0(" and ", length(bad) - 5L, " more") else ""
+    )
   }
-  if (anyNA(value))
-    stop("'", argName, "' is missing at ", listRows(is.na(value)),
-         "; give every row a weight, or leave the rows out with subset", call. = FALSE)
-  if (any(!is.finite(value) | value < 0))
-    stop("'", argName, "' must be finite and non-negative, which ", listRows(!is.finite(value) | value < 0),
-         if (sum(!is.finite(value) | value < 0) > 1L) " are not" else " is not", call. = FALSE)
-  if (sum(value) <= 0)
-    stop("'", argName, "' must be positive for at least one of the rows modeled", call. = FALSE)
+  if (anyNA(value)) {
+    stop(
+      "'",
+      argName,
+      "' is missing at ",
+      listRows(is.na(value)),
+      "; give every row a weight, or leave the rows out with subset",
+      call. = FALSE
+    )
+  }
+  if (any(!is.finite(value) | value < 0)) {
+    stop(
+      "'",
+      argName,
+      "' must be finite and non-negative, which ",
+      listRows(!is.finite(value) | value < 0),
+      if (sum(!is.finite(value) | value < 0) > 1L) " are not" else " is not",
+      call. = FALSE
+    )
+  }
+  if (sum(value) <= 0) {
+    stop(
+      "'",
+      argName,
+      "' must be positive for at least one of the rows modeled",
+      call. = FALSE
+    )
+  }
 
   list(value = value, full = full, rows = rows)
 }
@@ -58,15 +113,27 @@ resolveRowWeights <- function(matchedCall, argName, env)
 ## Whether the response, on the rows modeled, is read as binary by dbarts when
 ## no family is given: a numeric response of 0s and 1s, a logical one, or a
 ## factor of two levels or character of two values, which it fits by probit.
-responseIsZeroOne <- function(matchedCall, env)
-{
-  data <- if (!is.null(matchedCall[["data"]])) eval(matchedCall[["data"]], env) else NULL
+responseIsZeroOne <- function(matchedCall, env) {
+  data <- if (!is.null(matchedCall[["data"]])) {
+    eval(matchedCall[["data"]], env)
+  } else {
+    NULL
+  }
   y <- eval(matchedCall[["response"]], data, env)
-  if (!is.null(matchedCall[["subset"]]))
-    y <- y[normalizeBCFSubset(eval(matchedCall[["subset"]], data, env), NROW(y),
-                              if (is.data.frame(data)) rownames(data) else NULL)]
-  if (is.logical(y) || (is.factor(y) && nlevels(y) == 2L) ||
-      (is.character(y) && length(unique(y[!is.na(y)])) == 2L)) return(TRUE)
+  if (!is.null(matchedCall[["subset"]])) {
+    y <- y[normalizeBCFSubset(
+      eval(matchedCall[["subset"]], data, env),
+      NROW(y),
+      if (is.data.frame(data)) rownames(data) else NULL
+    )]
+  }
+  if (
+    is.logical(y) ||
+      (is.factor(y) && nlevels(y) == 2L) ||
+      (is.character(y) && length(unique(y[!is.na(y)])) == 2L)
+  ) {
+    return(TRUE)
+  }
   y <- as.vector(y)
   is.numeric(y) && all(y[!is.na(y)] %in% c(0, 1))
 }
@@ -75,52 +142,75 @@ responseIsZeroOne <- function(matchedCall, env)
 ## (an expression or its value), plainly says gaussian: the string, a family
 ## object, a call of gaussian(), or a name whose value is stats::gaussian, as
 ## glm takes it. Any other spelling is not read here.
-familyIsPlainlyGaussian <- function(family, env)
-{
-  if (is.character(family)) return(identical(family, "gaussian"))
-  if (inherits(family, "family")) return(identical(family$family, "gaussian"))
+familyIsPlainlyGaussian <- function(family, env) {
+  if (is.character(family)) {
+    return(identical(family, "gaussian"))
+  }
+  if (inherits(family, "family")) {
+    return(identical(family$family, "gaussian"))
+  }
   if (is.call(family)) {
     fn <- family[[1L]]
-    if (is.call(fn) && (identical(fn[[1L]], quote(`::`)) || identical(fn[[1L]], quote(`:::`)))) fn <- fn[[3L]]
+    if (
+      is.call(fn) &&
+        (identical(fn[[1L]], quote(`::`)) || identical(fn[[1L]], quote(`:::`)))
+    ) {
+      fn <- fn[[3L]]
+    }
     return(identical(fn, quote(gaussian)))
   }
   if (is.symbol(family)) {
     value <- tryCatch(eval(family, env), error = function(e) NULL)
-    if (identical(value, stats::gaussian)) return(TRUE)
-    return(!is.symbol(value) && !is.call(value) && familyIsPlainlyGaussian(value, env))
+    if (identical(value, stats::gaussian)) {
+      return(TRUE)
+    }
+    return(
+      !is.symbol(value) &&
+        !is.call(value) &&
+        familyIsPlainlyGaussian(value, env)
+    )
   }
   FALSE
 }
 
 ## The family the response fit is given, as written, through args.rsp, which
 ## governs, or 'family'; NULL where it is not given.
-givenResponseFamily <- function(matchedCall, args.rsp)
-{
+givenResponseFamily <- function(matchedCall, args.rsp) {
   family <- argsListFamily(matchedCall[["args.rsp"]], args.rsp)
-  if (!is.null(family)) return(family)
+  if (!is.null(family)) {
+    return(family)
+  }
   matchedCall[["family"]]
 }
 
 ## The family a list of arguments (args.rsp or args.trt) gives, as written
 ## where the list is written in the call, or its value; NULL for none.
-argsListFamily <- function(argsExpr, args)
-{
+argsListFamily <- function(argsExpr, args) {
   if (is.call(argsExpr) && identical(argsExpr[[1L]], quote(list))) {
-    if ("family" %in% names(argsExpr)) return(argsExpr[["family"]])
+    if ("family" %in% names(argsExpr)) {
+      return(argsExpr[["family"]])
+    }
     return(NULL)
   }
-  if (is.list(args) && "family" %in% names(args)) return(args[["family"]])
+  if (is.list(args) && "family" %in% names(args)) {
+    return(args[["family"]])
+  }
   NULL
 }
 
 ## A name for a variable that the fits read by name, taken by no column of data
 ## and by no variable the call names.
-uniqueName <- function(stem, matchedCall, env)
-{
-  data <- if (!is.null(matchedCall[["data"]])) eval(matchedCall[["data"]], env) else NULL
+uniqueName <- function(stem, matchedCall, env) {
+  data <- if (!is.null(matchedCall[["data"]])) {
+    eval(matchedCall[["data"]], env)
+  } else {
+    NULL
+  }
   taken <- c(names(data), all.vars(matchedCall))
   name <- stem
-  while (name %in% taken) name <- paste0(name, stem)
+  while (name %in% taken) {
+    name <- paste0(name, stem)
+  }
   name
 }
 
@@ -128,31 +218,43 @@ uniqueName <- function(stem, matchedCall, env)
 ## or NULL for equal weights. A fit made before bartc stored them, by bartCause
 ## 1.0-10, read its weights back from the response fit, which there had them
 ## as precisions; it is read as it was.
-populationWeights <- function(object)
-{
-  if ("weights" %in% names(object)) return(object[["weights"]])
+populationWeights <- function(object) {
+  if ("weights" %in% names(object)) {
+    return(object[["weights"]])
+  }
 
-  weights <- if (inherits(object$fit.rsp, "stan4bartFit")) object$fit.rsp$weights else object$data.rsp@weights
+  weights <- if (inherits(object$fit.rsp, "stan4bartFit")) {
+    object$fit.rsp$weights
+  } else {
+    object$data.rsp@weights
+  }
   if (length(weights) == 0L) NULL else weights
 }
 
 ## Whether the population weights were stored over every row, which a fit made
 ## before bartc stored them does not have for its missing-response rows.
-populationWeightsAreStored <- function(object)
+populationWeightsAreStored <- function(object) {
   "weights" %in% names(object)
+}
 
 ## The response fit's own weights over every row an effect is estimated for, or
 ## NULL for an unweighted fit. A fit made before bartc stored them had one
 ## vector in both jobs, the response fit's precisions.
-responseFitWeights <- function(object)
-  if ("weights.rsp" %in% names(object)) object[["weights.rsp"]] else populationWeights(object)
+responseFitWeights <- function(object) {
+  if ("weights.rsp" %in% names(object)) {
+    object[["weights.rsp"]]
+  } else {
+    populationWeights(object)
+  }
+}
 
 ## Whether the response fit reads its weights as counts of identical rows
 ## (dbarts's weights.type = "frequency"); stan4bart reads them as precisions.
-responseFitWeightsAreCounts <- function(object)
-{
+responseFitWeightsAreCounts <- function(object) {
   fit <- object$fit.rsp
-  if (inherits(fit, "stan4bartFit") || is.null(fit)) return(FALSE)
+  if (inherits(fit, "stan4bartFit") || is.null(fit)) {
+    return(FALSE)
+  }
   identical(fit[["weights.type"]], "frequency")
 }
 
@@ -162,12 +264,17 @@ responseFitWeightsAreCounts <- function(object)
 ## identical rows, each drawn as one unit at sigma; where the draws are of a
 ## row's average over its units ('average'), that average is at
 ## sigma / sqrt(c). NULL where every row is at sigma.
-noiseScale <- function(object, average = FALSE)
-{
+noiseScale <- function(object, average = FALSE) {
   weights <- responseFitWeights(object)
-  if (is.null(weights)) return(NULL)
+  if (is.null(weights)) {
+    return(NULL)
+  }
 
-  scale <- if (responseFitWeightsAreCounts(object) && !average) rep_len(1, length(weights)) else 1 / sqrt(weights)
+  scale <- if (responseFitWeightsAreCounts(object) && !average) {
+    rep_len(1, length(weights))
+  } else {
+    1 / sqrt(weights)
+  }
   scale[weights <= 0] <- NA_real_
   scale
 }
@@ -178,9 +285,10 @@ noiseScale <- function(object, average = FALSE)
 ## fit, it is free of the population weights' scale, and of the fit weights'
 ## too when they are precisions, which sigma's units follow. Rows of no share
 ## add nothing.
-averageNoiseVariance <- function(shares, fitWeights)
-{
-  if (is.null(fitWeights)) return(sum(shares^2))
+averageNoiseVariance <- function(shares, fitWeights) {
+  if (is.null(fitWeights)) {
+    return(sum(shares^2))
+  }
   rows <- shares > 0
   sum(shares[rows]^2 / fitWeights[rows])
 }
@@ -188,10 +296,16 @@ averageNoiseVariance <- function(shares, fitWeights)
 ## Whether a group of a grouped fit has no population weight over the rows
 ## its estimand averages ('weights' and 'trt' on the group's rows), so that
 ## its estimate is NA, the other groups estimated.
-groupHasNoWeight <- function(weights, trt, estimand)
-{
-  if (is.null(weights)) return(FALSE)
-  rows <- switch(estimand[1L], ate = rep_len(TRUE, length(trt)), att = trt > 0, atc = trt <= 0)
+groupHasNoWeight <- function(weights, trt, estimand) {
+  if (is.null(weights)) {
+    return(FALSE)
+  }
+  rows <- switch(
+    estimand[1L],
+    ate = rep_len(TRUE, length(trt)),
+    att = trt > 0,
+    atc = trt <= 0
+  )
   !(sum(weights[rows]) > 0)
 }
 
@@ -199,14 +313,21 @@ groupHasNoWeight <- function(weights, trt, estimand)
 ## two levels (the second is treated). A character vector is not: which of its
 ## values is treated is not stated, and sorting would choose it by locale.
 ## Nothing read is vacuously binary; a missing value is not binary.
-treatmentIsBinary <- function(z)
-{
+treatmentIsBinary <- function(z) {
   ## I() states the value is used as is: its class would turn a logical into
   ## the strings match() compares
-  if (inherits(z, "AsIs")) class(z) <- setdiff(class(z), "AsIs")
-  if (anyNA(z)) return(FALSE)
-  if (is.factor(z)) return(nlevels(z) == 2L)
-  if (is.character(z)) return(FALSE)
+  if (inherits(z, "AsIs")) {
+    class(z) <- setdiff(class(z), "AsIs")
+  }
+  if (anyNA(z)) {
+    return(FALSE)
+  }
+  if (is.factor(z)) {
+    return(nlevels(z) == 2L)
+  }
+  if (is.character(z)) {
+    return(FALSE)
+  }
   all(z %in% c(0, 1))
 }
 
@@ -214,10 +335,15 @@ treatmentIsBinary <- function(z)
 ## levels in use, 1 for the second (the treated one), missing values kept, and
 ## a row at a level not in use missing; any other treatment as given, without
 ## the AsIs class of I(). 'used' defaults to the levels of a two-level factor.
-treatmentCoded <- function(z, used = levels(z))
-{
-  if (inherits(z, "AsIs")) class(z) <- setdiff(class(z), "AsIs")
-  if (is.factor(z) && length(used) == 2L && nlevels(z) >= 2L) as.numeric(factor(z, levels = used)) - 1 else z
+treatmentCoded <- function(z, used = levels(z)) {
+  if (inherits(z, "AsIs")) {
+    class(z) <- setdiff(class(z), "AsIs")
+  }
+  if (is.factor(z) && length(used) == 2L && nlevels(z) >= 2L) {
+    as.numeric(factor(z, levels = used)) - 1
+  } else {
+    z
+  }
 }
 
 ## The column of data holding a factor treatment coded 0/1, a copy of data in
@@ -229,42 +355,73 @@ treatmentCoded <- function(z, used = levels(z))
 ## environment, and only where a level is dropped. A 'subset' that reads a
 ## variable the coding replaces is read first, on the treatment as given. NULL
 ## for any other treatment. The call's levels are the two in use.
-treatmentCodedInData <- function(matchedCall, env, written = list())
-{
-  z <- tryCatch({
-    data <- if (!is.null(matchedCall[["data"]])) eval(matchedCall[["data"]], env) else NULL
-    eval(matchedCall[["treatment"]], data, env)
-  }, error = function(e) NULL)
-  if (inherits(z, "AsIs")) class(z) <- setdiff(class(z), "AsIs")
-  if (!is.factor(z) || !is.null(dim(z))) return(NULL)
+treatmentCodedInData <- function(matchedCall, env, written = list()) {
+  z <- tryCatch(
+    {
+      data <- if (!is.null(matchedCall[["data"]])) {
+        eval(matchedCall[["data"]], env)
+      } else {
+        NULL
+      }
+      eval(matchedCall[["treatment"]], data, env)
+    },
+    error = function(e) NULL
+  )
+  if (inherits(z, "AsIs")) {
+    class(z) <- setdiff(class(z), "AsIs")
+  }
+  if (!is.factor(z) || !is.null(dim(z))) {
+    return(NULL)
+  }
   read <- treatmentAndRows(matchedCall, env)
   modeled <- if (!is.null(read) && length(z) == read$n) z[read$rows] else z
   used <- levels(droplevels(modeled))
-  if (length(used) != 2L) return(NULL)
+  if (length(used) != 2L) {
+    return(NULL)
+  }
   result <- list(call = matchedCall, env = env, levels = used)
   byRow <- !is.null(data) && is.list(data) && NROW(z) == NROW(data)
-  if (!byRow && nlevels(z) == 2L) return(result)
+  if (!byRow && nlevels(z) == 2L) {
+    return(result)
+  }
   treatment <- matchedCall[["treatment"]]
   taken <- all.vars(matchedCall)
-  if (byRow) taken <- c(names(data), taken)
+  if (byRow) {
+    taken <- c(names(data), taken)
+  }
   ## a treatment forwarded through dots is read as ..2, which no binding of
   ## that name can replace: it is named as it was written
   isDots <- function(e) is.symbol(e) && grepl("^\\.\\.[0-9]+$", as.character(e))
-  label <- if (isDots(treatment) && !is.null(written[["treatment"]])) written[["treatment"]] else treatment
-  name <- if (isDots(label)) "treatment"
-          else if (is.symbol(label)) as.character(label)
-          else make.names(paste0(deparse(label), collapse = ""))
-  while (!is.symbol(label) && name %in% taken) name <- paste0(name, "_")
+  label <- if (isDots(treatment) && !is.null(written[["treatment"]])) {
+    written[["treatment"]]
+  } else {
+    treatment
+  }
+  name <- if (isDots(label)) {
+    "treatment"
+  } else if (is.symbol(label)) {
+    as.character(label)
+  } else {
+    make.names(paste0(deparse(label), collapse = ""))
+  }
+  while (!is.symbol(label) && name %in% taken) {
+    name <- paste0(name, "_")
+  }
   taken <- c(taken, name)
   freeName <- function(name) {
-    while (name %in% taken) name <- paste0(name, "_")
+    while (name %in% taken) {
+      name <- paste0(name, "_")
+    }
     taken <<- c(taken, name)
     name
   }
   result$env <- new.env(parent = env)
   ## the subset as the treatment was given, held under a name of its own
-  if (is.symbol(label) && !is.null(matchedCall[["subset"]]) &&
-      name %in% all.vars(matchedCall[["subset"]])) {
+  if (
+    is.symbol(label) &&
+      !is.null(matchedCall[["subset"]]) &&
+      name %in% all.vars(matchedCall[["subset"]])
+  ) {
     subsetName <- freeName("subset")
     result$env[[subsetName]] <- eval(matchedCall[["subset"]], data, env)
     result$call[["subset"]] <- as.symbol(subsetName)
@@ -285,71 +442,116 @@ treatmentCodedInData <- function(matchedCall, env, written = list())
 ## The refusal of a treatment that is not binary, written from its values: a
 ## character treatment is shown the factor() call that states its treated
 ## value, and a missing value the way to leave its rows out.
-treatmentMessage <- function(z, expr)
-{
+treatmentMessage <- function(z, expr) {
   base <- "treatment must be binary and not missing: 0/1 or logical, or a factor of two levels"
-  if (anyNA(z))
+  if (anyNA(z)) {
     return(paste0(base, "; leave such rows out with subset"))
+  }
   if (is.character(z)) {
     values <- sort(unique(z))
     if (length(values) == 2L) {
       ## the values are written as code that parses, and a dots placeholder is
       ## not an expression the caller wrote
       code <- function(x) paste0(deparse(x), collapse = "")
-      name <- if (is.name(expr) && grepl("^\\.\\.[0-9]+$", as.character(expr))) "the treatment" else code(expr)
-      return(paste0("treatment must be binary, and a character treatment does not say which value is treated: ",
-                    "write factor(", name, ", levels = ", code(rev(values)), ") if ", code(values[1L]),
-                    " is the treated one, or factor(", name, ", levels = ", code(values), ") if ",
-                    code(values[2L]), " is, or 0/1"))
+      name <- if (
+        is.name(expr) && grepl("^\\.\\.[0-9]+$", as.character(expr))
+      ) {
+        "the treatment"
+      } else {
+        code(expr)
+      }
+      return(paste0(
+        "treatment must be binary, and a character treatment does not say which value is treated: ",
+        "write factor(",
+        name,
+        ", levels = ",
+        code(rev(values)),
+        ") if ",
+        code(values[1L]),
+        " is the treated one, or factor(",
+        name,
+        ", levels = ",
+        code(values),
+        ") if ",
+        code(values[2L]),
+        " is, or 0/1"
+      ))
     }
-    return(paste0("treatment must be binary: a character treatment has ", length(values),
-                  " values; give a factor of two levels, with the untreated value first, or 0/1"))
+    return(paste0(
+      "treatment must be binary: a character treatment has ",
+      length(values),
+      " values; give a factor of two levels, with the untreated value first, or 0/1"
+    ))
   }
   base
 }
 
 ## Whether 'subset', read within data first, holds a missing value.
-subsetHasMissing <- function(matchedCall, env)
-{
-  if (is.null(matchedCall[["subset"]])) return(FALSE)
-  tryCatch({
-    data <- if (!is.null(matchedCall[["data"]])) eval(matchedCall[["data"]], env) else NULL
-    anyNA(eval(matchedCall[["subset"]], data, env))
-  }, error = function(e) FALSE)
+subsetHasMissing <- function(matchedCall, env) {
+  if (is.null(matchedCall[["subset"]])) {
+    return(FALSE)
+  }
+  tryCatch(
+    {
+      data <- if (!is.null(matchedCall[["data"]])) {
+        eval(matchedCall[["data"]], env)
+      } else {
+        NULL
+      }
+      anyNA(eval(matchedCall[["subset"]], data, env))
+    },
+    error = function(e) FALSE
+  )
 }
 
 ## A subset without its missing values: a logical one keeps its length, with
 ## FALSE where it was missing, and a numeric one loses those positions; mixed
 ## with negative positions it is left to R's own refusal.
-subsetDroppingMissing <- function(subset)
-{
-  if (is.logical(subset)) return(subset & !is.na(subset))
-  if (is.numeric(subset) && !any(subset < 0, na.rm = TRUE)) return(subset[!is.na(subset)])
+subsetDroppingMissing <- function(subset) {
+  if (is.logical(subset)) {
+    return(subset & !is.na(subset))
+  }
+  if (is.numeric(subset) && !any(subset < 0, na.rm = TRUE)) {
+    return(subset[!is.na(subset)])
+  }
   subset
 }
 
 ## The treatment as written, with the number of rows of the data and the
 ## positions 'subset' keeps (every row without one), or NULL where it cannot be
 ## read as one value for each row (the fits then find any problem with it).
-treatmentAndRows <- function(matchedCall, env)
-{
-  tryCatch({
-    data <- if (!is.null(matchedCall[["data"]])) eval(matchedCall[["data"]], env) else NULL
-    z <- eval(matchedCall[["treatment"]], data, env)
-    if (!is.null(dim(z))) return(NULL)
-    n <- if (is.data.frame(data)) nrow(data) else length(z)
-    rows <- if (is.null(matchedCall[["subset"]])) seq_len(n)
-            else normalizeBCFSubset(eval(matchedCall[["subset"]], data, env), n,
-                                    if (is.data.frame(data)) rownames(data) else NULL)
-    list(z = z, n = n, rows = rows)
-  }, error = function(e) NULL)
+treatmentAndRows <- function(matchedCall, env) {
+  tryCatch(
+    {
+      data <- if (!is.null(matchedCall[["data"]])) {
+        eval(matchedCall[["data"]], env)
+      } else {
+        NULL
+      }
+      z <- eval(matchedCall[["treatment"]], data, env)
+      if (!is.null(dim(z))) {
+        return(NULL)
+      }
+      n <- if (is.data.frame(data)) nrow(data) else length(z)
+      rows <- if (is.null(matchedCall[["subset"]])) {
+        seq_len(n)
+      } else {
+        normalizeBCFSubset(
+          eval(matchedCall[["subset"]], data, env),
+          n,
+          if (is.data.frame(data)) rownames(data) else NULL
+        )
+      }
+      list(z = z, n = n, rows = rows)
+    },
+    error = function(e) NULL
+  )
 }
 
 ## The treatment on the rows 'subset' keeps, read from its expression as
 ## written, or NULL where it cannot be read as one value for each row (the
 ## fits then find any problem with it).
-treatmentOnRowsKept <- function(matchedCall, env)
-{
+treatmentOnRowsKept <- function(matchedCall, env) {
   read <- treatmentAndRows(matchedCall, env)
   if (is.null(read)) NULL else read$z[read$rows]
 }
@@ -359,30 +561,50 @@ treatmentOnRowsKept <- function(matchedCall, env)
 ## draws with a row for each; returned on the rows kept. Where the two lengths
 ## are equal, as when a subset repeats or reorders rows, they are read as one
 ## for each row of the data. Any other length is refused.
-givenScoresOnRowsKept <- function(scores, matchedCall, env)
-{
+givenScoresOnRowsKept <- function(scores, matchedCall, env) {
   read <- treatmentAndRows(matchedCall, env)
-  if (is.null(read) || length(dim(scores)) > 2L) return(scores)
+  if (is.null(read) || length(dim(scores)) > 2L) {
+    return(scores)
+  }
   isMatrix <- !is.null(dim(scores))
   nScores <- NROW(scores)
   kept <- length(read$rows)
-  if (nScores == read$n)
-    return(if (isMatrix) scores[read$rows, , drop = FALSE] else scores[read$rows])
-  if (nScores == kept) return(scores)
-  stop("'method.trt' must have one score for each row (", read$n, ")",
-       if (!is.null(matchedCall[["subset"]])) paste0(" or for each row subset keeps (", kept, ")") else "",
-       ", but ", if (isMatrix) "it has " else "its length is ", nScores, if (isMatrix) " rows" else "",
-       call. = FALSE)
+  if (nScores == read$n) {
+    return(
+      if (isMatrix) scores[read$rows, , drop = FALSE] else scores[read$rows]
+    )
+  }
+  if (nScores == kept) {
+    return(scores)
+  }
+  stop(
+    "'method.trt' must have one score for each row (",
+    read$n,
+    ")",
+    if (!is.null(matchedCall[["subset"]])) {
+      paste0(" or for each row subset keeps (", kept, ")")
+    } else {
+      ""
+    },
+    ", but ",
+    if (isMatrix) "it has " else "its length is ",
+    nScores,
+    if (isMatrix) " rows" else "",
+    call. = FALSE
+  )
 }
 
 ## Refuses given propensity scores outside 0 to 1, naming the range found. A
 ## score of exactly 0 or 1 is taken, as the estimators bound the scores; a
 ## missing score is not looked at here.
-refuseScoresOutOfRange <- function(scores)
-{
-  if (all(is.na(scores))) return(invisible(NULL))
+refuseScoresOutOfRange <- function(scores) {
+  if (all(is.na(scores))) {
+    return(invisible(NULL))
+  }
   found <- range(scores, na.rm = TRUE)
-  if (found[1L] >= 0 && found[2L] <= 1) return(invisible(NULL))
+  if (found[1L] >= 0 && found[2L] <= 1) {
+    return(invisible(NULL))
+  }
   ## digits are added until a bound that breaks the rule does not print as 0 or 1
   show <- function(value, bound) {
     for (digits in 3:17) {
@@ -391,31 +613,40 @@ refuseScoresOutOfRange <- function(scores)
     }
     text
   }
-  stop("method.trt gives propensity scores from ", show(found[1L], 0), " to ", show(found[2L], 1),
-       ", but scores must be between 0 and 1", call. = FALSE)
+  stop(
+    "method.trt gives propensity scores from ",
+    show(found[1L], 0),
+    " to ",
+    show(found[2L], 1),
+    ", but scores must be between 0 and 1",
+    call. = FALSE
+  )
 }
 
 ## Refuses a treatment that is not binary, over the rows 'subset' keeps, before
 ## any propensity model is fit or given scores are used.
-stopIfTreatmentNotBinary <- function(matchedCall, env)
-{
+stopIfTreatmentNotBinary <- function(matchedCall, env) {
   z <- treatmentOnRowsKept(matchedCall, env)
-  if (!is.null(z) && !treatmentIsBinary(z))
+  if (!is.null(z) && !treatmentIsBinary(z)) {
     stop(treatmentMessage(z, matchedCall[["treatment"]]), call. = FALSE)
+  }
 }
 
 ## The variables of a 'parametric' equation: those of its random-effect
 ## grouping factors, right of a '|', and those of the rest.
-parametricVariables <- function(expr)
-{
+parametricVariables <- function(expr) {
   groups <- character()
   strip <- function(e) {
-    if (!is.call(e)) return(e)
+    if (!is.call(e)) {
+      return(e)
+    }
     if (identical(e[[1L]], as.name("|")) || identical(e[[1L]], as.name("||"))) {
       groups <<- c(groups, all.vars(e[[3L]]))
       return(strip(e[[2L]]))
     }
-    for (i in seq_along(e)[-1L]) e[[i]] <- strip(e[[i]])
+    for (i in seq_along(e)[-1L]) {
+      e[[i]] <- strip(e[[i]])
+    }
     e
   }
   rest <- strip(expr)
@@ -424,9 +655,10 @@ parametricVariables <- function(expr)
 
 ## The positions of the rows of 'data' a fit's call models: those its 'subset'
 ## keeps, read within data first, or every row.
-callRows <- function(call, data, env)
-{
-  if (is.null(call$subset)) return(seq_len(nrow(data)))
+callRows <- function(call, data, env) {
+  if (is.null(call$subset)) {
+    return(seq_len(nrow(data)))
+  }
   normalizeBCFSubset(eval(call$subset, data, env), nrow(data), rownames(data))
 }
 
@@ -436,15 +668,22 @@ callRows <- function(call, data, env)
 ## each such row as at a new group of its own, and a reader of the fit's groups
 ## sees it as no group of the data. A numeric or other variable becomes a
 ## factor of its values, in their order, so that no new level reads as a value.
-withNewLevels <- function(x, name, rows, held = character())
-{
+withNewLevels <- function(x, name, rows, held = character()) {
   missing <- which(is.na(x))
-  if (length(missing) == 0L) return(x)
-  if (!is.factor(x) && !is.character(x)) x <- factor(x)
+  if (length(missing) == 0L) {
+    return(x)
+  }
+  if (!is.factor(x) && !is.character(x)) {
+    x <- factor(x)
+  }
   taken <- c(held, if (is.factor(x)) levels(x) else unique(as.character(x)))
   new <- paste0("new.", name, ".", rows[missing])
-  while (any(new %in% taken)) new <- paste0(new, ".")
-  if (is.factor(x)) levels(x) <- c(levels(x), new)
+  while (any(new %in% taken)) {
+    new <- paste0(new, ".")
+  }
+  if (is.factor(x)) {
+    levels(x) <- c(levels(x), new)
+  }
   x[missing] <- new
   x
 }
@@ -454,12 +693,18 @@ withNewLevels <- function(x, name, rows, held = character())
 ## fit's groups. A grouping variable the formula reads elsewhere too keeps its
 ## missing value, which the rest of the model reads; it is a fit's copy that
 ## its groups read where a row it was fit on was missing it (withOwnGroups).
-withNewGroups <- function(frame, formula, held = character())
-{
+withNewGroups <- function(frame, formula, held = character()) {
   read <- parametricVariables(formula[[length(formula)]])
-  groups <- intersect(setdiff(read$groups, if ("." %in% read$covariates) names(frame) else read$covariates),
-                      names(frame))
-  for (name in groups) frame[[name]] <- withNewLevels(frame[[name]], name, rownames(frame), held)
+  groups <- intersect(
+    setdiff(
+      read$groups,
+      if ("." %in% read$covariates) names(frame) else read$covariates
+    ),
+    names(frame)
+  )
+  for (name in groups) {
+    frame[[name]] <- withNewLevels(frame[[name]], name, rownames(frame), held)
+  }
   frame
 }
 
@@ -476,29 +721,49 @@ withNewGroups <- function(frame, formula, held = character())
 ## for each copy, the variable it copies, by which predict fills newdata's
 ## (withGroupColumns); the copies of data are bound in a child of 'env'. The
 ## call as it is, and NULL columns, where no row modeled is missing a group.
-withOwnGroups <- function(call, env)
-{
+withOwnGroups <- function(call, env) {
   dataValue <- eval(call$data, envir = env)
   rows <- callRows(call, dataValue, env)
   formula <- call[[2L]]
   rhs <- formula[[length(formula)]]
   groups <- intersect(parametricVariables(rhs)$groups, names(dataValue))
-  groups <- groups[vapply(groups, function(name) anyNA(dataValue[[name]][rows]), FALSE)]
-  if (length(groups) == 0L) return(list(call = call, env = env, columns = NULL))
-  
+  groups <- groups[vapply(
+    groups,
+    function(name) anyNA(dataValue[[name]][rows]),
+    FALSE
+  )]
+  if (length(groups) == 0L) {
+    return(list(call = call, env = env, columns = NULL))
+  }
+
   swap <- function(e, from, to) {
-    if (is.symbol(e) && as.character(e) %in% from) return(to[[match(as.character(e), from)]])
-    if (is.call(e)) for (i in seq_along(e)[-1L]) e[[i]] <- swap(e[[i]], from, to)
+    if (is.symbol(e) && as.character(e) %in% from) {
+      return(to[[match(as.character(e), from)]])
+    }
+    if (is.call(e)) {
+      for (i in seq_along(e)[-1L]) {
+        e[[i]] <- swap(e[[i]], from, to)
+      }
+    }
     e
   }
   if ("." %in% all.vars(rhs)) {
     read <- setdiff(names(dataValue), all.vars(formula[[2L]]))
-    rhs <- swap(rhs, ".", list(Reduce(function(a, b) as.call(list(as.name("+"), a, b)), lapply(read, as.symbol))))
+    rhs <- swap(
+      rhs,
+      ".",
+      list(Reduce(
+        function(a, b) as.call(list(as.name("+"), a, b)),
+        lapply(read, as.symbol)
+      ))
+    )
   }
-  
+
   taken <- c(names(dataValue), all.vars(call))
   freeName <- function(name) {
-    while (name %in% taken) name <- paste0(name, "_")
+    while (name %in% taken) {
+      name <- paste0(name, "_")
+    }
     taken <<- c(taken, name)
     name
   }
@@ -506,20 +771,28 @@ withOwnGroups <- function(call, env)
   for (name in groups) {
     copy <- freeName(paste0(name, ".group"))
     columns[[copy]] <- name
-    dataValue[[copy]] <- as.factor(withNewLevels(dataValue[[name]], name, rownames(dataValue)))
+    dataValue[[copy]] <- as.factor(withNewLevels(
+      dataValue[[name]],
+      name,
+      rownames(dataValue)
+    ))
   }
   inGroups <- function(e) {
-    if (!is.call(e)) return(e)
+    if (!is.call(e)) {
+      return(e)
+    }
     if (identical(e[[1L]], as.name("|")) || identical(e[[1L]], as.name("||"))) {
       e[[3L]] <- swap(e[[3L]], columns, lapply(names(columns), as.symbol))
       return(e)
     }
-    for (i in seq_along(e)[-1L]) e[[i]] <- inGroups(e[[i]])
+    for (i in seq_along(e)[-1L]) {
+      e[[i]] <- inGroups(e[[i]])
+    }
     e
   }
   formula[[length(formula)]] <- inGroups(rhs)
   call[[2L]] <- formula
-  
+
   dataEnv <- new.env(parent = env)
   dataName <- freeName("data")
   dataEnv[[dataName]] <- dataValue
@@ -529,76 +802,114 @@ withOwnGroups <- function(call, env)
 
 ## newdata given the copies of its columns that a fit's groups read
 ## (withOwnGroups), where it does not hold them.
-withGroupColumns <- function(x, columns)
-{
-  for (copy in names(columns))
-    if (is.null(x[[copy]]) && !is.null(x[[columns[[copy]]]])) x[[copy]] <- x[[columns[[copy]]]]
+withGroupColumns <- function(x, columns) {
+  for (copy in names(columns)) {
+    if (is.null(x[[copy]]) && !is.null(x[[columns[[copy]]]])) {
+      x[[copy]] <- x[[columns[[copy]]]]
+    }
+  }
   x
 }
 
 ## The levels of the groups of a stan4bart fit, which a new group's value avoids.
-fittedGroupLevels <- function(fit)
+fittedGroupLevels <- function(fit) {
   unlist(lapply(fit$reTrms$flist, levels), use.names = FALSE)
+}
 
 ## The parametric equation 'expr' as the fits read it: a value it evaluates to
 ## outside data, an expression or a string of one, else the expression itself.
-parametricEquation <- function(expr, env)
-{
-  if (is.null(expr)) return(NULL)
-  value <- tryCatch(eval(expr, env), error = function(e) NULL, warning = function(w) NULL)
-  if (is.language(value)) return(value)
-  if (is.character(value) && length(value) == 1L) return(tryCatch(str2lang(value), error = function(e) expr))
+parametricEquation <- function(expr, env) {
+  if (is.null(expr)) {
+    return(NULL)
+  }
+  value <- tryCatch(
+    eval(expr, env),
+    error = function(e) NULL,
+    warning = function(w) NULL
+  )
+  if (is.language(value)) {
+    return(value)
+  }
+  if (is.character(value) && length(value) == 1L) {
+    return(tryCatch(str2lang(value), error = function(e) expr))
+  }
   expr
 }
 
 ## The variables of a treatment expression that a parametric equation would
 ## name: those of the expression, or the column it takes out of a list.
-treatmentVariables <- function(expr)
-  if (is.call(expr) && identical(expr[[1L]], as.name("$"))) as.character(expr[[3L]]) else all.vars(expr)
+treatmentVariables <- function(expr) {
+  if (is.call(expr) && identical(expr[[1L]], as.name("$"))) {
+    as.character(expr[[3L]])
+  } else {
+    all.vars(expr)
+  }
+}
 
 ## The parametric equation 'expr' without its terms that read any of the
 ## variables 'treatment': its fixed terms, by their expansion, and the varying
 ## terms of each group, a group left with no varying term or itself read from
 ## the treatment dropped. NULL where no term remains.
-withoutTreatmentTerms <- function(expr, treatment)
-{
+withoutTreatmentTerms <- function(expr, treatment) {
   reads <- function(e) any(all.vars(e) %in% treatment)
-  if (is.null(expr) || !reads(expr)) return(expr)
+  if (is.null(expr) || !reads(expr)) {
+    return(expr)
+  }
   plus <- function(parts) Reduce(function(a, b) call("+", a, b), parts)
   ## the terms of a sum that do not read the treatment, with its intercept:
   ## NULL where none remains but an intercept that 'implied' adds by itself
   keptTerms <- function(e, implied) {
     expanded <- terms(eval(call("~", e), baseenv()))
     labels <- attr(expanded, "term.labels")
-    kept <- lapply(labels[!vapply(labels, function(label) reads(str2lang(label)), FALSE)], str2lang)
+    kept <- lapply(
+      labels[!vapply(labels, function(label) reads(str2lang(label)), FALSE)],
+      str2lang
+    )
     intercept <- attr(expanded, "intercept") == 1L
-    if (length(kept) == 0L) return(if (intercept && !implied) quote(1) else if (!intercept && implied) quote(0))
+    if (length(kept) == 0L) {
+      return(
+        if (intercept && !implied) {
+          quote(1)
+        } else if (!intercept && implied) {
+          quote(0)
+        }
+      )
+    }
     plus(c(if (!intercept) list(quote(0)), kept))
   }
   unparen <- function(e) {
-    while (is.call(e) && identical(e[[1L]], as.name("("))) e <- e[[2L]]
+    while (is.call(e) && identical(e[[1L]], as.name("("))) {
+      e <- e[[2L]]
+    }
     e
   }
   isGroup <- function(e) {
     e <- unparen(e)
-    is.call(e) && (identical(e[[1L]], as.name("|")) || identical(e[[1L]], as.name("||")))
+    is.call(e) &&
+      (identical(e[[1L]], as.name("|")) || identical(e[[1L]], as.name("||")))
   }
   parts <- list()
   split <- function(e) {
     if (is.call(e) && identical(e[[1L]], as.name("+")) && length(e) == 3L) {
       split(e[[2L]])
       split(e[[3L]])
-    } else parts[[length(parts) + 1L]] <<- e
+    } else {
+      parts[[length(parts) + 1L]] <<- e
+    }
   }
   split(expr)
   groups <- vapply(parts, isGroup, FALSE)
   kept <- if (any(!groups)) list(keptTerms(plus(parts[!groups]), TRUE))
   for (term in parts[groups]) {
     group <- unparen(term)
-    if (reads(group[[3L]])) next
+    if (reads(group[[3L]])) {
+      next
+    }
     if (reads(group[[2L]])) {
       varying <- keptTerms(group[[2L]], FALSE)
-      if (is.null(varying)) next
+      if (is.null(varying)) {
+        next
+      }
       group[[2L]] <- varying
       term <- call("(", group)
     }
@@ -611,11 +922,12 @@ withoutTreatmentTerms <- function(expr, treatment)
 ## The propensity model's call, whose parametric equation is the response
 ## model's without the terms that read the treatment, the model's response;
 ## the call as it is where the equation reads no treatment.
-withPropensityEquation <- function(call, env, treatment)
-{
+withPropensityEquation <- function(call, env, treatment) {
   expr <- parametricEquation(call[["parametric"]], env)
   kept <- withoutTreatmentTerms(expr, treatment)
-  if (identical(kept, expr)) return(call)
+  if (identical(kept, expr)) {
+    return(call)
+  }
   call[["parametric"]] <- kept
   call
 }
@@ -624,17 +936,29 @@ withPropensityEquation <- function(call, env, treatment)
 ## the number of rows 'subset' keeps where its value is missing, those with
 ## none left out. A value that cannot be read as one for each row of the data
 ## is left to the fits.
-missingCounts <- function(exprs, matchedCall, env)
-{
+missingCounts <- function(exprs, matchedCall, env) {
   counts <- integer()
-  if (length(exprs) == 0L) return(counts)
+  if (length(exprs) == 0L) {
+    return(counts)
+  }
   read <- treatmentAndRows(matchedCall, env)
-  if (is.null(read)) return(counts)
-  data <- tryCatch(if (!is.null(matchedCall[["data"]])) eval(matchedCall[["data"]], env), error = function(e) NULL)
+  if (is.null(read)) {
+    return(counts)
+  }
+  data <- tryCatch(
+    if (!is.null(matchedCall[["data"]])) eval(matchedCall[["data"]], env),
+    error = function(e) NULL
+  )
   for (name in names(exprs)) {
     value <- tryCatch(eval(exprs[[name]], data, env), error = function(e) NULL)
-    if (is.null(value) || is.function(value) || NROW(value) != read$n) next
-    missing <- if (is.null(dim(value))) is.na(value) else rowSums(is.na(as.matrix(value))) > 0
+    if (is.null(value) || is.function(value) || NROW(value) != read$n) {
+      next
+    }
+    missing <- if (is.null(dim(value))) {
+      is.na(value)
+    } else {
+      rowSums(is.na(as.matrix(value))) > 0
+    }
     if (any(missing[read$rows])) counts[name] <- sum(missing[read$rows])
   }
   counts
@@ -644,55 +968,94 @@ missingCounts <- function(exprs, matchedCall, env)
 ## factors, as expressions named by them, or none where the equation cannot be
 ## read. An equation held in a variable or written as a string is read as the
 ## call builders read it.
-parametricCovariates <- function(matchedCall, env)
-{
+parametricCovariates <- function(matchedCall, env) {
   expr <- parametricEquation(matchedCall[["parametric"]], env)
-  if (is.null(expr)) return(list())
-  names <- tryCatch(parametricVariables(expr)$covariates, error = function(e) character())
-  if (length(names) == 0L) return(list())
+  if (is.null(expr)) {
+    return(list())
+  }
+  names <- tryCatch(parametricVariables(expr)$covariates, error = function(e) {
+    character()
+  })
+  if (length(names) == 0L) {
+    return(list())
+  }
   structure(lapply(names, as.name), names = paste0("'", names, "'"))
 }
 
 ## How many rows each of 'counts' is missing in, as a message reads it.
-missingCountsText <- function(counts)
-  paste0(names(counts), " is missing in ", counts, ifelse(counts == 1L, " row", " rows"), collapse = ", ")
+missingCountsText <- function(counts) {
+  paste0(
+    names(counts),
+    " is missing in ",
+    counts,
+    ifelse(counts == 1L, " row", " rows"),
+    collapse = ", "
+  )
+}
 
 ## Refuses a row 'subset' keeps that is missing a covariate of a 'parametric'
 ## equation, before any fit: stan4bart fits the equation and leaves such a row
 ## out, so it has no estimate to average. A 'group.by' beside the equation with
 ## use.ranef = FALSE is one of its covariates.
-stopIfParametricMissing <- function(matchedCall, env, use.ranef)
-{
-  if (is.null(matchedCall[["parametric"]])) return(invisible(NULL))
+stopIfParametricMissing <- function(matchedCall, env, use.ranef) {
+  if (is.null(matchedCall[["parametric"]])) {
+    return(invisible(NULL))
+  }
   exprs <- parametricCovariates(matchedCall, env)
-  if (!is.null(matchedCall[["group.by"]]) && !isTRUE(use.ranef)) exprs <- c(list(group.by = matchedCall[["group.by"]]), exprs)
+  if (!is.null(matchedCall[["group.by"]]) && !isTRUE(use.ranef)) {
+    exprs <- c(list(group.by = matchedCall[["group.by"]]), exprs)
+  }
   counts <- missingCounts(exprs, matchedCall, env)
-  if (length(counts) == 0L) return(invisible(NULL))
-  stop("a 'parametric' equation cannot use a row with a missing value, and ", missingCountsText(counts),
-       "; leave those rows out with subset, or move the variable to the confounders",
-       if ("group.by" %in% names(counts)) ", or pass use.ranef = TRUE for group.by",
-       call. = FALSE)
+  if (length(counts) == 0L) {
+    return(invisible(NULL))
+  }
+  stop(
+    "a 'parametric' equation cannot use a row with a missing value, and ",
+    missingCountsText(counts),
+    "; leave those rows out with subset, or move the variable to the confounders",
+    if ("group.by" %in% names(counts)) {
+      ", or pass use.ranef = TRUE for group.by"
+    },
+    call. = FALSE
+  )
 }
 
 ## The treatment on the rows modeled, read from its expression as written
 ## before any fit as 0/1 (a factor treatment as treatmentIsBinary reads it), or NULL where it cannot be read as a vector with one value for
 ## each row of data; the fits then find any problem with it.
-treatmentBeforeFit <- function(matchedCall, env, n, rows)
-{
-  tryCatch({
-    data <- if (!is.null(matchedCall[["data"]])) eval(matchedCall[["data"]], env) else NULL
-    z <- eval(matchedCall[["treatment"]], data, env)
-    if (is.factor(z) && nlevels(z) == 2L) z <- as.integer(z) - 1L
-    if (is.logical(z)) z <- as.numeric(z)
-    if (!is.numeric(z) || !is.null(dim(z)) || length(z) != n || anyNA(z)) NULL else as.vector(z)[rows]
-  }, error = function(e) NULL)
+treatmentBeforeFit <- function(matchedCall, env, n, rows) {
+  tryCatch(
+    {
+      data <- if (!is.null(matchedCall[["data"]])) {
+        eval(matchedCall[["data"]], env)
+      } else {
+        NULL
+      }
+      z <- eval(matchedCall[["treatment"]], data, env)
+      if (is.factor(z) && nlevels(z) == 2L) {
+        z <- as.integer(z) - 1L
+      }
+      if (is.logical(z)) {
+        z <- as.numeric(z)
+      }
+      if (!is.numeric(z) || !is.null(dim(z)) || length(z) != n || anyNA(z)) {
+        NULL
+      } else {
+        as.vector(z)[rows]
+      }
+    },
+    error = function(e) NULL
+  )
 }
 
 ## An estimand of no population weight over the rows it averages is an error.
-stopIfNoWeight <- function(weights, trt, estimand)
-{
-  if (groupHasNoWeight(weights, trt, estimand))
-    stop("the population weights are 0 on every row the estimate averages over", call. = FALSE)
+stopIfNoWeight <- function(weights, trt, estimand) {
+  if (groupHasNoWeight(weights, trt, estimand)) {
+    stop(
+      "the population weights are 0 on every row the estimate averages over",
+      call. = FALSE
+    )
+  }
 }
 
 ## tmle's targeting of the att and the atc divides by the weight of the treated
@@ -700,14 +1063,22 @@ stopIfNoWeight <- function(weights, trt, estimand)
 ## controls it stops with a message about an object it cannot find, and for the
 ## atc it prints errors and returns the untargeted estimate. Refused before any
 ## fit, naming the arm and the estimand.
-stopIfTMLECannotTarget <- function(weights, trt, estimand)
-{
-  if (is.null(weights) || estimand[1L] == "ate") return(invisible(NULL))
+stopIfTMLECannotTarget <- function(weights, trt, estimand) {
+  if (is.null(weights) || estimand[1L] == "ate") {
+    return(invisible(NULL))
+  }
   for (arm in c("treated", "control")) {
     rows <- if (arm == "treated") trt > 0 else trt <= 0
-    if (!(sum(weights[rows]) > 0))
-      stop("method.rsp = \"tmle\" cannot target the ", estimand[1L], " when the population weights are 0 on every ",
-           arm, " row. Use method.rsp = \"bart\", which can", call. = FALSE)
+    if (!(sum(weights[rows]) > 0)) {
+      stop(
+        "method.rsp = \"tmle\" cannot target the ",
+        estimand[1L],
+        " when the population weights are 0 on every ",
+        arm,
+        " row. Use method.rsp = \"bart\", which can",
+        call. = FALSE
+      )
+    }
   }
   invisible(NULL)
 }
@@ -715,11 +1086,14 @@ stopIfTMLECannotTarget <- function(weights, trt, estimand)
 ## The estimates of a grouped propensity-weighted fit, NULL for the groups of
 ## no weight, given NA draws in the shape of the others; every group of no
 ## weight is an estimand of no weight, an error.
-fillEmptyGroups <- function(est)
-{
+fillEmptyGroups <- function(est) {
   empty <- vapply(est, is.null, NA)
-  if (all(empty))
-    stop("the population weights are 0 on every row the estimate averages over", call. = FALSE)
+  if (all(empty)) {
+    stop(
+      "the population weights are 0 on every row the estimate averages over",
+      call. = FALSE
+    )
+  }
   template <- est[[which(!empty)[1L]]]
   template[] <- NA_real_
   est[empty] <- list(template)
@@ -728,27 +1102,37 @@ fillEmptyGroups <- function(est)
 
 ## The shares of the population weights over 'rows', a logical vector over
 ## every row; NULL weights are equal.
-weightShares <- function(weights, rows)
-{
-  if (is.null(weights)) return(rep_len(1 / sum(rows), sum(rows)))
+weightShares <- function(weights, rows) {
+  if (is.null(weights)) {
+    return(rep_len(1 / sum(rows), sum(rows)))
+  }
   weights <- weights[rows]
   total <- sum(weights)
-  if (!(total > 0))
-    stop("the population weights are 0 on every row the estimate averages over", call. = FALSE)
+  if (!(total > 0)) {
+    stop(
+      "the population weights are 0 on every row the estimate averages over",
+      call. = FALSE
+    )
+  }
   weights / total
 }
 
 ## The response over every row an effect is estimated for, NA where it is
 ## missing: a stan4bart fit's frame holds every row, read as stan4bart reads
 ## its response, and the data of a dbarts fit the rows with a response only.
-responseOnRows <- function(fit, data, missingRows)
-{
-  if (inherits(fit, "stan4bartFit")) return(as.double(model.response(fit$frame)))
+responseOnRows <- function(fit, data, missingRows) {
+  if (inherits(fit, "stan4bartFit")) {
+    return(as.double(model.response(fit$frame)))
+  }
   y <- data@y
-  if (length(y) == length(missingRows) || !any(missingRows)) return(y)
+  if (length(y) == length(missingRows) || !any(missingRows)) {
+    return(y)
+  }
   result <- rep_len(NA_real_, length(missingRows))
   result[!missingRows] <- y
   result
 }
 
-observedResponse <- function(object) responseOnRows(object$fit.rsp, object$data.rsp, object$missingRows)
+observedResponse <- function(object) {
+  responseOnRows(object$fit.rsp, object$data.rsp, object$missingRows)
+}

@@ -4,9 +4,21 @@ source(system.file("common", "linearData.R", package = "bartCause"))
 
 test_that("naive bart matches old", {
   set.seed(22)
-  fit <- bartc(y, z, x, data = testData,
-               method.rsp = "bart", method.trt = "none", estimand = "att", verbose = FALSE,
-               n.samples = 5L, n.burn = 5L, n.chains = 1L, n.threads = 1L, n.trees = 5L)
+  fit <- bartc(
+    y,
+    z,
+    x,
+    data = testData,
+    method.rsp = "bart",
+    method.trt = "none",
+    estimand = "att",
+    verbose = FALSE,
+    n.samples = 5L,
+    n.burn = 5L,
+    n.chains = 1L,
+    n.threads = 1L,
+    n.trees = 5L
+  )
   # snapshot refreshed for dbarts f946d728 (the default rule's one cut per gap
   # is weighted by the gap's width, which moves the prior of the treatment's
   # single cut); noise-dominated 5-tree/5-sample fit (true tau ~ 0.27) - the
@@ -16,9 +28,21 @@ test_that("naive bart matches old", {
 
 test_that("bart on p.score matches old", {
   set.seed(22)
-  fit <- bartc(y, z, x, data = testData,
-               method.rsp = "bart", method.trt = "bart", estimand = "att", verbose = FALSE,
-               n.samples = 5L, n.burn = 5L, n.chains = 1L, n.threads = 1L, n.trees = 5L)
+  fit <- bartc(
+    y,
+    z,
+    x,
+    data = testData,
+    method.rsp = "bart",
+    method.trt = "bart",
+    estimand = "att",
+    verbose = FALSE,
+    n.samples = 5L,
+    n.burn = 5L,
+    n.chains = 1L,
+    n.threads = 1L,
+    n.trees = 5L
+  )
   # snapshot refreshed for dbarts latents-first (a sweep draws the probit
   # latents before its trees, which moves the propensity score's draws);
   # noise-dominated 5-tree/5-sample fit (true tau ~ 0.27) - the pin is a
@@ -28,9 +52,21 @@ test_that("bart on p.score matches old", {
 
 test_that("bart w/p.weighting matches old", {
   set.seed(22)
-  fit <- bartc(y, z, x, data = testData,
-               method.rsp = "p.weight", method.trt = "bart", estimand = "att", verbose = FALSE,
-               n.samples = 5L, n.burn = 5L, n.chains = 1L, n.threads = 1L, n.trees = 5L)
+  fit <- bartc(
+    y,
+    z,
+    x,
+    data = testData,
+    method.rsp = "p.weight",
+    method.trt = "bart",
+    estimand = "att",
+    verbose = FALSE,
+    n.samples = 5L,
+    n.burn = 5L,
+    n.chains = 1L,
+    n.threads = 1L,
+    n.trees = 5L
+  )
   # snapshot refreshed for dbarts latents-first (a sweep draws the probit
   # latents before its trees, which moves the propensity score's draws);
   # noise-dominated 5-tree/5-sample fit (true tau ~ 0.27) - the pin is a
@@ -45,12 +81,24 @@ test_that("bart w/TMLE matches old", {
   #   export NOT_CRAN=true
   skip_on_cran()
   skip_if_not_installed("tmle")
-  
+
   set.seed(22)
-  
-  fit <- bartc(y, z, x, data = testData,
-               method.rsp = "tmle", method.trt = "bart", estimand = "att", verbose = FALSE,
-               n.samples = 5L, n.burn = 5L, n.chains = 1L, n.threads = 1L, n.trees = 5L)
+
+  fit <- bartc(
+    y,
+    z,
+    x,
+    data = testData,
+    method.rsp = "tmle",
+    method.trt = "bart",
+    estimand = "att",
+    verbose = FALSE,
+    n.samples = 5L,
+    n.burn = 5L,
+    n.chains = 1L,
+    n.threads = 1L,
+    n.trees = 5L
+  )
 
   tmle_version <- packageVersion("tmle")
   if (tmle_version >= "2.1") {
@@ -72,4 +120,3 @@ test_that("bart w/TMLE matches old", {
     expect_equal(fitted(fit, "pate"), 0.293195268298812)
   }
 })
-
