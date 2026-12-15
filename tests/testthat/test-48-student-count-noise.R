@@ -287,21 +287,6 @@ test_that("every count above 0 is drawn, at every degrees of freedom", {
       paste("nu", nu, "count 1e-6")
     )
   }
-  ## far below a person the average of a count's noise is sqrt(nu) times a
-  ## Cauchy, as phi(s / w)^w tends to exp(-sqrt(nu) |s|)
-  for (nu in c(0.5, 3, 60)) {
-    drawn <- bartCause:::countedStudentNoise(
-      matrix(0, n.draws, 1L),
-      rep(1, n.draws),
-      rep(nu, n.draws),
-      1e-300
-    )
-    expectCoverage(
-      drawn,
-      qcauchy(exactProbs, scale = sqrt(nu)),
-      paste("nu", nu, "count 1e-300")
-    )
-  }
   ## a fit with a count of 5e-4 draws its effects
   d <- formData
   d$y <- d$x1 + d$z + 0.5 * rt(nrow(d), 4)
@@ -326,6 +311,27 @@ test_that("every count above 0 is drawn, at every degrees of freedom", {
   expect_true(all(is.finite(unlist(
     summary(fit, target = "pate", ci.style = "quant")$estimates
   ))))
+})
+
+test_that("far below a person a count's noise is sqrt(nu) times a Cauchy, drawn as that limit below 1e-150", {
+  set.seed(13)
+  ## phi(s / w)^w tends to exp(-sqrt(nu) |s|): the table at 1e-140, the limit
+  ## below 1e-150, down to the smallest positive number
+  for (nu in c(0.5, 3, 60)) {
+    for (count in c(1e-140, 1e-306, 1e-320, 2^-1074)) {
+      drawn <- bartCause:::countedStudentNoise(
+        matrix(0, n.draws, 1L),
+        rep(1, n.draws),
+        rep(nu, n.draws),
+        count
+      )
+      expectCoverage(
+        drawn,
+        qcauchy(exactProbs, scale = sqrt(nu)),
+        paste("nu", nu, "count", count)
+      )
+    }
+  }
 })
 
 test_that("the t's characteristic function is exact where it has a closed form, and its two forms meet", {
@@ -363,6 +369,14 @@ test_that("the t's characteristic function is exact where it has a closed form, 
     -near^2 / 2 * (1 + 2 / 1e8),
     tolerance = 1e-6
   )
+  ## far out, both forms fall as -sqrt(nu) s, without overflow
+  for (nu in c(3, 60)) {
+    expect_equal(
+      bartCause:::studentLogCharFn(1e200, nu) / (-sqrt(nu) * 1e200),
+      1,
+      info = paste("nu", nu)
+    )
+  }
 })
 
 test_that("a fraction's table inverts its distribution to within 5e-8", {

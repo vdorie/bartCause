@@ -34,8 +34,9 @@ countedStudentDraws <- function(
 ## draw's sigma and nu, given in the order of the draws of ev: w = k + f, k
 ## whole and 0 <= f < 1, L_k the sum of k people's t draws,
 ## Z sqrt(lambda_1 + ... + lambda_k), and X_f a draw from the t's f-th
-## convolution power (studentFractionTable). A row of no count, 0, negative or
-## NA, has no noise, so its draws are NA. The draws are made in a fixed order:
+## convolution power (studentFractionTable); below studentLimitCount, X_w / w
+## is drawn as its limit. A row of no count, 0, negative or NA, has no noise,
+## so its draws are NA. The draws are made in a fixed order:
 ## the normals of the rows with people, then the gammas, a person at a time
 ## over those rows from the most people down, then one uniform for each
 ## fraction, all with draws fastest.
@@ -56,6 +57,9 @@ countedStudentNoise <- function(
   count <- w[rows]
   people <- floor(count)
   fraction <- count - people
+  ## a count below studentLimitCount, which has no people, is drawn as X_w / w,
+  ## which as X_w would underflow
+  limit <- count < studentLimitCount
 
   ## one cell per draw and row, draws fastest
   cell <- function(rowIndex) {
@@ -86,15 +90,20 @@ countedStudentNoise <- function(
   if (length(withFraction) > 0L) {
     fractionCells <- cell(withFraction)
     u <- runif(length(fractionCells))
-    ## the cells grouped by an integer code of their degrees of freedom and
-    ## fraction, one group for each table
+    cellNu <- rep(nu, times = length(withFraction))
+    inLimit <- rep(limit[withFraction], each = n.draws)
+    total[fractionCells[inLimit]] <- sqrt(cellNu[inLimit]) *
+      qcauchy(u[inLimit])
+    ## the other cells grouped by an integer code of their degrees of freedom
+    ## and fraction, one group for each table
     nus <- unique(nu)
     fractions <- unique(fraction[withFraction])
     nuCode <- match(nu, nus)
     fractionCode <- match(fraction[withFraction], fractions)
     code <- rep(nuCode, times = length(withFraction)) +
       length(nus) * rep(fractionCode - 1L, each = n.draws)
-    for (group in split(seq_along(code), code)) {
+    tabled <- which(!inLimit)
+    for (group in split(tabled, code[tabled])) {
       pair <- code[group[1L]] - 1L
       table <- cachedStudentFractionTable(
         tables,
@@ -108,9 +117,23 @@ countedStudentNoise <- function(
 
   noise[cell(rows)] <- rep(sigma, times = length(rows)) *
     total /
-    rep(count, each = n.draws)
+    rep(ifelse(limit, 1, count), each = n.draws)
   ev + noise
 }
+
+## The count below which a row's noise over sigma, X_w / w, is drawn as its
+## limit as w -> 0, sqrt(nu) times a standard Cauchy: X_w / w has
+## characteristic function psi(t) = phi(t / w)^w = exp(-sqrt(nu) |t| +
+## w g(t / w)), with g(s) = log phi(s) + sqrt(nu) |s|, which grows as
+## ((nu - 1) / 2) log(sqrt(nu) |s|) at large s. By Gil-Pelaez, the limit's
+## distribution function is off by at most
+##   (1 / pi) int_0^inf |psi(t) - exp(-sqrt(nu) t)| / t dt
+##     <= e^E (w / pi) int_0^inf exp(-sqrt(nu) w s) |g(s)| / s ds,
+## E the largest w |g| reached. Computed numerically at this count from 1e-4
+## to 1e140 degrees of freedom, the bound is at most 3e-146 max(nu, 1), and
+## 4e-9 at 1e140, within 1e-7 in probability throughout. At and above this
+## count the table's frequencies stay finite at every nu above 1e-300.
+studentLimitCount <- 1e-150
 
 ## The table of studentFractionTable(nu, f) held in the environment 'tables',
 ## built there the first time it is asked for.
