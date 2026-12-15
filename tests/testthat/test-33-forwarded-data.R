@@ -440,6 +440,7 @@ test_that("a call through a wrapper without data reads the function's own variab
 })
 
 test_that("a fit made through a wrapper without data stores the expressions as written, and updates", {
+  skip_if_not_installed("stan4bart")
   yy <- good$y
   zz <- good$z
   xx <- good$x

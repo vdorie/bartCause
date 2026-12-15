@@ -85,6 +85,7 @@ test_that("a missing value mixed with negative positions in a subset is refused 
 })
 
 test_that("given scores and a subset reach a fit with a parametric part written as vectors", {
+  skip_if_not_installed("stan4bart")
   sub <- 1:40
   ps <- plogis(nsData$x1)[sub]
   fit <- bartc(

@@ -374,6 +374,7 @@ test_that("subset written as an expression of the columns of data fits without g
 })
 
 test_that("a group.by that is not one value for each row is refused in each builder of bare vectors", {
+  skip_if_not_installed("stan4bart")
   ## the treatment and the response model each build their data from bare
   ## vectors, with and without a parametric part, and each checks the length
   y <- groupData$y
@@ -509,6 +510,7 @@ test_that("a string given as group.by is refused with the column to pass", {
   )
 
   ## and so is a bare vector, which has no data frame to name a column of
+  skip_if_not_installed("stan4bart")
   x <- as.matrix(groupData[c("x1", "x2")])
   expect_error(
     bartc(

@@ -74,6 +74,7 @@ test_that("a name glm does not read keeps glm's stop", {
 })
 
 test_that("the grouped glmer propensity fit reads the same spellings", {
+  skip_if_not_installed("stan4bart")
   skip_if_not_installed("lme4")
   grouped <- fitTrt(quote(list(family = "probit")), group.by = quote(g))
   expect_true(inherits(grouped$fit.trt, "glmerMod"))
@@ -92,6 +93,8 @@ test_that("a family expression is evaluated once, by the glm and glmer routes", 
   fitted <- fitTrt(quote(list(family = countingFamily())))
   expect_equal(familyCalls$n, 1L)
   expect_equal(trtFamily(fitted), "binomial probit")
+  ## the grouped fit goes through stan4bart
+  skip_if_not_installed("stan4bart")
   familyCalls$n <- 0L
   grouped <- fitTrt(quote(list(family = countingFamily())), group.by = quote(g))
   expect_equal(familyCalls$n, 1L)

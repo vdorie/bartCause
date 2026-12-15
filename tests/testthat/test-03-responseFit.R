@@ -382,6 +382,7 @@ test_that("getBartResponseFit requires response, treatment, confounders, and a v
 })
 
 test_that("getBartResponseFit rejects crossvalidate with a varying-intercept model", {
+  skip_if_not_installed("stan4bart")
   expect_error(
     bartCause:::getBartResponseFit(
       y,

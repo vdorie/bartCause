@@ -309,6 +309,7 @@ test_that("a missing group that is a fixed effect beside a parametric equation i
 })
 
 test_that("a glmer propensity fit given a missing group at predict refuses it in plain words", {
+  skip_if_not_installed("stan4bart")
   fit <- mvFit(
     quote(x1 + x2),
     data = quote(mvData),
