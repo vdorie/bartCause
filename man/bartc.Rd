@@ -504,9 +504,10 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   of a person and degrees of freedom drawn, about 0.01 seconds to compute its
   distribution (up to 0.4 seconds at very few degrees of freedom). Below
   about 0.02 degrees of freedom, t draws can be too large for R's numbers, as
-  \code{rt}'s are: some of these draws are then infinite (about 5 percent at
-  0.01 degrees of freedom and 30 percent at 0.005), and a few are not a
-  number (\code{NaN}), where two infinite draws of opposite sign are added.
+  \code{rt}'s are: some of these draws are then infinite (for one person,
+  about 3 percent at 0.01 degrees of freedom and 16 percent at 0.005, and
+  more at larger counts), and a few are not a number (\code{NaN}), where two
+  infinite draws of opposite sign are added.
   No interval depends on the population weights' scale.
   \code{summary} prints their effective sample size, with \eqn{v_i} a row's
   population weight,
