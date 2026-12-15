@@ -507,10 +507,8 @@ bartc <- function(
         cat("fitting treatment model via method '", method.trt, "'\n", sep = "")
       }
 
-      massign[fit.trt, p.score, samples.p.score, groupColumns.trt] <- eval(
-        treatmentCall,
-        envir = trtEnv
-      )
+      massign[fit.trt, p.score, samples.p.score, groupColumns.trt] <-
+        withBartcCall(eval(treatmentCall, envir = trtEnv), sysCall)
     }
   } else {
     stop(
@@ -733,7 +731,7 @@ bartc <- function(
 
   fit <- data <- mu.hat.obs <- name.trt <- name.p.score <- trt <- sd.obs <-
     sd.cf <- commonSup.sub <- missingRows <- newGroup <- groupColumns <- est <- fitPars <- NULL
-  assignAll(eval(responseCall, envir = evalEnv))
+  assignAll(withBartcCall(eval(responseCall, envir = evalEnv), sysCall))
   ## each argument is named once for each reason, though both fits dropped it
   reports <- c(
     overridden[!duplicated(paste(names(overridden), overridden))],

@@ -18,7 +18,13 @@ optimizeBARTCall <- function(bartCall, env, kRange = NULL) {
   # flat prior
   initCall[["k"]] <- "chi(1, Inf)"
 
-  fit.init <- eval(initCall, env)
+  ## the flat prior can leave k without a finite draw, which dbarts says in a
+  ## warning about the prior given here and not by the user; the range below
+  ## is read from the draws that are finite
+  fit.init <- withCallingHandlers(
+    eval(initCall, env),
+    dbartsKDivergenceWarning = function(w) invokeRestart("muffleWarning")
+  )
 
   xbartCall <- initCall
   xbartCall[["k"]] <- NULL
@@ -45,12 +51,7 @@ optimizeBARTCall <- function(bartCall, env, kRange = NULL) {
   }
   evalEnv <- new.env(parent = env)
   environment(wrapper) <- evalEnv
-  kRange <- range(fit.init$k)
-  kRange <- 0.5 * 2.5 * diff(kRange) * c(-1, 1) + mean(kRange)
-  kRange[1L] <- max(kRange[1L], 0.1)
-  if (kRange[2L] < kRange[1L]) {
-    kRange[2L] <- kRange[1L] * 2
-  }
+  kRange <- initialKRange(fit.init$k)
   evalEnv$kRange <- kRange
   evalEnv$xbartCall <- xbartCall
 
@@ -58,6 +59,24 @@ optimizeBARTCall <- function(bartCall, env, kRange = NULL) {
   bestK <- diff(kRange) * bestK + min(kRange)
   bartCall[["k"]] <- bestK
   bartCall
+}
+
+## The range of k the search covers, from the k draws of the initial fit under
+## a flat prior: those that are finite, their range widened to two and a half
+## times its width and kept above 0.1. A fit with no finite draw gives a fixed
+## range, which spans the values usually tried.
+initialKRange <- function(k) {
+  k <- k[is.finite(k)]
+  if (length(k) == 0L) {
+    return(c(0.5, 8))
+  }
+  kRange <- range(k)
+  kRange <- 0.5 * 2.5 * diff(kRange) * c(-1, 1) + mean(kRange)
+  kRange[1L] <- max(kRange[1L], 0.1)
+  if (kRange[2L] < kRange[1L]) {
+    kRange[2L] <- kRange[1L] * 2
+  }
+  kRange
 }
 
 getMinInRegion <- function(lh, rh, coef) {

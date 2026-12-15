@@ -635,3 +635,17 @@ resolveSeedNA <- function(seed, caller) {
   }
   NULL
 }
+
+## Evaluates 'expr', giving the error dbarts raises for a sweep that left a
+## value not finite 'call', the call the user made of bartc, in place of the
+## call of the fit inside it. A calling handler, so traceback() and recover()
+## still reach the frames that raised it.
+withBartcCall <- function(expr, call) {
+  withCallingHandlers(
+    expr,
+    dbartsNonFiniteSweepError = function(e) {
+      e$call <- call
+      stop(e)
+    }
+  )
+}

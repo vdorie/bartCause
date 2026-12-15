@@ -103,6 +103,14 @@
             factor of one level had been fit. A response given as a vector
             rather than a column of \code{data} is read as the column would
             be, a factor or character vector included.
+      \item A fit that \pkg{dbarts} stops because a sweep left a value that is
+            not finite, such as an offset too large for \code{k} to be drawn,
+            shows the call to \code{bartc} in its error, not the call to
+            \pkg{dbarts}' \code{bart} inside it. The error keeps its class,
+            \code{dbartsNonFiniteSweepError}.
+      \item The search for \code{k} under \code{crossvalidate} searches 0.5 to 8
+            when its first fit leaves \code{k} without a finite value, where
+            the range it searched was not a number.
       \item \code{method.rsp = "tmle"} with \code{estimand = "att"} or \code{"atc"}
             stops before any fit when the population weights are 0 on every
             treated row or every control row, and says \code{"tmle"} cannot
