@@ -643,6 +643,7 @@ bcf <- function(
   keepSampler = FALSE
 ) {
   matchedCall <- match.call()
+  sysCall <- sys.call()
   callingEnv <- parent.frame(1L)
 
   refuseKForBCF(names(matchedCall))
@@ -818,7 +819,10 @@ bcf <- function(
 
   ## quote = TRUE: the data call and the matched call are language objects, and
   ## do.call would otherwise splice them into the constructed call as code
-  do.call(fitBCF, c(fitArgs, list(...)), quote = TRUE)
+  withBartcCall(
+    do.call(fitBCF, c(fitArgs, list(...)), quote = TRUE),
+    sysCall
+  )
 }
 
 ## Evaluate a column expression against 'data' first and the caller's frame

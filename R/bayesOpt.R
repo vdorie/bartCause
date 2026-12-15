@@ -20,7 +20,7 @@ optimizeBARTCall <- function(bartCall, env, kRange = NULL) {
 
   ## the flat prior can leave k without a finite draw, which dbarts says in a
   ## warning about the prior given here and not by the user; the range below
-  ## is read from the draws that are finite
+  ## is a fixed one where it did
   fit.init <- withCallingHandlers(
     eval(initCall, env),
     dbartsKDivergenceWarning = function(w) invokeRestart("muffleWarning")
@@ -62,12 +62,12 @@ optimizeBARTCall <- function(bartCall, env, kRange = NULL) {
 }
 
 ## The range of k the search covers, from the k draws of the initial fit under
-## a flat prior: those that are finite, their range widened to two and a half
-## times its width and kept above 0.1. A fit with no finite draw gives a fixed
-## range, which spans the values usually tried.
+## a flat prior: their range widened to two and a half times its width and
+## kept above 0.1. A draw that is not finite means k grew without bound, and
+## the finite draws before it are the run-up to that, not a range worth
+## searching, so the range is then fixed, spanning the values usually tried.
 initialKRange <- function(k) {
-  k <- k[is.finite(k)]
-  if (length(k) == 0L) {
+  if (length(k) == 0L || !all(is.finite(k))) {
     return(c(0.5, 8))
   }
   kRange <- range(k)
