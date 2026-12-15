@@ -7,11 +7,12 @@
 ## count w = k + f with 0 < f < 1 has the sum of its k people plus a draw X_f
 ## whose characteristic function is phi^f, phi the t's: the one reading under
 ## which rows whose counts add to w have the noise of a row of count w. X_f is
-## drawn by inverting its distribution function, tabled once per (nu, f).
+## drawn by inverting its distribution function, tabled once for each nu and
+## count drawn by table.
 
 ## The smallest count that is not a whole number, and the fewest degrees of
 ## freedom, whose tables studentFractionTable builds to its accuracy within
-## studentFractionMaxPoints; past either, the effect is refused.
+## studentFractionMaxPoints; past either, the draws are refused.
 studentFractionMinCount <- 0.001
 studentFractionMinDf <- 1
 
@@ -42,7 +43,7 @@ countedStudentDraws <- function(
 ## and the fraction are drawn together, as L_(k - 1) + X_(1 + f), which is the
 ## same distribution, so that no table is of a fraction narrower than a
 ## person's t; below 1, the table is X_w's (studentFractionTable). A row of no
-## count, 0 or NA, has no noise, so its draws are NA. The draws are made in a
+## count, 0, negative or NA, has no noise, so its draws are NA. The draws are made in a
 ## fixed order: the normals of the rows with people drawn by gammas, then the
 ## gammas, a person at a time over those rows from the most people down, then
 ## one uniform for each tabled part, all with draws fastest.

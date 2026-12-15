@@ -58,10 +58,9 @@ exactQuantiles <- function(nu, w) {
 ## 'q' at exactProbs as often as they should: the share of |x| <= q against
 ## 2 p - 1, within 4.5 binomial standard errors. Over the roughly 230 checks
 ## in this file a correct draw fails one with probability about 2e-3 under a
-## fresh seed; at 1e5 draws the bound is 0.006 at the 0.75 point and 0.0014
-## at the 0.995 point, while a whole part drawn as one t over the root of its
-## count, or a fraction left out, moves the share at a count of 10.5 or less
-## by 0.01 or more.
+## fresh seed. At 1e5 draws the bound is 0.007 at the 0.75 point and 0.0014
+## at the 0.995 point; a count of 10.5 drawn without its half person shifts
+## the share at the 0.75 point by about 0.015 at 1 and 1.5 degrees of freedom.
 expectCoverage <- function(x, q, info) {
   inside <- vapply(q, function(qp) mean(abs(x) <= qp), 0)
   level <- 2 * exactProbs - 1
