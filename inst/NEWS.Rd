@@ -92,10 +92,9 @@
             \code{method.rsp = "p.weight"} and \code{"tmle"}, before any fit,
             naming how many rows lack a score and pointing to \code{subset} or
             \code{method.rsp = "bart"}, which models a missing score as it does
-            a missing confounder. \code{"p.weight"} had given a missing
-            estimate at \code{estimand = "att"} and \code{"atc"}, and
-            \code{"tmle"} a missing one at \code{"ate"} and an internal error
-            at the others.
+            a missing confounder. Version 1.0-10 gave \code{"p.weight"} an estimate
+            with a missing sd and a warning about recycling, and
+            \code{"tmle"} an internal error.
       \item A response that is a factor or a character vector with one
             category among the rows fit is refused before any fit, with a
             message that says it needs two; a numeric or logical response
@@ -105,7 +104,7 @@
             be, a factor or character vector included.
       \item A fit that \pkg{dbarts} stops because a sweep left a value that is
             not finite, such as an offset too large for \code{k} to be drawn,
-            shows the call to \code{bartc} in its error, not the call to
+            shows the call to \code{bartc} or \code{bcf} in its error, not the call to
             \pkg{dbarts}' \code{bart} inside it. The error keeps its class,
             \code{dbartsNonFiniteSweepError}.
       \item The search for \code{k} under \code{crossvalidate} searches 0.5 to 8
