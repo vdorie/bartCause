@@ -316,21 +316,27 @@ studentFractionTable <- function(nu, f) {
   ratio <- settings$gridRatio
   decade <- ceiling(log(10) / log(ratio))
   grid <- evaluate(c(0, width / settings$startSteps * ratio^(0:decade)))
+  ## past taylor / low, Q below low is not within reach of the Taylor series
+  limit <- settings$taylor / low
   repeat {
     end <- length(grid$x)
+    more <- grid$x[end] * ratio^seq_len(decade)
+    more <- more[more <= limit]
     if (
       max(abs(grid$tail[end - 0:(decade - 1L)])) <= tolerance ||
         1 - grid$cdf[end] <= tolerance ||
-        grid$x[end] * low >= settings$taylor
+        length(more) == 0L
     ) {
       break
     }
-    grid <- join(grid, evaluate(grid$x[end] * ratio^seq_len(decade)))
+    grid <- join(grid, evaluate(more))
   }
 
-  ## past where rounding stops the function rising, the tail takes over
+  ## past where rounding stops the function rising, or its density is too
+  ## small to invert, the tail takes over
   rising <- function(grid) {
-    flat <- which(diff(grid$cdf) <= 0 | grid$density[-1L] <= 0)
+    slope <- 1 / grid$density[-1L]
+    flat <- which(diff(grid$cdf) <= 0 | !(slope > 0 & slope < Inf))
     seq_len(if (length(flat) > 0L) flat[1L] else length(grid$cdf))
   }
   checked <- numeric()
@@ -343,8 +349,12 @@ studentFractionTable <- function(nu, f) {
       break
     }
     middle <- evaluate((left[open] + grid$x[keep[open + 1L]]) / 2)
-    missed <- abs(inverse(middle$cdf) - middle$x) * middle$density >
-      settings$target
+    ## a middle that rounding leaves outside its interval's probabilities is
+    ## where the function is flat to rounding
+    between <- middle$cdf > grid$cdf[keep[open]] &
+      middle$cdf < grid$cdf[keep[open + 1L]]
+    missed <- between &
+      abs(inverse(middle$cdf) - middle$x) * middle$density > settings$target
     checked <- c(checked, left[open[!missed]])
     grid <- join(grid, lapply(middle, function(value) value[missed]))
   }
