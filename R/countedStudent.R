@@ -146,26 +146,28 @@ studentLogCharFn <- function(s, nu) {
     result[u == 0] <- 0
     return(result)
   }
+  ## root = sqrt(1 + z^2), a = root - 1 and p = 1 / root, without overflow at large z
   z <- u / v
-  root <- sqrt(1 + z^2)
-  a <- z^2 / (1 + root)
-  t <- 1 / root
-  t2 <- t^2
-  u1 <- t * (3 - 5 * t2) / 24
-  u2 <- t2 * (81 + t2 * (-462 + t2 * 385)) / 1152
-  u3 <- t *
-    t2 *
-    (30375 + t2 * (-369603 + t2 * (765765 - t2 * 425425))) /
+  big <- pmax(z, 1)
+  root <- big * sqrt((1 / big)^2 + (z / big)^2)
+  a <- z * (z / (1 + root))
+  p <- 1 / root
+  p2 <- p^2
+  u1 <- p * (3 - 5 * p2) / 24
+  u2 <- p2 * (81 + p2 * (-462 + p2 * 385)) / 1152
+  u3 <- p *
+    p2 *
+    (30375 + p2 * (-369603 + p2 * (765765 - p2 * 425425))) /
     414720
-  u4 <- t2^2 *
+  u4 <- p2^2 *
     (4465125 +
-      t2 *
+      p2 *
         (-94121676 +
-          t2 * (349922430 + t2 * (-446185740 + t2 * 185910725)))) /
+          p2 * (349922430 + p2 * (-446185740 + p2 * 185910725)))) /
     39813120
   v *
     (log1p(a / 2) - a) -
-    0.25 * log1p(z^2) +
+    0.5 * log1p(a) +
     log1p(-u1 / v + u2 / v^2 - u3 / v^3 + u4 / v^4) -
     (1 / (12 * v) - 1 / (360 * v^3) + 1 / (1260 * v^5))
 }
@@ -182,14 +184,16 @@ gaussLegendre <- function(n) {
   list(node = decomposition$values, weight = 2 * decomposition$vectors[1L, ]^2)
 }
 
-## Settings of studentFractionTable. Its distribution function is within
-## 'tolerance' of X_f's, with the frequencies of the inversion integral on
-## geometric panels of 'panelRatio' carrying 'panelNodes' Gauss-Legendre points
-## each, cut off smoothly at s x = 'cutoff' over a normal edge of sd 'edge',
-## and summed by Taylor series where s x is below 'taylor'. Its grid in x
-## starts a 'startSteps'-th of X_f's width from 0 and runs a factor
-## 'gridRatio' apart, halved where its inverse is off by more than 'target' in
-## probability.
+## Settings of studentFractionTable. Its inversion integral takes the
+## frequencies on geometric panels of 'panelRatio' carrying 'panelNodes'
+## Gauss-Legendre points each, from where Q is within about 'tolerance' of its
+## value at 0, cut off smoothly at s x = 'cutoff' over a normal edge of sd
+## 'edge', and summed by the Taylor series of its first 'taylorTerms' moments
+## where s x is below 'taylor'. Its grid in x starts a 'startSteps'-th of
+## X_f's width from 0, runs a factor 'gridRatio' apart until q's tail is within
+## 'tolerance', and is halved where its inverse is off by more than 'target'
+## in probability. Against independent inversions, the inverse is within 3e-8
+## in probability.
 studentFractionSettings <- list(
   tolerance = 1e-10,
   panelRatio = 1.25,
@@ -197,6 +201,7 @@ studentFractionSettings <- list(
   cutoff = 56,
   edge = 7,
   taylor = 2,
+  taylorTerms = 13L,
   startSteps = 16,
   gridRatio = 1.1,
   target = 1e-8
@@ -229,13 +234,15 @@ studentFractionSettings <- list(
 studentFractionTable <- function(nu, f) {
   settings <- studentFractionSettings
   tolerance <- settings$tolerance
-  ## where the log characteristic function reaches 'level', on a log scale so
-  ## that any fraction's scale is found
+  ## where the log characteristic function reaches 'level', searched on a log
+  ## scale from where its large-s slope, -sqrt(nu) s, reaches it, which is
+  ## near the root at any fraction's scale
   reach <- function(level) {
+    near <- log(-level) - log(nu) / 2
     exp(
       uniroot(
         function(r) studentLogCharFn(exp(r), nu) - level,
-        c(-1, 1),
+        near + c(-1, 1),
         extendInt = "downX"
       )$root
     )
@@ -258,22 +265,22 @@ studentFractionTable <- function(nu, f) {
   ## Q's moments of s^(2k) from 0 to each panel's end e, over e^(2k + 1): the
   ## panels' ends are a factor panelRatio apart, so each is the last one over
   ## that factor to the 2k + 1, plus its panel's part
-  order <- 0:12
+  k <- seq_len(settings$taylorTerms) - 1L
   panel <- rep(seq_along(start), each = nodes)
   scaled <- s / rep(edges[-1L], each = nodes)
   moments <- vapply(
-    order,
-    function(k) {
-      added <- rowsum(Q * scaled^(2 * k) * weight, panel)[, 1L] / edges[-1L]
+    k,
+    function(j) {
+      added <- rowsum(Q * scaled^(2 * j) * weight, panel)[, 1L] / edges[-1L]
       filter(
-        c((1 - f) / (2 * k + 1), added),
-        settings$panelRatio^-(2 * k + 1),
+        c((1 - f) / (2 * j + 1), added),
+        settings$panelRatio^-(2 * j + 1),
         method = "recursive"
       )
     },
     numeric(length(edges))
   )
-  sign <- (-1)^order
+  alternate <- (-1)^k
 
   cutoff <- settings$cutoff
   edge <- settings$edge
@@ -285,12 +292,12 @@ studentFractionTable <- function(nu, f) {
     moment <- moments[below + 1L, , drop = FALSE]
     xe <- x * edges[below + 1L]
     cdf <- as.vector(
-      (outer(xe, 2 * order + 1, "^") * moment) %*%
-        (sign / factorial(2 * order + 1))
+      (outer(xe, 2 * k + 1, "^") * moment) %*%
+        (alternate / factorial(2 * k + 1))
     )
     density <- edges[below + 1L] *
       as.vector(
-        (outer(xe, 2 * order, "^") * moment) %*% (sign / factorial(2 * order))
+        (outer(xe, 2 * k, "^") * moment) %*% (alternate / factorial(2 * k))
       )
     first <- below * nodes + 1L
     n <- pmax(above * nodes - first + 1L, 0L)
