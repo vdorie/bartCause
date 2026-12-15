@@ -497,15 +497,13 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   \eqn{\nu} degrees of freedom: at a whole count, the average of \eqn{w}
   independent t draws. A count that is not a whole number, such as 2.5 or
   0.25, is drawn the same way with a fraction of a person, whose distribution
-  is computed from the t's characteristic function to within \eqn{10^{-6}}
+  is computed from the t's characteristic function to within \eqn{10^{-7}}
   in probability, so that rows whose counts add to \eqn{w} are
   drawn as one row of count \eqn{w}. The cost grows with the counts: one
-  random draw for each person in each posterior draw. A count below 0.001
-  that is not 0, or a count that is not whole at fewer than 1 degree of
-  freedom, stops these draws with an error, from \code{extract} or from
-  \code{summary} with \code{ci.style = "quant"} or \code{"hpd"}; normal
-  intervals and the conditional average draw no noise. No interval depends
-  on the population weights' scale.
+  random draw for each person in each posterior draw, and for each fraction
+  of a person and degrees of freedom drawn, about 0.01 to 0.1 seconds to
+  compute its distribution. No interval depends on the population weights'
+  scale.
   \code{summary} prints their effective sample size, with \eqn{v_i} a row's
   population weight,
   \eqn{(\sum_i v_i)^2 / \sum_i v_i^2}{(sum_i v_i)^2 / sum_i v_i^2}, over the
