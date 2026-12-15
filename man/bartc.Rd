@@ -491,7 +491,21 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   is \eqn{\sigma^2 \sum_i a_i^2 / w_i}{sigma^2 sum_i a_i^2 / w_i}, with
   \eqn{a_i} a row's share of the population weights and \eqn{w_i} its
   response-model weight (1 when unweighted; a count under
-  \code{"frequency"}). No interval depends on the population weights' scale.
+  \code{"frequency"}). Inside a population or sample average, a row of count
+  \eqn{w} of a \code{family = "student"} fit is drawn as the average of
+  \eqn{w} people's noise, in each posterior draw of \eqn{\sigma} and
+  \eqn{\nu} degrees of freedom: at a whole count, the average of \eqn{w}
+  independent t draws. A count that is not a whole number, such as 2.5 or
+  0.25, is drawn the same way with a fraction of a person, whose distribution
+  is computed from the t's characteristic function to within about
+  \eqn{10^{-7}} in probability, so that rows whose counts add to \eqn{w} are
+  drawn as one row of count \eqn{w}. The cost grows with the counts: one
+  random draw for each person in each posterior draw. A count below 0.001
+  that is not 0, or a count that is not whole at fewer than 1 degree of
+  freedom, stops these draws with an error, from \code{extract} or from
+  \code{summary} with \code{ci.style = "quant"} or \code{"hpd"}; normal
+  intervals and the conditional average draw no noise. No interval depends
+  on the population weights' scale.
   \code{summary} prints their effective sample size, with \eqn{v_i} a row's
   population weight,
   \eqn{(\sum_i v_i)^2 / \sum_i v_i^2}{(sum_i v_i)^2 / sum_i v_i^2}, over the

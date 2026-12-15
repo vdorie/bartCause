@@ -38,7 +38,16 @@
             are drawn by \pkg{dbarts}. Under \code{family = "student"}, the
             outcomes are drawn by \pkg{dbarts} with Student t noise, and the
             pate and sate sd read its variance, which is infinite at 2 degrees
-            of freedom or fewer. A count, hurdle or Student t response is fit
+            of freedom or fewer. Inside a population or sample average, a row
+            of count \eqn{w} in \code{weights.rsp}, under \code{weights.type =
+            "frequency"}, is drawn as the average of \eqn{w} people's Student
+            t noise, at each posterior draw's \eqn{\sigma} and degrees of
+            freedom. A count that is not a whole number, such as 2.5 or 0.25,
+            is drawn the same way with a fraction of a person, so that rows
+            whose counts add to \eqn{w} are drawn as one row of count
+            \eqn{w}. Such a count below 0.001, or at fewer than 1 degree of
+            freedom, stops these draws with an error. A count, hurdle or
+            Student t response is fit
             with \code{method.rsp = "bart"}, \code{"tmle"} or
             \code{"p.weight"}, without a \code{parametric} part, a varying
             intercept or \code{crossvalidate} of the response model.
