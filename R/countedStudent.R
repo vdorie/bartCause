@@ -204,12 +204,13 @@ studentFractionSettings <- list(
 ## taken on geometric panels of Gauss-Legendre points from 'low' up to where
 ## phi^f and phi are below e^-40, so that each x meets a few oscillations a
 ## panel, under a smooth cutoff Lambda(s x) = Phi((cutoff - s x) / edge), Phi
-## the normal distribution function, that drops the oscillations past s x of
-## about 100 at any x: as Q / s varies slowly next to sin(s x), what it drops
-## is of the order of the Fourier transform of its edge, e^(-edge^2 / 2). The
-## panels where s x is below 'taylor' are summed by the Taylor series of
-## sin(s x) / s and cos(s x) from Q's moments. Near 0, Q differs from 1 - f by
-## a multiple of s^(2 min(nu, 1)), so below 'low' it is taken as 1 - f.
+## the normal distribution function, that drops the oscillations past
+## s x = cutoff + 8 edge at any x: as Q / s varies slowly next to sin(s x),
+## what it drops is of the order of the Fourier transform of its edge,
+## e^(-edge^2 / 2). The panels where s x is below 'taylor' are summed by the
+## Taylor series of sin(s x) / s and cos(s x) from Q's moments. Near 0, Q
+## differs from 1 - f by a multiple of s^(2 min(nu, 1)), so below 'low' it is
+## taken as 1 - f.
 ## Checked against the Cauchy's convolution powers (nu = 1, every f), in
 ## closed form. The grid runs past X_f's width until q's tail, P(q > x), or
 ## the tail of X_f, is within 'tolerance' over a decade of x; past it, X_f's
