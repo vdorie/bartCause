@@ -282,8 +282,18 @@ test_that("a row missing both its group and its response is drawn at a new group
     verbose = FALSE
   )
   atZero <- mgPopulationLevel(fit)
+  ## a draw whose trees do not split on the treatment has no effect to differ:
+  ## both arms are the same probability, so its icate is exactly 0 at any
+  ## group effect (it happens in a short fit); the rest must differ, and every
+  ## draw's own mean must
+  hasEffect <- extract(atZero, "icate")[, 3L] != 0
+  expect_true(any(hasEffect))
   expect_true(all(
-    extract(fit, "icate")[, 3L] != extract(atZero, "icate")[, 3L]
+    extract(fit, "icate")[hasEffect, 3L] !=
+      extract(atZero, "icate")[hasEffect, 3L]
+  ))
+  expect_true(all(
+    extract(fit, "mu.obs")[, 3L] != extract(atZero, "mu.obs")[, 3L]
   ))
   expect_identical(
     extract(fit, "icate")[, -3L],

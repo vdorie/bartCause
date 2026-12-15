@@ -112,10 +112,12 @@ test_that("bart w/TMLE matches old", {
     # the installed tmle branch (2.1.x) was regenerated; older-tmle branches
     # below are historical.
     #
-    # The value is that of an arm64 macOS build. dbarts' draws are not
-    # bitwise the same across instruction sets, and this fit is noise-dominated,
-    # so the same fit gives 0.999 on x86_64 Linux and 0.834 on Windows; there
-    # the pate is only checked to be a finite number.
+    # The value was recorded on arm64 macOS. The BART draws feeding tmle are
+    # the same on x86_64 (their means agree to 7 digits), but tmle's targeting
+    # step reads random numbers (for fixed inputs its ATT estimate of one draw
+    # moves by about 0.1 with the seed), and with 5 draws the pate moves with
+    # it: 0.909 there, 0.834 on x86_64 Linux with other package versions,
+    # 0.999 on CI's Linux. Elsewhere the pate is only checked to be finite.
     if (Sys.info()[["sysname"]] == "Darwin" && R.version$arch == "aarch64") {
       expect_equal(fitted(fit, "pate"), 0.908890409673835)
     } else {
