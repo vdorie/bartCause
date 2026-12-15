@@ -185,11 +185,11 @@ gaussLegendre <- function(n) {
 ## 'gridRatio' apart.
 studentFractionSettings <- list(
   tolerance = 1e-10,
-  panelRatio = 1.2,
-  panelNodes = gaussLegendre(16L),
-  cutoff = 68,
-  edge = 8.5,
-  taylor = 0.5,
+  panelRatio = 1.25,
+  panelNodes = gaussLegendre(12L),
+  cutoff = 56,
+  edge = 7,
+  taylor = 2,
   coreSteps = 60L,
   coreWidths = 8L,
   gridRatio = 1.03
@@ -248,7 +248,7 @@ studentFractionTable <- function(nu, f) {
   ## Q's moments of s^(2k) from 0 to each panel's end e, over e^(2k + 1): the
   ## panels' ends are a factor panelRatio apart, so each is the last one over
   ## that factor to the 2k + 1, plus its panel's part
-  order <- 0:7
+  order <- 0:12
   panel <- rep(seq_along(start), each = nodes)
   scaled <- s / rep(edges[-1L], each = nodes)
   moments <- vapply(
