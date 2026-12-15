@@ -44,6 +44,8 @@ jobs:
       # CRAN's check refuses more than two cores; without this a test that
       # spawns more passes here and fails there
       _R_CHECK_LIMIT_CORES_: true
+      # a leg without stan4bart cannot satisfy Suggests; its tests skip
+      _R_CHECK_FORCE_SUGGESTS_: false
 
     steps:
       - name: Configure git
@@ -111,14 +113,27 @@ jobs:
           install.packages("remotes", repos = "https://cloud.r-project.org")
           remotes::install_github("vdorie/dbarts@main", upgrade = "never")
 
+      # One Ubuntu leg only: stan4bart builds from source in tens of minutes.
+      # CRAN does not carry the stan4bart that Suggests asks for (>= 0.0-14),
+      # so the solver below could not resolve it; install it from its main
+      # branch, built against the dbarts installed above, before the solve
+      # (TEMPORARY, deleted with the dbarts step when both reach CRAN).
+      - name: Install stan4bart from its main branch
+        if: matrix.config.stan4bart
+        shell: Rscript {0}
+        run: remotes::install_github("vdorie/stan4bart@main", upgrade = "never")
+
+      # A leg without stan4bart solves the hard dependencies only, and names
+      # the other Suggests the tests use; with stan4bart installed, the solve
+      # takes every dependency.
       - uses: r-lib/actions/setup-r-dependencies@v2
         timeout-minutes: 30
         with:
-          # check-r-package below calls rcmdcheck; nothing else installs it
-          extra-packages: any::rcmdcheck
+          dependencies: ${{ matrix.config.stan4bart && '"all"' || '"hard"' }}
+          extra-packages: any::rcmdcheck, any::testthat, any::lme4, any::rpart, any::tmle
           needs: check
 
-      # TEMPORARY, deleted with the install step above. pak's package cache is
+      # TEMPORARY, deleted with the install steps above. pak's package cache is
       # keyed by version, not commit, and the development version never bumps
       # 1.0-0: a cached dbarts built from an older branch tip counts as "the
       # latest build" and silently replaces the fresh install above. Put the
@@ -142,14 +157,6 @@ jobs:
           } else {
             cat("dbarts already at branch tip", tip, "\n")
           }
-
-      # One Ubuntu leg only: stan4bart builds from source in tens of minutes.
-      # Its tests are skipped where it is not installed. It is built against
-      # the dbarts installed above, so it follows the dbarts steps.
-      - name: Install stan4bart from its main branch
-        if: matrix.config.stan4bart
-        shell: Rscript {0}
-        run: remotes::install_github("vdorie/stan4bart@main", upgrade = "never", force = TRUE)
 
       - uses: r-lib/actions/check-r-package@v2
         with:

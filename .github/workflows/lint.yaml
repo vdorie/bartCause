@@ -71,6 +71,9 @@ jobs:
       - uses: r-lib/actions/setup-r-dependencies@v2
         timeout-minutes: 15
         with:
+          # hard dependencies only: Suggests includes stan4bart (>= 0.0-14),
+          # which CRAN does not carry yet
+          dependencies: '"hard"'
           extra-packages: any::lintr, local::.
           needs: lint
 
