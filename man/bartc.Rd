@@ -31,7 +31,11 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     reports family \code{"probit"}. A response of three or more categories,
     ordered or not, has no single treatment effect and is refused, as is
     \code{family = "multinomial"}; give a binary response instead, such as
-    \code{y >= "mid"} for an ordered factor \code{y}. A matrix response, such
+    \code{y >= "mid"} for an ordered factor \code{y}. A factor or character
+    response with one category among the rows fit has no effect to estimate and
+    is refused; a numeric or logical one with one value is fit, with a warning
+    from \pkg{dbarts}. A response given as a vector is read as a column of
+    \code{data} is, a factor or character one included. A matrix response, such
     as successes and failures, is refused. A response of zeros and positive
     values can be fit with \code{family = "hurdle.lognormal"}: a probit model
     of whether it is positive, and a lognormal model of its positive values.

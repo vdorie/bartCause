@@ -355,16 +355,31 @@ test_that("a factor outcome's categories are the levels in use among the rows fi
       info = deparse(family)
     )
   }
-  ## a character response of one value is left to the fit, as it was
+  ## a character response of one value is refused as a factor's is; a numeric
+  ## or logical one with one value is left to dbarts' warning
   catData$c1 <- "a"
-  one <- tryCatch(
-    suppressWarnings(fitCat(quote(c1), seed = 3L)),
-    error = conditionMessage
-  )
-  expect_false(
-    is.character(one) &&
-      grepl("has one category among the rows fit", one, fixed = TRUE)
-  )
+  for (family in list(NULL, "ordinal")) {
+    expect_identical(
+      tryCatch(
+        do.call(
+          fitCat,
+          list(quote(c1), family = family, seed = 3L),
+          quote = TRUE
+        ),
+        error = conditionMessage
+      ),
+      "the response c1 has one category among the rows fit, \"a\". bartc needs two",
+      info = format(family)
+    )
+  }
+  catData$n1 <- 3
+  catData$l1 <- TRUE
+  for (name in c("n1", "l1")) {
+    expect_true(
+      is(suppressWarnings(fitCat(as.name(name), seed = 3L)), "bartcFit"),
+      info = name
+    )
+  }
   ## three in use are refused as before, without the hint that no longer applies
   refused <- tryCatch(fitCat(quote(f3s)), error = conditionMessage)
   expect_match(
@@ -387,6 +402,51 @@ test_that("a factor outcome's categories are the levels in use among the rows fi
       one,
       "the response f3s has one category among the rows fit, \"lo\". bartc needs two",
       info = format(family)
+    )
+  }
+})
+
+test_that("a response given as a bare vector is read as one of data is", {
+  yf <- catData$fb
+  yc <- catData$cb
+  yl <- catData$yb == 1L
+  x <- as.matrix(catData[c("x1", "x2")])
+  zv <- catData$z
+  bare <- function(response, ...) {
+    bartCause::bartc(
+      response,
+      zv,
+      x,
+      n.samples = 10L,
+      n.burn = 10L,
+      n.chains = 1L,
+      n.threads = 1L,
+      n.trees = 10L,
+      verbose = FALSE,
+      seed = 3L,
+      ...
+    )
+  }
+  for (name in c("yf", "yc", "yl")) {
+    fitted <- bare(get(name))
+    expect_identical(fitted$fit.rsp$family, "probit", info = name)
+    expect_true(bartCause:::responseIsBinary(fitted), info = name)
+  }
+  ## with a parametric part, the stan4bart route reads it as a 0/1 response
+  if (requireNamespace("stan4bart", quietly = TRUE)) {
+    parametric <- x[, 1L, drop = FALSE]
+    expect_identical(
+      bare(yc, parametric = parametric)$fit.rsp$family$family,
+      "binomial"
+    )
+  }
+  ## one category among the rows fit is refused as it is through data
+  one <- rep("a", nrow(catData))
+  for (response in list(one, factor(one))) {
+    expect_error(
+      bare(response),
+      "has one category among the rows fit, \"a\". bartc needs two",
+      fixed = TRUE
     )
   }
 })

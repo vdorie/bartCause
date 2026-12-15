@@ -544,9 +544,10 @@ categoryResponseCall <- function(
     return(result)
   }
   categories <- responseCategories(y)
-  ## a factor of one category among the rows fit has no effect to estimate
+  ## a factor or character response of one category among the rows fit has no
+  ## effect to estimate; a numeric or logical one is left to dbarts
   onlyOne <- function() {
-    if (is.factor(y) && length(categories) == 1L) {
+    if ((is.factor(y) || is.character(y)) && length(categories) == 1L) {
       stop(
         "the response ",
         name,

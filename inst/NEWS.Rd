@@ -96,6 +96,13 @@
             estimate at \code{estimand = "att"} and \code{"atc"}, and
             \code{"tmle"} a missing one at \code{"ate"} and an internal error
             at the others.
+      \item A response that is a factor or a character vector with one
+            category among the rows fit is refused before any fit, with a
+            message that says it needs two; a numeric or logical response
+            with one value is fit, with the warning from \pkg{dbarts}. A
+            factor of one level had been fit. A response given as a vector
+            rather than a column of \code{data} is read as the column would
+            be, a factor or character vector included.
       \item \code{method.rsp = "tmle"} with \code{estimand = "att"} or \code{"atc"}
             stops before any fit when the population weights are 0 on every
             treated row or every control row, and says \code{"tmle"} cannot

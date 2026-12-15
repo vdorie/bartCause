@@ -557,6 +557,17 @@ getTreatmentLiteralCall <- function(
   list(call = result, df = df)
 }
 
+## The data frame of a response and the numeric columns beside it, for
+## arguments given as bare vectors. The response keeps its class, a factor or
+## character one included, as a column of 'data' would; cbind would turn a
+## factor into its codes and a character vector into the other columns' type.
+bareVectorsFrame <- function(response, predictors) {
+  cbind(
+    data.frame(response, stringsAsFactors = FALSE),
+    as.data.frame(predictors)
+  )
+}
+
 getResponseLiteralCall <- function(
   fn,
   response,
@@ -608,7 +619,7 @@ getResponseLiteralCall <- function(
       treatmentName <- paste0(treatmentName, "z")
     }
 
-    df <- as.data.frame(cbind(response, treatment, confounders))
+    df <- bareVectorsFrame(response, cbind(treatment, confounders))
     colnames(df) <- c(responseName, treatmentName, confounderNames)
 
     if (!is.null(matchedCall$p.score)) {
@@ -680,7 +691,10 @@ getResponseLiteralCall <- function(
       treatmentName <- paste0(treatmentName, "z")
     }
 
-    df <- as.data.frame(cbind(response, treatment, confounders, parametric))
+    df <- bareVectorsFrame(
+      response,
+      cbind(treatment, confounders, parametric)
+    )
     colnames(df) <- c(
       responseName,
       treatmentName,
