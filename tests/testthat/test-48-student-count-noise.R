@@ -334,6 +334,37 @@ test_that("far below a person a count's noise is sqrt(nu) times a Cauchy, drawn 
   }
 })
 
+test_that("the limit takes over from the table only below a count of 1e-150", {
+  ## a row of a count below 1 draws one uniform per draw and nothing else, so
+  ## its noise is the table's draw, or the limit's, at that uniform
+  sigma <- rep(c(0.5, 2), 50L)
+  for (nu in c(0.5, 3, 60)) {
+    for (count in c(1e-9, 1e-140, 1e-151)) {
+      set.seed(17)
+      drawn <- bartCause:::countedStudentNoise(
+        matrix(0, 100L, 1L),
+        sigma,
+        rep(nu, 100L),
+        count
+      )
+      set.seed(17)
+      u <- runif(100L)
+      expected <- if (count < 1e-150) {
+        sigma * sqrt(nu) * qcauchy(u)
+      } else {
+        table <- bartCause:::studentFractionTable(nu, count)
+        sigma * bartCause:::drawStudentFraction(u, table) / count
+      }
+      expect_equal(
+        as.vector(drawn),
+        expected,
+        tolerance = 1e-12,
+        info = paste("nu", nu, "count", count)
+      )
+    }
+  }
+})
+
 test_that("the t's characteristic function is exact where it has a closed form, and its two forms meet", {
   s <- c(0, 1e-4, 0.01, 0.3, 1, 2.5, 10, 40)
   expect_equal(bartCause:::studentLogCharFn(s, 1), -s, tolerance = 1e-12)
