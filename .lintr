@@ -1,0 +1,96 @@
+linters: local({
+    # A bare expect_error()/expect_warning() call (no 'regexp' or 'pattern',
+    # named or positional) passes on any error or warning at all, pinning
+    # nothing about the message. Flag it the same way whether the missing
+    # argument is absent entirely or shadowed by an unrelated named argument
+    # (info=, class=) with no positional pattern.
+    bare_expect_pattern_linter <- function() {
+      xpath <- "
+        parent::expr[
+          not(SYMBOL_SUB[text() = 'pattern' or text() = 'regexp'])
+          and count(
+            expr[preceding-sibling::expr][
+              not(preceding-sibling::*[1][self::EQ_SUB])
+            ]
+          ) < 2
+        ]
+      "
+      lintr::Linter(linter_level = "expression", function(source_expression) {
+        calls <- source_expression$xml_find_function_calls(
+          c("expect_error", "expect_warning")
+        )
+        bad_expr <- xml2::xml_find_all(calls, xpath)
+        lintr::xml_nodes_to_lints(
+          bad_expr,
+          source_expression,
+          lint_message = paste(
+            "expect_error()/expect_warning() needs a 'pattern': a bare call",
+            "passes on any error or warning and pins nothing"
+          ),
+          type = "warning"
+        )
+      })
+    }
+    linters_with_defaults(
+      bare_expect_pattern_linter = bare_expect_pattern_linter(),
+      # Layout is owned by the air formatter (air.toml, line-width = 80). These
+      # linters are disabled where they contradict air's output rather than
+      # fighting the formatter: line width (air breaks what it can; the remaining
+      # long lines are unbreakable strings and comments), commas (air keeps
+      # `x[,, i]` without a space after an empty subscript), and continuation-line
+      # indentation.
+      line_length_linter = NULL,
+      commas_linter = NULL,
+      indentation_linter = NULL,
+      # Allowed name styles. The base three (camelCase, dotted.case, symbols)
+      # plus snake_case (registered methods like as_draws_array.bart) and
+      # UPPERCASE (matrix and constant names like X, A,
+      # ORDINAL_VARIABLE). The mixedDottedCase regex
+      # admits the test-suite convention of a camelCase or snake_case head with
+      # dotted suffixes (e.g. bcSampler.binary, x.jointA, testData_df, df.allNA).
+      object_name_linter(
+        styles = c("camelCase", "dotted.case", "symbols", "snake_case", "UPPERCASE"),
+        regexes = c(
+          mixedDottedCase = "^[.]?[[:alpha:]][[:alnum:]_]*([.][[:alnum:]_]+)*$"
+        )
+      ),
+      # Several internal helper names are longer than the 30-char default and
+      # cannot be renamed (e.g. bartcoreUpdatePredictorPerObservationJointly, 44).
+      object_length_linter(length = 45L),
+      commented_code_linter = NULL,
+      # <<- is used deliberately for closure state (test callbacks); pin the
+      # permission explicitly so a lintr release changing the default does not
+      # re-flag it.
+      assignment_linter(operator = c("<-", "<<-"))
+    )
+  })
+encoding: "UTF-8"
+# Vignette code chunks are formatted for prose exposition, not lint compliance
+# (indentation, line width, combined naming); exclude them from the package lint.
+# The low-level bartcore handle wrappers live in a helper that inst/tinytest
+# and benchmarks/R source() into a closure's scope; object_usage_linter only
+# resolves installed namespaces, so it cannot see a sourced definition and
+# misreads every such use as an undeclared global. A directory name in this
+# list only ever excludes a file from every linter at once - the installed
+# lintr expands a directory entry to Inf per file, dropping any per-linter
+# value given for it - so the two directories are listed by file instead,
+# each scoped to just this linter; new files there are picked up because the
+# listing runs at lint time.
+# The test helpers (tests/testthat/helper-*.R) and the data generators in
+# inst/common are sourced into the tests' scope; object_usage_linter only
+# resolves installed namespaces, so it cannot see a sourced definition and
+# misreads every such use as an undeclared global. A directory name in this
+# list only ever excludes a file from every linter at once - the installed
+# lintr expands a directory entry to Inf per file, dropping any per-linter
+# value given for it - so the files are listed one by one, each scoped to just
+# this linter; new files there are picked up because the listing runs at
+# lint time.
+exclusions: local({
+    x <- list()
+    for (dir in c("tests/testthat", "inst/common")) {
+      for (path in list.files(dir, pattern = "[.]R$", recursive = TRUE, full.names = TRUE)) {
+        x[[path]] <- list(object_usage_linter = Inf)
+      }
+    }
+    x
+  })

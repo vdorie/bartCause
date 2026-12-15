@@ -1,0 +1,158 @@
+# Workflow derived from https://github.com/r-lib/actions/tree/v2/examples
+# Need help debugging build failures? Start at https://github.com/r-lib/actions#where-to-find-help
+on:
+  push:
+    branches: [main]
+    # documentation-only pushes cannot change what R CMD check builds and tests
+    paths-ignore: &ignored
+      - '**.md'
+  pull_request:
+    branches: [main]
+    paths-ignore: *ignored
+  workflow_dispatch:
+
+# On main each commit is its own group, so a push never cancels the
+# previous commit's run; elsewhere a newer push supersedes an older one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: true
+
+name: R-CMD-check
+
+permissions: read-all
+
+jobs:
+  R-CMD-check:
+    runs-on: ${{ matrix.config.os }}
+    timeout-minutes: 60
+
+    name: ${{ matrix.config.os }} (${{ matrix.config.r }})${{ matrix.config.stan4bart && ' with stan4bart' || '' }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - {os: macos-latest,   r: 'release'}
+          - {os: windows-latest, r: 'release'}
+          - {os: ubuntu-latest,  r: 'devel', http-user-agent: 'release'}
+          - {os: ubuntu-latest,  r: 'release', stan4bart: true}
+          - {os: ubuntu-latest,  r: 'oldrel-1'}
+
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      R_KEEP_PKG_SOURCE: yes
+      # CRAN's check refuses more than two cores; without this a test that
+      # spawns more passes here and fails there
+      _R_CHECK_LIMIT_CORES_: true
+
+    steps:
+      - name: Configure git
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v7
+
+      # apt-get has been observed to stall indefinitely against the Ubuntu
+      # archive mirror on hosted runners; bounded retries turn a stall into a
+      # fast failure instead of one that burns the whole job timeout.
+      # Linux-only: the matrix also runs on macOS and Windows, which have no
+      # apt.
+      - name: Bound apt network stalls
+        if: runner.os == 'Linux'
+        run: |
+          echo 'Acquire::Retries "3";' | sudo tee /etc/apt/apt.conf.d/99-ci-retry
+          echo 'Acquire::http::Timeout "15";' | sudo tee -a /etc/apt/apt.conf.d/99-ci-retry
+          echo 'Acquire::https::Timeout "15";' | sudo tee -a /etc/apt/apt.conf.d/99-ci-retry
+
+      - id: setup_pandoc_1
+        continue-on-error: true
+        uses: r-lib/actions/setup-pandoc@v2
+
+      - name: Wait before retrying setup-pandoc
+        if: steps.setup_pandoc_1.outcome == 'failure'
+        shell: bash
+        run: sleep 30
+
+      - name: Retry setup-pandoc
+        if: steps.setup_pandoc_1.outcome == 'failure'
+        uses: r-lib/actions/setup-pandoc@v2
+
+      - id: setup_r_1
+        continue-on-error: true
+        uses: r-lib/actions/setup-r@v2
+        timeout-minutes: 15
+        with:
+          r-version: ${{ matrix.config.r }}
+          http-user-agent: ${{ matrix.config.http-user-agent }}
+          use-public-rspm: true
+
+      - name: Wait before retrying setup-r
+        if: steps.setup_r_1.outcome == 'failure'
+        shell: bash
+        run: sleep 30
+
+      - name: Retry setup-r
+        if: steps.setup_r_1.outcome == 'failure'
+        uses: r-lib/actions/setup-r@v2
+        timeout-minutes: 15
+        with:
+          r-version: ${{ matrix.config.r }}
+          http-user-agent: ${{ matrix.config.http-user-agent }}
+          use-public-rspm: true
+
+      # TEMPORARY, until dbarts 1.0-0 reaches CRAN: this package Imports
+      # dbarts (>= 1.0-0), which CRAN does not yet carry, so the dependency
+      # resolver below would install 0.9-x and fail the version requirement.
+      # Install dbarts from its main branch first; the resolver then sees a
+      # satisfied dependency and leaves it alone. DELETE this step when
+      # dbarts 1.0-0 is on CRAN.
+      - name: Install dbarts from its main branch
+        shell: Rscript {0}
+        run: |
+          install.packages("remotes", repos = "https://cloud.r-project.org")
+          remotes::install_github("vdorie/dbarts@main", upgrade = "never")
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        timeout-minutes: 30
+        with:
+          # check-r-package below calls rcmdcheck; nothing else installs it
+          extra-packages: any::rcmdcheck
+          needs: check
+
+      # TEMPORARY, deleted with the install step above. pak's package cache is
+      # keyed by version, not commit, and the development version never bumps
+      # 1.0-0: a cached dbarts built from an older branch tip counts as "the
+      # latest build" and silently replaces the fresh install above. Put the
+      # branch build back whenever the shas disagree.
+      - name: Reinstall dbarts if the dependency cache replaced it
+        shell: Rscript {0}
+        run: |
+          tips <- suppressWarnings(
+            system2("git", c("ls-remote", "https://github.com/vdorie/dbarts.git",
+                             "refs/heads/main"), stdout = TRUE))
+          tip <- if (length(tips) > 0L) sub("\\s.*$", "", tips[1L]) else ""
+          installed <- utils::packageDescription("dbarts")$RemoteSha
+          if (!nzchar(tip)) {
+            cat("could not read the branch tip; keeping installed dbarts",
+                if (is.null(installed)) "<none>" else installed, "\n")
+          } else if (!identical(installed, tip)) {
+            cat("installed dbarts", if (is.null(installed)) "<none>" else installed,
+                "is not branch tip", tip, "- reinstalling\n")
+            remotes::install_github("vdorie/dbarts@main", upgrade = "never",
+                                    force = TRUE)
+          } else {
+            cat("dbarts already at branch tip", tip, "\n")
+          }
+
+      # One Ubuntu leg only: stan4bart builds from source in tens of minutes.
+      # Its tests are skipped where it is not installed. It is built against
+      # the dbarts installed above, so it follows the dbarts steps.
+      - name: Install stan4bart from its main branch
+        if: matrix.config.stan4bart
+        shell: Rscript {0}
+        run: remotes::install_github("vdorie/stan4bart@main", upgrade = "never", force = TRUE)
+
+      - uses: r-lib/actions/check-r-package@v2
+        with:
+          upload-snapshots: true
+          build_args: 'c("--no-manual","--no-build-vignettes")'
+          args: 'c("--no-manual","--ignore-vignettes")'

@@ -1,0 +1,104 @@
+# Enforces the checked-in .lintr config and the air formatter (air.toml). Both
+# jobs hard-fail on any finding. Workflow derived from
+# https://github.com/r-lib/actions/tree/v2/examples and
+# https://github.com/posit-dev/setup-air
+on:
+  push:
+    branches: [main]
+    # lintr and air check R files only
+    paths-ignore: &ignored
+      - '**.md'
+  pull_request:
+    branches: [main]
+    paths-ignore: *ignored
+  workflow_dispatch:
+
+# On main each commit is its own group, so a push never cancels the
+# previous commit's run; elsewhere a newer push supersedes an older one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: true
+
+name: lint.yaml
+
+permissions: read-all
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # apt-get has been observed to stall indefinitely against the Ubuntu
+      # archive mirror on hosted runners; bounded retries turn a stall into a
+      # fast failure instead of one that burns the whole job timeout.
+      - name: Bound apt network stalls
+        run: |
+          echo 'Acquire::Retries "3";' | sudo tee /etc/apt/apt.conf.d/99-ci-retry
+          echo 'Acquire::http::Timeout "15";' | sudo tee -a /etc/apt/apt.conf.d/99-ci-retry
+          echo 'Acquire::https::Timeout "15";' | sudo tee -a /etc/apt/apt.conf.d/99-ci-retry
+
+      - id: setup_r_1
+        continue-on-error: true
+        uses: r-lib/actions/setup-r@v2
+        timeout-minutes: 12
+        with:
+          use-public-rspm: true
+
+      - name: Wait before retrying setup-r
+        if: steps.setup_r_1.outcome == 'failure'
+        shell: bash
+        run: sleep 30
+
+      - name: Retry setup-r
+        if: steps.setup_r_1.outcome == 'failure'
+        uses: r-lib/actions/setup-r@v2
+        timeout-minutes: 12
+        with:
+          use-public-rspm: true
+
+      # TEMPORARY, until dbarts 1.0-0 reaches CRAN: see check-standard.yaml.
+      # lintr's object_usage linter needs the package's imports installed.
+      - name: Install dbarts from its main branch
+        shell: Rscript {0}
+        run: |
+          install.packages("remotes", repos = "https://cloud.r-project.org")
+          remotes::install_github("vdorie/dbarts@main", upgrade = "never")
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        timeout-minutes: 15
+        with:
+          extra-packages: any::lintr, local::.
+          needs: lint
+
+      - name: Reinstall dbarts if the dependency cache replaced it
+        shell: Rscript {0}
+        run: |
+          tips <- suppressWarnings(
+            system2("git", c("ls-remote", "https://github.com/vdorie/dbarts.git",
+                             "refs/heads/main"), stdout = TRUE))
+          tip <- if (length(tips) > 0L) sub("\\s.*$", "", tips[1L]) else ""
+          installed <- utils::packageDescription("dbarts")$RemoteSha
+          if (nzchar(tip) && !identical(installed, tip))
+            remotes::install_github("vdorie/dbarts@main", upgrade = "never",
+                                    force = TRUE)
+
+      - name: Lint
+        run: lintr::lint_package()
+        shell: Rscript {0}
+        env:
+          LINTR_ERROR_ON_LINT: true
+
+  format:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: posit-dev/setup-air@v1
+
+      - name: Check formatting
+        run: air format --check .

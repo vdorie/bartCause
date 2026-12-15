@@ -4,3 +4,7 @@
 ^README\.md$
 
 .claude
+^\.lintr$
+^air\.toml$
+^\.git-blame-ignore-revs$
+^\.worktrees$
