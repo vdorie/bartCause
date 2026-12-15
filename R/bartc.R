@@ -941,13 +941,7 @@ outcomesDrawnByDbarts <- function(object) {
 
 ## A Student t response fit's degrees of freedom, one per draw, the chains one
 ## after another as summary combines sigma
-studentDfDraws <- function(object) {
-  df <- object$fit.rsp[["resid.df"]]
-  if (!is.null(dim(df))) {
-    df <- as.vector(t(df))
-  }
-  as.vector(df)
-}
+studentDfDraws <- function(object) as.vector(t(studentDfByChain(object)))
 
 ## Whether the response fit has a residual standard deviation, drawn or held
 responseHasSigma <- function(object) responseKind(object) == "continuous"

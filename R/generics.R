@@ -881,13 +881,7 @@ chainsBySamples <- function(x, n.chains) {
 ## order of the draws of 'ev', whose observation margin is last: chain-fastest
 ## where its chains are a margin of its own, else chain after chain.
 alongDraws <- function(x, ev) {
-  if (is.null(dim(x))) {
-    as.vector(x)
-  } else if (length(dim(ev)) > 2L) {
-    as.vector(x)
-  } else {
-    as.vector(t(x))
-  }
+  if (is.null(dim(x)) || length(dim(ev)) > 2L) as.vector(x) else as.vector(t(x))
 }
 
 ## A Student t response fit's degrees of freedom for each draw, in the layout
