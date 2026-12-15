@@ -865,9 +865,37 @@ sigmaDraws <- function(object, n.samples) {
     ## n.samples rows (each column is one chain's contiguous block) and
     ## transposing, so combineChains = FALSE yields per-chain draws and
     ## = TRUE recombines to the original chain-major order
-    s <- object$fit.rsp$sigma
-    if (is.null(dim(s)) && n.chains > 1L) t(matrix(s, ncol = n.chains)) else s
+    chainsBySamples(object$fit.rsp$sigma, n.chains)
   }
+}
+
+## A per-draw quantity that dbarts stores combined, a vector with chain 1's
+## whole run, then chain 2's, ..., in the layout [n.chains, n.samples], each
+## column one chain's contiguous block transposed; one that is stored split, or
+## has one chain, is as stored.
+chainsBySamples <- function(x, n.chains) {
+  if (is.null(dim(x)) && n.chains > 1L) t(matrix(x, ncol = n.chains)) else x
+}
+
+## A per-draw quantity in the layout of chainsBySamples, as a vector in the
+## order of the draws of 'ev', whose observation margin is last: chain-fastest
+## where its chains are a margin of its own, else chain after chain.
+alongDraws <- function(x, ev) {
+  if (is.null(dim(x))) {
+    as.vector(x)
+  } else if (length(dim(ev)) > 2L) {
+    as.vector(x)
+  } else {
+    as.vector(t(x))
+  }
+}
+
+## A Student t response fit's degrees of freedom for each draw, in the layout
+## [n.chains, n.samples] that sigmaDraws has, so that a draw's df, sigma and
+## expected value come from the same posterior draw. dbarts stores one for
+## every draw, a fixed df repeated.
+studentDfByChain <- function(object) {
+  chainsBySamples(object$fit.rsp[["resid.df"]], object$n.chains)
 }
 
 ## Works in the stored layout, where a one-chain result has no chain margin;
@@ -986,19 +1014,28 @@ extractBartcFit <-
     if (type %in% c("pate", "sate", "y.cf", "y.0", "y.1", "ite")) {
       y.obs <- observedResponse(object)
       if (byDbarts) {
-        drawn <- dbartsOutcomeDraws(object)
-        ## dbarts draws a row of counts as one of its units; inside an average,
-        ## the row's noise is that of the average of its units, as for gaussian
-        ## noise (noiseScale)
-        if (
-          responseIsStudent(object) &&
-            responseFitWeightsAreCounts(object) &&
-            !is.null(noise)
-        ) {
-          drawn$y.obs <- mu.hat.obs +
-            multiplyArrayByVec(drawn$y.obs - mu.hat.obs, noise)
-          drawn$y.cf <- mu.hat.cf +
-            multiplyArrayByVec(drawn$y.cf - mu.hat.cf, noise)
+        counted <- responseIsStudent(object) &&
+          responseFitWeightsAreCounts(object) &&
+          !is.null(noise)
+        if (counted && type %in% c("pate", "sate")) {
+          ## dbarts draws a row of counts as one of its units; inside an
+          ## average the row is the average of its units, drawn here at each
+          ## draw's sigma and degrees of freedom (countedStudentDraws), the
+          ## tables of the counts' fractions built once for both
+          tables <- new.env(parent = emptyenv())
+          drawn <- list(
+            y.obs = countedStudentDraws(object, mu.hat.obs, tables),
+            y.cf = countedStudentDraws(object, mu.hat.cf, tables)
+          )
+        } else {
+          drawn <- dbartsOutcomeDraws(object)
+          ## a row of no weight has no noise, so no draw
+          if (counted) {
+            drawn$y.obs <- mu.hat.obs +
+              multiplyArrayByVec(drawn$y.obs - mu.hat.obs, noise)
+            drawn$y.cf <- mu.hat.cf +
+              multiplyArrayByVec(drawn$y.cf - mu.hat.cf, noise)
+          }
         }
         # nolint next: object_usage_linter. read by name inside with(object, ...) below
         y.cf <- drawn$y.cf

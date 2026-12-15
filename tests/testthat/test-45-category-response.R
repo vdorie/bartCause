@@ -813,7 +813,8 @@ test_that("a Student t fit draws its outcomes from dbarts' posterior predictive 
   expect_equal(summary(fit, target = "sate")$estimates$sd, sate.sd)
 
   ## a row of counts is drawn by dbarts as one of its units, and inside an
-  ## average as the average of its units, as gaussian noise is
+  ## average as the average of its units, at each draw's degrees of freedom
+  ## (test-48 has the draws' distribution)
   catData$count <- rep(1:3, length.out = n.obs)
   counted <- fitCat(
     quote(yt),
@@ -824,14 +825,13 @@ test_that("a Student t fit draws its outcomes from dbarts' posterior predictive 
     seed = 3L
   )
   assign(".Random.seed", counted$seed, envir = globalenv())
-  obs <- extract(counted$fit.rsp, "ppd")
-  cf <- extract(counted$fit.rsp, "ppd", sample = "test")
-  mu.obs <- extract(counted, "mu.obs", "all")
-  mu.cf <- extract(counted, "mu.cf", "all")
-  scale <- 1 / sqrt(catData$count)
-  average <- (mu.obs + t(t(obs - mu.obs) * scale)) -
-    (mu.cf + t(t(cf - mu.cf) * scale))
-  expect_equal(unname(extract(counted, "pate")), rowMeans(t(t(average) * sign)))
+  draws <- bartCause:::bartcDraws(counted, "mu")
+  average <- bartCause:::countedStudentDraws(counted, draws$mu.hat.obs) -
+    bartCause:::countedStudentDraws(counted, draws$mu.hat.cf)
+  expect_equal(
+    unname(extract(counted, "pate")),
+    as.vector(t(apply(sweep(average, 3L, sign, "*"), 1:2, mean)))
+  )
   expect_true(all(is.finite(unlist(
     summary(counted, ci.style = "quant")$estimates
   ))))
