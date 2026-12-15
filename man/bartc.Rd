@@ -502,10 +502,11 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   drawn as one row of count \eqn{w}. The cost grows with the counts: one
   random draw for each person in each posterior draw, and for each fraction
   of a person and degrees of freedom drawn, about 0.01 seconds to compute its
-  distribution (up to 0.4 seconds at very few degrees of freedom). At about
-  0.02 degrees of freedom or fewer, t draws can be too large for R's numbers,
-  as \code{rt}'s are: many of these draws are then infinite, and some are not
-  a number (\code{NaN}), where two infinite draws of opposite sign are added.
+  distribution (up to 0.4 seconds at very few degrees of freedom). Below
+  about 0.02 degrees of freedom, t draws can be too large for R's numbers, as
+  \code{rt}'s are: some of these draws are then infinite (about 5 percent at
+  0.01 degrees of freedom and 30 percent at 0.005), and a few are not a
+  number (\code{NaN}), where two infinite draws of opposite sign are added.
   No interval depends on the population weights' scale.
   \code{summary} prints their effective sample size, with \eqn{v_i} a row's
   population weight,
