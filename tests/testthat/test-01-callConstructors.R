@@ -977,8 +977,7 @@ test_that("response call with literal arguments retuns valid output", {
   expect_equal(
     res$call,
     str2lang(
-      "stats::lm(y ~ z + ps + V1 + V2 + V3 + bart(V1_bart + V2_bart + 
-    V3_bart + z + ps), data = df)"
+      "stats::lm(y ~ z + ps + V1 + V2 + V3 + bart(V1_bart + V2_bart + V3_bart + z + ps), data = df)"
     )
   )
   expect_true(all(
