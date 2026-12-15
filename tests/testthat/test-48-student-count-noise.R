@@ -1,9 +1,11 @@
 context("noise of a counted Student t row inside an average")
 
 ## Exact quantiles of the average of w people's t noise, L(w) / w, at
-## p = 0.75, 0.9, 0.975 and 0.995, one row per (nu, w), computed by Gil-Pelaez
-## inversion of its characteristic function phi(s / w)^w with integrate(),
-## independently of the package's FFT table.
+## p = 0.75, 0.9, 0.975 and 0.995, one row per (nu, w), computed independently
+## of the package's table: by Gil-Pelaez inversion of its characteristic
+## function phi(s / w)^w with integrate(), and, at fewer than 1 degree of
+## freedom and at counts of 1e-4 and below, by the same inversion moved onto
+## the imaginary axis, with R's Bessel J and Y functions.
 exactAverageQuantiles <- rbind(
   c(1.5, 0.25, 1.03926, 2.80888, 8.55202, 27.2234),
   c(1.5, 0.5, 0.962726, 2.5107, 7.233, 22.117),
@@ -36,7 +38,17 @@ exactAverageQuantiles <- rbind(
   c(10, 10.5, 0.23053, 0.43989, 0.678202, 0.900772),
   c(10, 20, 0.167764, 0.319501, 0.49078, 0.648667),
   c(60, 0.25, 1.31908, 2.55089, 4.03149, 5.5251),
-  c(60, 2.5, 0.431946, 0.822409, 1.2626, 1.66748)
+  c(60, 2.5, 0.431946, 0.822409, 1.2626, 1.66748),
+  c(0.5, 1e-09, 0.707107, 2.17625, 8.98464, 45.0121),
+  c(0.5, 1e-04, 0.707397, 2.17849, 9.02017, 45.7647),
+  c(0.5, 0.25, 0.952602, 4.24468, 47.5907, 1059.67),
+  c(0.5, 2.5, 2.76213, 22.5544, 398.992, 10223.1),
+  c(0.9, 1e-09, 0.948683, 2.91975, 12.0542, 60.3901),
+  c(0.9, 1e-04, 0.948755, 2.9203, 12.0628, 60.5667),
+  c(0.9, 0.25, 0.990864, 3.1802, 14.5783, 85.6004),
+  c(0.9, 2.5, 1.10932, 3.75677, 18.2358, 109.724),
+  c(3, 1e-06, 1.73202, 5.33043, 22.0033, 110.158),
+  c(60, 1e-06, 7.74245, 23.8127, 98.0022, 484.565)
 )
 exactProbs <- c(0.75, 0.9, 0.975, 0.995)
 
@@ -56,7 +68,7 @@ exactQuantiles <- function(nu, w) {
 
 ## Whether the draws 'x' of a symmetric noise fall within the exact quantiles
 ## 'q' at exactProbs as often as they should: the share of |x| <= q against
-## 2 p - 1, within 4.5 binomial standard errors. Over the roughly 230 checks
+## 2 p - 1, within 4.5 binomial standard errors. Over the roughly 270 checks
 ## in this file a correct draw fails one with probability about 2e-3 under a
 ## fresh seed. At 1e5 draws the bound is 0.007 at the 0.75 point and 0.0014
 ## at the 0.995 point; a count of 10.5 drawn without its half person shifts
@@ -195,12 +207,12 @@ test_that("a whole count's noise is a normal over the root of its people's gamma
   expect_identical(drawn, wanted)
 })
 
-test_that("a count's table is built once for each degrees of freedom and count, and read by both", {
+test_that("a fraction's table is built once for each degrees of freedom and fraction, and read by both", {
   set.seed(1)
   n <- 40L
   nu <- rep(c(3, 30), length.out = n)
   tables <- new.env(parent = emptyenv())
-  ## past a count of 1 the last person and the fraction are one table's
+  ## counts with one fraction of a person share its table
   counts <- c(0.25, 1.25, 2.5, 3.5, 4)
   bartCause:::countedStudentNoise(
     matrix(0, n, 5L),
@@ -211,8 +223,8 @@ test_that("a count's table is built once for each degrees of freedom and count, 
   )
   keys <- sprintf(
     "%.17g %.17g",
-    rep(c(3, 30), 3L),
-    rep(c(0.25, 1.25, 1.5), each = 2L)
+    rep(c(3, 30), 2L),
+    rep(c(0.25, 0.5), each = 2L)
   )
   expect_setequal(ls(tables), keys)
   built <- mget(keys, envir = tables)
@@ -225,8 +237,11 @@ test_that("a count's table is built once for each degrees of freedom and count, 
   )
   expect_identical(mget(keys, envir = tables), built)
   ## a table in the cache is the one read: one that draws 0 for nu = 30 and
-  ## a count of 0.25 leaves those draws' count 0.25 rows with no noise
-  zero <- list(nu = 30, f = 0.25, cdfMax = 1, inverse = function(u) 0 * u)
+  ## a fraction of 0.25 leaves those draws' count 0.25 rows with no noise, and
+  ## their count 1.25 rows with one person's
+  zero <- list(nu = 30, f = 0.25, cdfMax = 1, xMax = 0, inverse = function(u) {
+    0 * u
+  })
   assign(keys[2L], zero, envir = tables)
   drawn <- bartCause:::countedStudentNoise(
     matrix(0, n, 5L),
@@ -240,36 +255,39 @@ test_that("a count's table is built once for each degrees of freedom and count, 
   expect_true(all(drawn[, 2L] != 0))
 })
 
-test_that("a count below 0.001 that is not 0, or a fraction below 1 degree of freedom, is refused", {
-  ev <- matrix(0, 4L, 3L)
-  expect_error(
-    bartCause:::countedStudentNoise(ev, rep(1, 4L), rep(3, 4L), c(1, 5e-4, 2)),
-    "count in weights.rsp is below 0.001"
-  )
-  expect_error(
-    bartCause:::countedStudentNoise(
-      ev,
-      rep(1, 4L),
-      c(3, 0.5, 3, 3),
-      c(1, 2.5, 2)
-    ),
-    "fewer than 1 degree of freedom"
-  )
-  ## whole counts are drawn at any degrees of freedom, and a count of 0.001
-  ## at 1
-  expect_true(all(is.finite(bartCause:::countedStudentNoise(
-    ev,
-    rep(1, 4L),
-    rep(0.5, 4L),
-    c(1, 3, 20)
-  ))))
-  expect_true(all(is.finite(bartCause:::countedStudentNoise(
-    ev,
-    rep(1, 4L),
-    rep(1, 4L),
-    c(0.001, 1.001, 2)
-  ))))
-  ## the user meets the limit as a plain error from the effect
+test_that("every count above 0 is drawn, at every degrees of freedom", {
+  set.seed(11)
+  ## counts far below a person, and fewer than 1 degree of freedom
+  for (nu in c(0.5, 0.9)) {
+    counts <- c(1e-9, 1e-4, 0.25, 2.5)
+    drawn <- bartCause:::countedStudentNoise(
+      matrix(0, n.draws, length(counts)),
+      rep(1, n.draws),
+      rep(nu, n.draws),
+      counts
+    )
+    for (i in seq_along(counts)) {
+      expectCoverage(
+        drawn[, i],
+        exactQuantiles(nu, counts[i]),
+        paste("nu", nu, "count", counts[i])
+      )
+    }
+  }
+  for (nu in c(3, 60)) {
+    drawn <- bartCause:::countedStudentNoise(
+      matrix(0, n.draws, 1L),
+      rep(1, n.draws),
+      rep(nu, n.draws),
+      1e-6
+    )
+    expectCoverage(
+      drawn,
+      exactQuantiles(nu, 1e-6),
+      paste("nu", nu, "count 1e-6")
+    )
+  }
+  ## a fit with a count of 5e-4 draws its effects
   d <- formData
   d$y <- d$x1 + d$z + 0.5 * rt(nrow(d), 4)
   d$count <- rep(c(1, 2, 5e-4), length.out = nrow(d))
@@ -289,15 +307,10 @@ test_that("a count below 0.001 that is not 0, or a fraction below 1 degree of fr
     verbose = FALSE,
     seed = 3L
   ))
-  message <- paste0(
-    "^a Student t fit can't draw the noise of a row whose count in ",
-    "weights.rsp is below 0.001; drop those rows or combine them with others$"
-  )
-  expect_error(extract(fit, "sate"), message)
-  expect_error(summary(fit, target = "pate", ci.style = "quant"), message)
-  ## a normal interval reads the variance and draws nothing
-  expect_true(all(is.finite(unlist(summary(fit, target = "sate")$estimates))))
-  expect_true(all(is.finite(extract(fit, "cate"))))
+  expect_true(all(is.finite(extract(fit, "sate"))))
+  expect_true(all(is.finite(unlist(
+    summary(fit, target = "pate", ci.style = "quant")$estimates
+  ))))
 })
 
 test_that("the t's characteristic function is exact where it has a closed form, and its two forms meet", {
@@ -337,16 +350,28 @@ test_that("the t's characteristic function is exact where it has a closed form, 
   )
 })
 
-test_that("a count's table inverts its distribution to within 1e-7", {
-  u <- c(0.5, 0.6, 0.8, 0.9, 0.99, 0.999, 0.9999)
-  ## at 1 degree of freedom a count f is a Cauchy of scale f, at the smallest
-  ## count that is not refused too
-  for (f in c(0.001, 0.25, 0.9, 1.5, 1.9999)) {
+test_that("a fraction's table inverts its distribution to within 1e-8", {
+  u <- c(
+    0.5,
+    0.55,
+    0.6,
+    0.62,
+    0.65,
+    0.7,
+    0.8,
+    0.9,
+    0.99,
+    0.999,
+    0.9999,
+    1 - 1e-6
+  )
+  ## at 1 degree of freedom a fraction f is a Cauchy of scale f
+  for (f in c(1e-12, 1e-9, 1e-4, 0.001, 0.25, 0.9, 0.999)) {
     table <- bartCause:::studentFractionTable(1, f)
     x <- bartCause:::drawStudentFraction(c(u, 1 - u), table)
     expect_lt(
       max(abs(pcauchy(x, scale = f) - c(u, 1 - u))),
-      1e-7,
+      1e-8,
       label = paste("cdf error at fraction", f)
     )
   }
@@ -355,6 +380,18 @@ test_that("a count's table inverts its distribution to within 1e-7", {
   table <- bartCause:::studentFractionTable(1e6, 0.5)
   x <- bartCause:::drawStudentFraction(u, table)
   expect_lt(max(abs(pnorm(x, sd = sqrt(0.5 * 1e6 / (1e6 - 2))) - u)), 1e-6)
+})
+
+test_that("the Gauss-Legendre rule integrates polynomials to its degree", {
+  rule <- bartCause:::gaussLegendre(16L)
+  for (k in 0:31) {
+    expect_equal(
+      sum(rule$weight * rule$node^k),
+      (1 - (-1)^(k + 1)) / (k + 1),
+      tolerance = 1e-14,
+      info = paste("degree", k)
+    )
+  }
 })
 
 test_that("a row of no count has no noise, and no warning", {

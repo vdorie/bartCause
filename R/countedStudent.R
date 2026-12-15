@@ -8,19 +8,13 @@
 ## whose characteristic function is phi^f, phi the t's: the one reading under
 ## which rows whose counts add to w have the noise of a row of count w. X_f is
 ## drawn by inverting its distribution function, tabled once for each nu and
-## count drawn by table.
-
-## The smallest count that is not a whole number, and the fewest degrees of
-## freedom, whose tables studentFractionTable builds to its accuracy within
-## studentFractionMaxPoints; past either, the draws are refused.
-studentFractionMinCount <- 0.001
-studentFractionMinDf <- 1
+## fraction f.
 
 ## Draws of the outcomes of a Student t fit weighted by counts, inside an
 ## average, at the expected values 'ev' (draws, with the observation margin
 ## last): each is ev plus its row's noise (countedStudentNoise), at the sigma
 ## and degrees of freedom of the same posterior draw. 'tables' caches the
-## counts' tables, so that one environment passed to several calls builds
+## fractions' tables, so that one environment passed to several calls builds
 ## each table once.
 countedStudentDraws <- function(
   object,
@@ -37,16 +31,14 @@ countedStudentDraws <- function(
 }
 
 ## ev plus, for each draw and row of count w > 0, sigma (L_k + X_f) / w at the
-## draw's sigma and nu, given in the order of the draws of ev: L_k the sum of k
-## people's t draws, Z sqrt(lambda_1 + ... + lambda_k), and X_f a draw from the
-## t's f-th convolution power, w = k + f. Past a count of 1, the last person
-## and the fraction are drawn together, as L_(k - 1) + X_(1 + f), which is the
-## same distribution, so that no table is of a fraction narrower than a
-## person's t; below 1, the table is X_w's (studentFractionTable). A row of no
-## count, 0, negative or NA, has no noise, so its draws are NA. The draws are made in a
-## fixed order: the normals of the rows with people drawn by gammas, then the
-## gammas, a person at a time over those rows from the most people down, then
-## one uniform for each tabled part, all with draws fastest.
+## draw's sigma and nu, given in the order of the draws of ev: w = k + f, k
+## whole and 0 <= f < 1, L_k the sum of k people's t draws,
+## Z sqrt(lambda_1 + ... + lambda_k), and X_f a draw from the t's f-th
+## convolution power (studentFractionTable). A row of no count, 0, negative or
+## NA, has no noise, so its draws are NA. The draws are made in a fixed order:
+## the normals of the rows with people, then the gammas, a person at a time
+## over those rows from the most people down, then one uniform for each
+## fraction, all with draws fastest.
 countedStudentNoise <- function(
   ev,
   sigma,
@@ -62,10 +54,8 @@ countedStudentNoise <- function(
     return(ev + noise)
   }
   count <- w[rows]
-  whole <- count == floor(count)
-  people <- ifelse(whole, count, pmax(ceiling(count) - 2, 0))
-  tabled <- count - people
-  checkStudentFractionLimits(count[!whole], nu)
+  people <- floor(count)
+  fraction <- count - people
 
   ## one cell per draw and row, draws fastest
   cell <- function(rowIndex) {
@@ -92,21 +82,21 @@ countedStudentNoise <- function(
     total[peopleCells] <- z * sqrt(total[peopleCells])
   }
 
-  withTable <- which(tabled > 0)
-  if (length(withTable) > 0L) {
-    tableCells <- cell(withTable)
-    u <- runif(length(tableCells))
-    cellNu <- rep(nu, times = length(withTable))
-    cellCount <- rep(tabled[withTable], each = n.draws)
-    key <- sprintf("%.17g %.17g", cellNu, cellCount)
+  withFraction <- which(fraction > 0)
+  if (length(withFraction) > 0L) {
+    fractionCells <- cell(withFraction)
+    u <- runif(length(fractionCells))
+    cellNu <- rep(nu, times = length(withFraction))
+    cellFraction <- rep(fraction[withFraction], each = n.draws)
+    key <- sprintf("%.17g %.17g", cellNu, cellFraction)
     for (group in split(seq_along(key), key)) {
       table <- cachedStudentFractionTable(
         tables,
         key[group[1L]],
         cellNu[group[1L]],
-        cellCount[group[1L]]
+        cellFraction[group[1L]]
       )
-      total[tableCells[group]] <- total[tableCells[group]] +
+      total[fractionCells[group]] <- total[fractionCells[group]] +
         drawStudentFraction(u[group], table)
     }
   }
@@ -115,35 +105,6 @@ countedStudentNoise <- function(
     total /
     rep(count, each = n.draws)
   ev + noise
-}
-
-## Refuses counts that are not whole numbers, 'counts', which
-## studentFractionTable cannot table to its accuracy at the degrees of freedom
-## 'nu' of the draws: below studentFractionMinCount, or at fewer than
-## studentFractionMinDf.
-checkStudentFractionLimits <- function(counts, nu) {
-  if (length(counts) == 0L) {
-    return(invisible(NULL))
-  }
-  if (any(counts < studentFractionMinCount)) {
-    stop(
-      "a Student t fit can't draw the noise of a row whose count in ",
-      "weights.rsp is below ",
-      studentFractionMinCount,
-      "; drop those rows or combine them with others",
-      call. = FALSE
-    )
-  }
-  if (any(nu < studentFractionMinDf)) {
-    stop(
-      "a Student t fit with fewer than ",
-      studentFractionMinDf,
-      " degree of freedom can't draw the noise of a row whose count in ",
-      "weights.rsp is not a whole number",
-      call. = FALSE
-    )
-  }
-  invisible(NULL)
 }
 
 ## The table of studentFractionTable(nu, f) held in the environment 'tables'
@@ -160,9 +121,12 @@ cachedStudentFractionTable <- function(tables, key, nu, f) {
 ## log phi(s), phi the characteristic function of a t of nu degrees of
 ## freedom: phi(s) = u^v K_v(u) / (2^(v - 1) Gamma(v)), v = nu / 2,
 ## u = sqrt(nu) |s|. Past 50 degrees of freedom, where K_v overflows at small
-## u, the Bessel function and Gamma(v) are replaced by their uniform
-## asymptotic expansions (Abramowitz and Stegun 9.7.8 and 6.1.41), whose
-## leading terms cancel in closed form; the first omitted term is below 1e-9.
+## u, K_v(u) = K_v(v z) is replaced by its large-order asymptotic expansion
+## (DLMF 10.41.4, with U_1 to U_3 of 10.41.10 and U_4 from the recurrence
+## 10.41.9, derived in exact rationals) and log Gamma(v) by Stirling's series
+## (DLMF 5.11.1), to four and three terms; their leading terms cancel in
+## closed form. Checked against the Bessel form between 50 and 300 degrees of
+## freedom, where both are finite, to 1e-8.
 studentLogCharFn <- function(s, nu) {
   v <- nu / 2
   u <- sqrt(nu) * abs(s)
@@ -200,92 +164,196 @@ studentLogCharFn <- function(s, nu) {
     (1 / (12 * v) - 1 / (360 * v^3) + 1 / (1260 * v^5))
 }
 
-## The largest table studentFractionTable builds, in grid points: within
-## studentFractionMinCount and studentFractionMinDf every table is smaller.
-studentFractionMaxPoints <- 2^20
+## Gauss-Legendre nodes and weights for [-1, 1] at n points: the nodes are the
+## eigenvalues of the symmetric tridiagonal matrix of the Legendre
+## polynomials' three-term recurrence, and each weight twice the squared first
+## component of its eigenvector.
+gaussLegendre <- function(n) {
+  k <- seq_len(n - 1L)
+  jacobi <- matrix(0, n, n)
+  jacobi[cbind(c(k, k + 1L), c(k + 1L, k))] <- k / sqrt(4 * k^2 - 1)
+  decomposition <- eigen(jacobi, symmetric = TRUE)
+  list(node = decomposition$values, weight = 2 * decomposition$vectors[1L, ]^2)
+}
 
-## The distribution function of X_f, the t's f-th convolution power at nu
-## degrees of freedom, 0 < f < 2, on a grid of x >= 0 (it is symmetric). X_f
-## is f times the t plus a signed part q of mass 1 - f, whose characteristic
-## function phi^f - f phi is inverted by one FFT into q's density and its
-## integral from 0 on the grid, exactly for q wrapped onto the grid's period;
-## q's tails are much lighter than the t's, so a short period leaves a wrapped
-## mass that is negligible. The grid's frequencies reach where phi^f is below
-## e^-36, and its step is a thirtieth of X_f's width (1 / s at
-## phi(s)^f = e^-1/2). The period doubles until q's largest value in the outer
-## tenth of the grid, times the half period, is below 1e-7. Past the grid,
-## X_f's tail is f times the t's (Berg and Vignat 2008, Theorem 2), which q's
-## lighter tail leaves to within the same bound. The inverse is the cubic
-## Hermite interpolant of x in the distribution function, with slopes one over
-## the density.
+## Settings of studentFractionTable. Its distribution function is within
+## 'tolerance' of X_f's, with the frequencies of the inversion integral on
+## geometric panels of 'panelRatio' carrying 'panelNodes' Gauss-Legendre points
+## each, cut off smoothly at s x = 'cutoff' over a normal edge of sd 'edge',
+## and summed by Taylor series where s x is below 'taylor'; its grid in x is a
+## 'coreSteps'-th of X_f's width apart over 'coreWidths' widths, then a factor
+## 'gridRatio' apart.
+studentFractionSettings <- list(
+  tolerance = 1e-10,
+  panelRatio = 1.2,
+  panelNodes = gaussLegendre(16L),
+  cutoff = 68,
+  edge = 8.5,
+  taylor = 0.5,
+  coreSteps = 60L,
+  coreWidths = 8L,
+  gridRatio = 1.03
+)
+
+## The distribution function and density of X_f, the t's f-th convolution
+## power at nu degrees of freedom, 0 < f < 1, on a grid of x >= 0 (it is
+## symmetric), and its inverse. X_f is f times the t plus a signed part q of
+## mass 1 - f, whose characteristic function Q = phi^f - f phi is inverted by
+##   P(0 < q < x) = (1 / pi) int_0^inf Q(s) sin(s x) / s ds,
+## with the density of q the same integral of Q(s) cos(s x). The integral is
+## taken on geometric panels of Gauss-Legendre points from 'low' up to where
+## phi^f and phi are below e^-40, so that each x meets a few oscillations a
+## panel, under a smooth cutoff Lambda(s x) = Phi((cutoff - s x) / edge), Phi
+## the normal distribution function, that drops the oscillations past s x of
+## about 100 at any x: as Q / s varies slowly next to sin(s x), what it drops
+## is of the order of the Fourier transform of its edge, e^(-edge^2 / 2). The
+## panels where s x is below 'taylor' are summed by the Taylor series of
+## sin(s x) / s and cos(s x) from Q's moments. Near 0, Q differs from 1 - f by
+## a multiple of s^(2 min(nu, 1)), so below 'low' it is taken as 1 - f.
+## Checked against the Cauchy's convolution powers (nu = 1, every f), in
+## closed form. The grid runs past X_f's width until q's tail, P(q > x), or
+## the tail of X_f, is within 'tolerance' over a decade of x; past it, X_f's
+## tail is f times the t's (Berg and Vignat 2008, Theorem 2) to within that.
+## The inverse is the cubic Hermite interpolant of x in the distribution
+## function, with slopes one over the density.
 studentFractionTable <- function(nu, f) {
-  logPower <- function(s) f * studentLogCharFn(s, nu)
-  at <- function(level) {
-    uniroot(
-      function(s) logPower(s) - level,
-      c(0, 1),
-      extendInt = "downX",
-      tol = 1e-10
-    )$root
+  settings <- studentFractionSettings
+  tolerance <- settings$tolerance
+  ## where the log characteristic function reaches 'level', on a log scale so
+  ## that any fraction's scale is found
+  reach <- function(level) {
+    exp(
+      uniroot(
+        function(r) studentLogCharFn(exp(r), nu) - level,
+        c(-1, 1),
+        extendInt = "downX"
+      )$root
+    )
   }
-  width <- 1 / at(-0.5)
-  step <- min(pi / at(-36), width / 30)
-  halfPeriod <- 40 * width
-  repeat {
-    n <- nextn(ceiling(2 * halfPeriod / step), 2L)
-    if (n > studentFractionMaxPoints) {
-      stop(
-        "the table of a count of ",
-        f,
-        " at ",
-        nu,
-        " degrees of freedom needs more than ",
-        studentFractionMaxPoints,
-        " points"
+  width <- 1 / reach(-0.5 / f)
+  high <- reach(-40 / f)
+  low <- max(1e-3 * tolerance^(1 / (2 * min(nu, 1))), 1e-300)
+
+  gl <- settings$panelNodes
+  nodes <- length(gl$node)
+  edges <- low *
+    settings$panelRatio^(0:ceiling(
+      log(high / low) / log(settings$panelRatio)
+    ))
+  start <- edges[-length(edges)]
+  span <- diff(edges)
+  s <- as.vector(outer((gl$node + 1) / 2, span) + rep(start, each = nodes))
+  weight <- as.vector(outer(gl$weight / 2, span))
+  logChar <- studentLogCharFn(s, nu)
+  Q <- exp(f * logChar) - f * exp(logChar)
+
+  ## Q's moments of s^(2k) from 0 to each panel's end e, over e^(2k + 1): the
+  ## panels' ends are a factor panelRatio apart, so each is the last one over
+  ## that factor to the 2k + 1, plus its panel's part
+  order <- 0:7
+  panel <- rep(seq_along(start), each = nodes)
+  scaled <- s / rep(edges[-1L], each = nodes)
+  moments <- vapply(
+    order,
+    function(k) {
+      added <- rowsum(Q * scaled^(2 * k) * weight, panel)[, 1L] / edges[-1L]
+      filter(
+        c((1 - f) / (2 * k + 1), added),
+        settings$panelRatio^-(2 * k + 1),
+        method = "recursive"
       )
-    }
-    period <- n * step
-    ## phi is even, so the coefficients at the n / 2 + 1 frequencies from 0
-    ## give the rest
-    half <- seq_len(n / 2 + 1L)
-    s <- (half - 1L) * (2 * pi / period)
-    coef <- (exp(logPower(s)) - f * exp(studentLogCharFn(s, nu))) / period
-    sine <- c(0, coef[-1L] / s[-1L])
-    rest <- seq.int(n / 2, 2L)
-    ## the density's cosine sum is even in the grid index and the integral's
-    ## sine sum odd, so one transform gives both
-    both <- Re(fft(c(coef, coef[rest]) + 1i * c(sine, -sine[rest])))
-    mirror <- c(1L, n + 2L - half[-1L])
-    density <- (both[half] + both[mirror]) / 2
-    integral <- (both[half] - both[mirror]) / 2
-    outer <- seq.int(ceiling(0.9 * length(half)), length(half))
-    if (max(abs(density[outer])) * period / 2 <= 1e-7) {
+    },
+    numeric(length(edges))
+  )
+  sign <- (-1)^order
+
+  cutoff <- settings$cutoff
+  edge <- settings$edge
+  last <- cutoff + 8 * edge
+  ## q's distribution function less 1 / 2, and its density, at x
+  invert <- function(x) {
+    below <- pmax(findInterval(settings$taylor / x, edges) - 1L, 0L)
+    above <- pmin(findInterval(last / x, edges), length(start))
+    moment <- moments[below + 1L, , drop = FALSE]
+    xe <- x * edges[below + 1L]
+    cdf <- as.vector(
+      (outer(xe, 2 * order + 1, "^") * moment) %*%
+        (sign / factorial(2 * order + 1))
+    )
+    density <- edges[below + 1L] *
+      as.vector(
+        (outer(xe, 2 * order, "^") * moment) %*% (sign / factorial(2 * order))
+      )
+    first <- below * nodes + 1L
+    n <- pmax(above * nodes - first + 1L, 0L)
+    at <- rep(seq_along(x), n)
+    j <- sequence(n, first)
+    sx <- s[j] * x[at]
+    kept <- Q[j] * weight[j] * pnorm((cutoff - sx) / edge)
+    cdf <- cdf + tabulateSum(kept * sin(sx) / s[j], at, length(x))
+    density <- density + tabulateSum(kept * cos(sx), at, length(x))
+    list(cdf = cdf / pi, density = density / pi)
+  }
+
+  x <- seq(
+    0,
+    settings$coreWidths * width,
+    length.out = settings$coreWidths * settings$coreSteps + 1L
+  )
+  part <- invert(x)
+  cdf <- part$cdf
+  density <- part$density
+  decade <- ceiling(log(10) / log(settings$gridRatio))
+  repeat {
+    end <- length(x)
+    tailQ <- (1 - f) / 2 - cdf[end - seq_len(min(decade, end)) + 1L]
+    tailX <- 0.5 - f * (pt(x[end], nu) - 0.5) - cdf[end]
+    if (
+      max(abs(tailQ)) <= tolerance ||
+        tailX <= tolerance ||
+        x[end] * low >= settings$taylor
+    ) {
       break
     }
-    halfPeriod <- 2 * halfPeriod
+    more <- x[end] * settings$gridRatio^seq_len(decade)
+    part <- invert(more)
+    x <- c(x, more)
+    cdf <- c(cdf, part$cdf)
+    density <- c(density, part$density)
   }
-  x <- (half - 1L) * step
-  cdf <- 0.5 + f * (pt(x, nu) - 0.5) + coef[1L] * x + integral
-  slope <- f * dt(x, nu) + density
+  cdf <- 0.5 + f * (pt(x, nu) - 0.5) + cdf
+  density <- f * dt(x, nu) + density
   ## past where rounding stops the function rising, the tail takes over
-  flat <- which(diff(cdf) <= 0 | slope[-1L] <= 0)
+  flat <- which(diff(cdf) <= 0 | density[-1L] <= 0)
   keep <- seq_len(if (length(flat) > 0L) flat[1L] else length(cdf))
   list(
     nu = nu,
     f = f,
     cdfMax = cdf[keep[length(keep)]],
-    inverse = splinefunH(cdf[keep], x[keep], 1 / slope[keep])
+    xMax = x[keep[length(keep)]],
+    inverse = splinefunH(cdf[keep], x[keep], 1 / density[keep])
   )
 }
 
+## The sums of 'value' within each of 'size' groups given by 'group'.
+tabulateSum <- function(value, group, size) {
+  total <- numeric(size)
+  sums <- rowsum(value, group)
+  total[as.integer(rownames(sums))] <- sums[, 1L]
+  total
+}
+
 ## Draws of X_f, one for each uniform 'u', from a table of
-## studentFractionTable: by its inverse where the table reaches, and past it by
-## the tail of f t.
+## studentFractionTable: by its inverse where the table reaches, and past it
+## by the tail of f t, no nearer than the table's end.
 drawStudentFraction <- function(u, table) {
   tail <- pmin(u, 1 - u)
   inside <- 1 - tail <= table$cdfMax
   x <- numeric(length(u))
   x[inside] <- table$inverse(1 - tail[inside])
-  x[!inside] <- qt(tail[!inside] / table$f, table$nu, lower.tail = FALSE)
+  x[!inside] <- pmax(
+    qt(pmin(tail[!inside] / table$f, 0.5), table$nu, lower.tail = FALSE),
+    table$xMax
+  )
   ifelse(u < 0.5, -x, x)
 }
