@@ -180,9 +180,10 @@ gaussLegendre <- function(n) {
 ## 'tolerance' of X_f's, with the frequencies of the inversion integral on
 ## geometric panels of 'panelRatio' carrying 'panelNodes' Gauss-Legendre points
 ## each, cut off smoothly at s x = 'cutoff' over a normal edge of sd 'edge',
-## and summed by Taylor series where s x is below 'taylor'; its grid in x is a
-## 'coreSteps'-th of X_f's width apart over 'coreWidths' widths, then a factor
-## 'gridRatio' apart.
+## and summed by Taylor series where s x is below 'taylor'. Its grid in x
+## starts a 'startSteps'-th of X_f's width from 0 and runs a factor
+## 'gridRatio' apart, halved where its inverse is off by more than 'target' in
+## probability.
 studentFractionSettings <- list(
   tolerance = 1e-10,
   panelRatio = 1.25,
@@ -190,9 +191,9 @@ studentFractionSettings <- list(
   cutoff = 56,
   edge = 7,
   taylor = 2,
-  coreSteps = 60L,
-  coreWidths = 8L,
-  gridRatio = 1.03
+  startSteps = 16,
+  gridRatio = 1.1,
+  target = 1e-8
 )
 
 ## The distribution function and density of X_f, the t's f-th convolution
@@ -216,7 +217,9 @@ studentFractionSettings <- list(
 ## the tail of X_f, is within 'tolerance' over a decade of x; past it, X_f's
 ## tail is f times the t's (Berg and Vignat 2008, Theorem 2) to within that.
 ## The inverse is the cubic Hermite interpolant of x in the distribution
-## function, with slopes one over the density.
+## function, with slopes one over the density; an interval whose middle it
+## misses by more than 'target' in probability is split there, until none
+## does. X_f's width is 1 / s at phi(s)^f = e^-3, the scale of its peak.
 studentFractionTable <- function(nu, f) {
   settings <- studentFractionSettings
   tolerance <- settings$tolerance
@@ -231,7 +234,7 @@ studentFractionTable <- function(nu, f) {
       )$root
     )
   }
-  width <- 1 / reach(-0.5 / f)
+  width <- 1 / reach(-3 / f)
   high <- reach(-40 / f)
   low <- max(1e-3 * tolerance^(1 / (2 * min(nu, 1))), 1e-300)
 
@@ -294,43 +297,63 @@ studentFractionTable <- function(nu, f) {
     list(cdf = cdf / pi, density = density / pi)
   }
 
-  x <- seq(
-    0,
-    settings$coreWidths * width,
-    length.out = settings$coreWidths * settings$coreSteps + 1L
-  )
-  part <- invert(x)
-  cdf <- part$cdf
-  density <- part$density
-  decade <- ceiling(log(10) / log(settings$gridRatio))
+  ## X_f's distribution function and density at x, and q's tail
+  evaluate <- function(x) {
+    part <- invert(x)
+    list(
+      x = x,
+      tail = (1 - f) / 2 - part$cdf,
+      cdf = 0.5 + f * (pt(x, nu) - 0.5) + part$cdf,
+      density = f * dt(x, nu) + part$density
+    )
+  }
+  join <- function(grid, more) {
+    joined <- Map(c, grid, more)
+    ordered <- order(joined$x)
+    lapply(joined, function(value) value[ordered])
+  }
+
+  ratio <- settings$gridRatio
+  decade <- ceiling(log(10) / log(ratio))
+  grid <- evaluate(c(0, width / settings$startSteps * ratio^(0:decade)))
   repeat {
-    end <- length(x)
-    tailQ <- (1 - f) / 2 - cdf[end - seq_len(min(decade, end)) + 1L]
-    tailX <- 0.5 - f * (pt(x[end], nu) - 0.5) - cdf[end]
+    end <- length(grid$x)
     if (
-      max(abs(tailQ)) <= tolerance ||
-        tailX <= tolerance ||
-        x[end] * low >= settings$taylor
+      max(abs(grid$tail[end - 0:(decade - 1L)])) <= tolerance ||
+        1 - grid$cdf[end] <= tolerance ||
+        grid$x[end] * low >= settings$taylor
     ) {
       break
     }
-    more <- x[end] * settings$gridRatio^seq_len(decade)
-    part <- invert(more)
-    x <- c(x, more)
-    cdf <- c(cdf, part$cdf)
-    density <- c(density, part$density)
+    grid <- join(grid, evaluate(grid$x[end] * ratio^seq_len(decade)))
   }
-  cdf <- 0.5 + f * (pt(x, nu) - 0.5) + cdf
-  density <- f * dt(x, nu) + density
+
   ## past where rounding stops the function rising, the tail takes over
-  flat <- which(diff(cdf) <= 0 | density[-1L] <= 0)
-  keep <- seq_len(if (length(flat) > 0L) flat[1L] else length(cdf))
+  rising <- function(grid) {
+    flat <- which(diff(grid$cdf) <= 0 | grid$density[-1L] <= 0)
+    seq_len(if (length(flat) > 0L) flat[1L] else length(grid$cdf))
+  }
+  checked <- numeric()
+  repeat {
+    keep <- rising(grid)
+    inverse <- splinefunH(grid$cdf[keep], grid$x[keep], 1 / grid$density[keep])
+    left <- grid$x[keep[-length(keep)]]
+    open <- which(!(left %in% checked))
+    if (length(open) == 0L) {
+      break
+    }
+    middle <- evaluate((left[open] + grid$x[keep[open + 1L]]) / 2)
+    missed <- abs(inverse(middle$cdf) - middle$x) * middle$density >
+      settings$target
+    checked <- c(checked, left[open[!missed]])
+    grid <- join(grid, lapply(middle, function(value) value[missed]))
+  }
   list(
     nu = nu,
     f = f,
-    cdfMax = cdf[keep[length(keep)]],
-    xMax = x[keep[length(keep)]],
-    inverse = splinefunH(cdf[keep], x[keep], 1 / density[keep])
+    cdfMax = grid$cdf[keep[length(keep)]],
+    xMax = grid$x[keep[length(keep)]],
+    inverse = inverse
   )
 }
 

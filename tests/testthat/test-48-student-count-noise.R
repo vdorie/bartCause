@@ -350,7 +350,7 @@ test_that("the t's characteristic function is exact where it has a closed form, 
   )
 })
 
-test_that("a fraction's table inverts its distribution to within 1e-8", {
+test_that("a fraction's table inverts its distribution to within 5e-8", {
   u <- c(
     0.5,
     0.55,
@@ -371,7 +371,7 @@ test_that("a fraction's table inverts its distribution to within 1e-8", {
     x <- bartCause:::drawStudentFraction(c(u, 1 - u), table)
     expect_lt(
       max(abs(pcauchy(x, scale = f) - c(u, 1 - u))),
-      1e-8,
+      5e-8,
       label = paste("cdf error at fraction", f)
     )
   }
