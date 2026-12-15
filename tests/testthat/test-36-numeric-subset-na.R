@@ -78,7 +78,10 @@ test_that("a missing value in a numeric subset drops its row on every route, as 
 })
 
 test_that("a missing value mixed with negative positions in a subset is refused as R refuses it", {
-  expect_error(nsFit(c(-1L, NA), method.trt = "none"))
+  expect_error(
+    nsFit(c(-1L, NA), method.trt = "none"),
+    "only 0's may be mixed with negative subscripts"
+  )
 })
 
 test_that("given scores and a subset reach a fit with a parametric part written as vectors", {

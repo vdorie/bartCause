@@ -45,7 +45,6 @@ getGLMTreatmentFit <- function(
 ) {
   treatmentIsMissing <- missing(treatment)
   confoundersAreMissing <- missing(confounders)
-  parametricIsMissing <- missing(parametric)
   dataAreMissing <- missing(data)
 
   matchedCall <- match.call()

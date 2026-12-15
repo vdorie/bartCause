@@ -327,7 +327,7 @@ addCallArguments <- function(call, args, replace = TRUE) {
   fnFormals <- formals(eval(call[[1L]]))
 
   oldArgs <- names(args) != "" & names(args) %in% names(call)
-  if (replace == TRUE & any(oldArgs)) {
+  if (replace == TRUE && any(oldArgs)) {
     call[names(call) != "" & names(call) %in% names(args)] <- args[oldArgs]
   }
   args <- args[!oldArgs]
@@ -410,7 +410,7 @@ setDefaultsFromFormals <- function(call, formals, ...) {
   call
 }
 
-is.formula <- function(x) is.language(x) && x[[1L]] == '~'
+is.formula <- function(x) is.language(x) && x[[1L]] == "~"
 
 ## from lme4
 namedList <- function(...) {
@@ -576,9 +576,9 @@ issueWarningForUnknownArguments <- function() {
       0L
   ) {
     warning(
-      'In ',
+      "In ",
       deparse(matchedCall),
-      ' :\n  ',
+      " :\n  ",
       'called with unknown argument(s): "',
       paste0(unknownArgs, collapse = '", "'),
       '"',

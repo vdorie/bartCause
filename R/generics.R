@@ -203,8 +203,6 @@ predict.bartcFit <-
     combineChains = TRUE,
     ...
   ) {
-    matchedCall <- match.call()
-
     stopIfFitIsFromEarlierVersion(object)
 
     if (
@@ -944,6 +942,7 @@ extractBartcFit <-
     }
 
     ## not 'weights', which with(object, ...) below would shadow
+    # nolint next: object_usage_linter. used in with(object, ...) below
     pop <- populationWeights(object)
 
     oldSeed <- .GlobalEnv[[".Random.seed"]]
@@ -980,6 +979,7 @@ extractBartcFit <-
     draws <- bartcDraws(object, needs)
     mu.hat.obs <- draws$mu.hat.obs
     mu.hat.cf <- draws$mu.hat.cf
+    # nolint next: object_usage_linter. read by name inside with(object, ...) below
     samples.p.score <- draws$samples.p.score
     ## dbarts draws a hurdle or a Student t fit's outcomes itself
     byDbarts <- outcomesDrawnByDbarts(object)
@@ -1000,6 +1000,7 @@ extractBartcFit <-
           drawn$y.cf <- mu.hat.cf +
             multiplyArrayByVec(drawn$y.cf - mu.hat.cf, noise)
         }
+        # nolint next: object_usage_linter. read by name inside with(object, ...) below
         y.cf <- drawn$y.cf
       } else {
         y.cf <- sampleFromPPD(object, mu.hat.cf, noise)
@@ -1035,6 +1036,7 @@ extractBartcFit <-
       rm(list = ".Random.seed", envir = .GlobalEnv)
     }
 
+    # nolint next: object_usage_linter. called inside with(object, ...) below
     obsCfToTrtCtl <- function(obs, cf, trt) {
       if (is.null(dim(obs))) {
         if (length(dim(cf)) > 2L) {
@@ -1055,6 +1057,7 @@ extractBartcFit <-
     }
 
     if (type %in% c("pate", "sate", "cate")) {
+      # nolint next: object_usage_linter. read by name inside with(object, ...) below
       samples.indiv.diff <- multiplyArrayByVec(
         with(
           object,
@@ -1073,6 +1076,7 @@ extractBartcFit <-
       )
 
       if (is.null(object$group.by)) {
+        # nolint next: object_usage_linter. read by name inside with(object, ...) below
         group.by <- NULL
       }
       result <- with(
@@ -1276,9 +1280,11 @@ refit.bartcFit <- function(
   )
   commonSup.sub <- object$commonSup.sub
 
+  # nolint next: object_usage_linter. read by name inside with(object, ...) below
   treatmentRows <- object$trt > 0
   ## the estimators below run over every row, as in the response fits, the
   ## response of a row out of the fit missing
+  # nolint next: object_usage_linter. read by name inside with(object, ...) below
   y.rsp <- observedResponse(object)
   ## not 'weights', which with(object, ...) below would shadow
   pop <- populationWeights(object)
@@ -1306,9 +1312,11 @@ refit.bartcFit <- function(
   } else {
     FALSE
   }
+  # nolint next: object_usage_linter. read by name inside with(object, ...) below
   group.by <- if (!is.null(object[["group.by"]])) object[["group.by"]] else NULL
 
   if (object$method.rsp %in% c("bart", "bcf")) {
+    # nolint next: object_usage_linter. read by name inside with(object, ...) below
     samples.indiv.diff <- extractBartcFit(
       object,
       "icate",

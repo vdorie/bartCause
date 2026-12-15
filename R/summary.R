@@ -262,6 +262,7 @@ summaryATEFunctions <- list(
 
 getATEEstimates <- function(object, target, ci.style, ci.level, pate.style) {
   x <- NULL
+  # nolint next: object_usage_linter. read by name through intervalCall below
   ci.probs <- evalx((1 - ci.level) / 2, c(x, 1 - x))
 
   # for R CMD check
@@ -418,8 +419,11 @@ getATEEstimates <- function(object, target, ci.style, ci.level, pate.style) {
     varName <- intervalVariables[i]
     switch(
       varName,
+      # nolint next: object_usage_linter. read by name through the estimate and interval calls
       samples.pate = samples.pate <- extract(object, "pate"),
+      # nolint next: object_usage_linter. read by name through the estimate and interval calls
       samples.sate = samples.sate <- extract(object, "sate"),
+      # nolint next: object_usage_linter. read by name through the estimate and interval calls
       samples.cate = samples.cate <- extract(object, "cate")
     )
     intervalCall[[i + 1L]] <- str2lang(varName)
@@ -442,6 +446,7 @@ getATEEstimates <- function(object, target, ci.style, ci.level, pate.style) {
       weightShares(pop, rows)
     }
     fitRows <- if (is.null(fitw)) NULL else fitw[rows]
+    # nolint next: object_usage_linter. read by name through estimateCall
     noise.var <- if (is.null(pop) && is.null(fitw)) {
       1 / sum(rows)
     } else {
@@ -450,11 +455,13 @@ getATEEstimates <- function(object, target, ci.style, ci.level, pate.style) {
     ## the PATE's draws of a row with a missing response are both predictive
     ## already, so only the SATE adds the noise of its observed draw
     missing.obs <- missingObs[rows]
+    # nolint next: object_usage_linter. read by name through estimateCall
     missing.noise.var <- if (any(missing.obs)) {
       averageNoiseVariance(shares * missing.obs, fitRows)
     } else {
       0
     }
+    # nolint next: object_usage_linter. read by name through estimateCall
     weights <- if (is.null(pop)) NULL else shares
     for (varName in rowVariables) {
       assign(varName, get(varName)[, rows, drop = FALSE])

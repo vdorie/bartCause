@@ -730,7 +730,7 @@ bartc <- function(
     cat("fitting response model via method '", method.rsp, "'\n", sep = "")
   }
 
-  fit <- data <- mu.hat.obs <- mu.hat.cf <- name.trt <- name.p.score <- trt <- sd.obs <-
+  fit <- data <- mu.hat.obs <- name.trt <- name.p.score <- trt <- sd.obs <-
     sd.cf <- commonSup.sub <- missingRows <- newGroup <- groupColumns <- est <- fitPars <- NULL
   assignAll(eval(responseCall, envir = evalEnv))
   ## each argument is named once for each reason, though both fits dropped it

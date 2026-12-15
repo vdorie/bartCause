@@ -621,7 +621,10 @@ test_that("plot_sigma reads a bcf fit's per-chain sigma (FB10)", {
   ## negative half: without first.sigma the call must fail
   broken <- fit
   broken$fit.rsp$first.sigma <- NULL
-  expect_error(suppressWarnings(plot_sigma(broken)))
+  expect_error(
+    suppressWarnings(plot_sigma(broken)),
+    "argument is of length zero"
+  )
 
   ## third leg: a zero-burn fit still plots
   zeroBurn <- bartc(

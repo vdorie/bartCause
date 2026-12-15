@@ -26,7 +26,10 @@ test_that("given propensity scores outside 0 to 1 are refused, naming the range 
   expect_false(grepl("to 1,", conditionMessage(just), fixed = TRUE))
   expect_match(conditionMessage(just), "to 1.000000000001,", fixed = TRUE)
   expect_match(
-    conditionMessage(expect_error(scoreFit(replace(scores, 1L, -1e-12)))),
+    conditionMessage(expect_error(
+      scoreFit(replace(scores, 1L, -1e-12)),
+      "method.trt gives propensity scores from -1e-12 to 0.5"
+    )),
     "from -1e-12 to",
     fixed = TRUE
   )

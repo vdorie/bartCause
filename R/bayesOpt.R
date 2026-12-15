@@ -80,7 +80,6 @@ getMinInRegion <- function(lh, rh, coef) {
   a <- coef[4L]
   b <- coef[3L]
   c <- coef[2L]
-  d <- coef[1L]
 
   if (!is.na(a) != 0) {
     disc <- 4 * (b^2 - 3 * a * c)
@@ -102,9 +101,7 @@ getMinInRegion <- function(lh, rh, coef) {
       if (f.l < f.r) lh else rh
     }
   } else {
-    {
-      if (f.l < f.r) lh else rh
-    }
+    if (f.l < f.r) lh else rh
   }
 }
 
@@ -189,13 +186,10 @@ bayesOptimize <- function(
 
   for (i in seq_len(n.iter)) {
     f.x.p <- (f.x - mu) / sigma
-    GP <- within(list(), {
-      x <- x
-      K <- covFunc(x) + diag(sigma.sq, length(x))
-      K.l <- t(chol(K))
-      K.ly <- solve(K.l, f.x.p)
-      v <- solve(t(K.l), K.ly)
-    })
+    K <- covFunc(x) + diag(sigma.sq, length(x))
+    K.l <- t(chol(K))
+    K.ly <- solve(K.l, f.x.p)
+    GP <- list(x = x, K = K, K.l = K.l, K.ly = K.ly, v = solve(t(K.l), K.ly))
 
     x.uni <- unique(x)
     n.prop <- length(x.uni) - 1L
@@ -301,13 +295,10 @@ bayesOptimize <- function(
   }
 
   f.x.p <- (f.x - mu) / sigma
-  GP <- within(list(), {
-    x <- x
-    K <- covFunc(x) + diag(sigma.sq, length(x))
-    K.l <- t(chol(K))
-    K.ly <- solve(K.l, f.x.p)
-    v <- solve(t(K.l), K.ly)
-  })
+  K <- covFunc(x) + diag(sigma.sq, length(x))
+  K.l <- t(chol(K))
+  K.ly <- solve(K.l, f.x.p)
+  GP <- list(x = x, K = K, K.l = K.l, K.ly = K.ly, v = solve(t(K.l), K.ly))
 
   if (plot) {
     x.plot <- seq(min(x.0), max(x.0), length.out = 101)

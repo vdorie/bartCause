@@ -261,8 +261,6 @@ getStan4BartResponseFit <- function(
   bartFit <- eval(stan4bartCall, envir = evalEnv)
 
   trt <- bartFit$frame[[treatmentName]]
-  treatmentRows <- trt > 0
-
   combineChains <- getDotsArgument(
     matchedCall,
     "combineChains",
@@ -333,7 +331,6 @@ getBartResponseFit <- function(
   treatmentIsMissing <- missing(treatment)
   responseIsMissing <- missing(response)
   confoundersAreMissing <- missing(confounders)
-  weightsAreMissing <- missing(weights)
   dataAreMissing <- missing(data)
 
   matchedCall <- match.call()
@@ -352,7 +349,6 @@ getBartResponseFit <- function(
   ## a parametric equation or a modeled group intercept both make the response
   ## surface semiparametric, and stan4bart is the only sampler that fits one
   bartMethod <- "bart"
-  fn <- quote(dbarts::bart)
   if (
     !is.null(matchedCall[["parametric"]]) ||
       (!is.null(matchedCall[["group.by"]]) && use.ranef)
@@ -362,7 +358,6 @@ getBartResponseFit <- function(
         "semiparametric BART response model, including a varying intercept from 'group.by' with use.ranef = TRUE, requires stan4bart package to be available; pass use.ranef = FALSE to enter the grouping factor as a fixed effect instead"
       )
     }
-    # fn <- quote(stan4bart::stan4bart) # not needed
     bartMethod <- "stan4bart"
   }
 
@@ -455,7 +450,6 @@ getBartResponseFit <- function(
   } else {
     eval(dbartsDataCall$subset, dataValue, evalEnv)
   }
-  missingRowsOfData <- missingRows
   ## the rows modeled are those of the subset, as positions (a logical subset
   ## is not), and the missing ones are counted among them alone, as the
   ## treatment and the draws are
@@ -586,8 +580,6 @@ getBartResponseFit <- function(
       treatmentName
     ]
   }
-  treatmentRows <- trt > 0
-
   combineChains <- getDotsArgument(
     matchedCall,
     "combineChains",
@@ -907,6 +899,7 @@ getPWeightEstimates <- function(
   mu.hat.1.deriv <- tmleFuncs$mu.hat.1.deriv
   mu.hat.0.deriv <- tmleFuncs$mu.hat.0.deriv
   ## the estimate's own divisor, one per draw: the (weighted) mean score
+  # nolint next: object_usage_linter. called by the body installed in getIC below
   scoreMean <- function(score) {
     if (!is.null(weights)) {
       score <- score * weights
@@ -1023,8 +1016,6 @@ getPWeightResponseFit <-
 
     ## the estimates, the treatment and the scores run over every row
     y.all <- responseOnRows(fit, data, missingRows)
-
-    treatmentRows <- trt > 0
 
     mu.hat.obs.orig <- mu.hat.obs
     mu.hat.cf.orig <- mu.hat.cf
@@ -1416,7 +1407,9 @@ getTMLEEstimates <- function(
     }
     p.score.st <- boundValues(p.score, p.scoreBounds)
 
+    # nolint next: object_usage_linter. read by name in the glm formula
     H1W <- z / p.score.st
+    # nolint next: object_usage_linter. read by name in the glm formula
     H0W <- (1 - z) / (1 - p.score.st)
 
     suppressWarnings(
@@ -1571,8 +1564,6 @@ getTMLEResponseFit <-
       mu.hat.cf <- t(mu.hat.cf)
     }
 
-    treatmentRows <- trt > 0
-
     mu.hat.1 <- mu.hat.obs * trt + mu.hat.cf * (1 - trt)
     mu.hat.0 <- mu.hat.obs * (1 - trt) + mu.hat.cf * trt
 
@@ -1700,7 +1691,7 @@ getTMLEResponseFit <-
             n.threads = n.threads
           )
         } else {
-          est <- getTMLEEstimates(
+          getTMLEEstimates(
             y.all[levelRows],
             trt[levelRows],
             weights,
