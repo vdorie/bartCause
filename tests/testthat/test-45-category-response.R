@@ -62,7 +62,7 @@ test_that("a two-category response under family = \"ordinal\" is the probit fit 
       family = "probit",
       seed = 3L
     )
-    for (response in list(quote(yb), quote(y12), quote(fb), quote(cb))) {
+    for (response in list(quote(yb), quote(y12), quote(fb))) {
       info <- paste(method, deparse(response))
       ordinal <- fitCat(
         response,
@@ -163,10 +163,9 @@ test_that("the two-category response is fit as probit by stan4bart", {
   )
   expect_identical(summary(ordinal)$estimates, summary(probit)$estimates)
   expect_true(bartCause:::responseIsBinary(ordinal))
-  ## a two-category factor or character response is binary there without a
-  ## family, as on the dbarts route, with a parametric part or a varying
-  ## intercept
-  for (response in list(quote(fb), quote(cb))) {
+  ## a two-category factor response is binary there without a family, as on
+  ## the dbarts route, with a parametric part or a varying intercept
+  for (response in list(quote(fb))) {
     binary <- fitCat(
       response,
       confounders = quote(x2),
@@ -427,16 +426,16 @@ test_that("a response given as a bare vector is read as one of data is", {
       ...
     )
   }
-  for (name in c("yf", "yc", "yl")) {
+  for (name in c("yf", "yl")) {
     fitted <- bare(get(name))
     expect_identical(fitted$fit.rsp$family, "probit", info = name)
     expect_true(bartCause:::responseIsBinary(fitted), info = name)
   }
-  ## with a parametric part, the stan4bart route reads it as a 0/1 response
+  ## with a parametric part, the stan4bart route reads a factor as a 0/1 response
   if (requireNamespace("stan4bart", quietly = TRUE)) {
     parametric <- x[, 1L, drop = FALSE]
     expect_identical(
-      bare(yc, parametric = parametric)$fit.rsp$family$family,
+      bare(yf, parametric = parametric)$fit.rsp$family$family,
       "binomial"
     )
   }
@@ -1027,5 +1026,76 @@ test_that("summary and extract read a fit made with combineChains = TRUE", {
   expect_identical(
     bartCause:::shapeAlong(together, together$mu.hat.obs),
     as.vector(extract(together$fit.rsp, "shape", combineChains = TRUE))
+  )
+})
+
+test_that("a response of two character values is refused on every route, and a factor, a logical and 0/1 are fit", {
+  ## the message names the response and writes both factor() calls and 0/1,
+  ## from the data's values in code point order
+  written <- function(name) {
+    paste0(
+      "the response must be binary, and a character response does not say which value is the success: ",
+      "write factor(",
+      name,
+      ", levels = c(\"yes\", \"no\")) if \"no\" is the success, or factor(",
+      name,
+      ", levels = c(\"no\", \"yes\")) if \"yes\" is, or 0/1"
+    )
+  }
+  routes <- list(
+    bart = list(),
+    glm = list(method.trt = "glm"),
+    none = list(method.trt = "none"),
+    p.weight = list(method.rsp = "p.weight"),
+    bcf = list(method.rsp = "bcf"),
+    ordinal = list(family = "ordinal"),
+    logistic = list(family = "logistic"),
+    probit = list(family = "probit")
+  )
+  for (route in names(routes)) {
+    expect_error(
+      do.call(fitCat, c(list(quote(cb)), routes[[route]]), quote = TRUE),
+      written("cb"),
+      fixed = TRUE,
+      info = route
+    )
+  }
+  ## an expression names itself, and a vector given outside data its argument
+  expect_error(
+    fitCat(quote(paste0(cb, ""))),
+    written("paste0(cb, \"\")"),
+    fixed = TRUE
+  )
+  ## the stan4bart route: a parametric part or a varying intercept
+  if (requireNamespace("stan4bart", quietly = TRUE)) {
+    expect_error(
+      fitCat(quote(cb), parametric = quote(x1)),
+      written("cb"),
+      fixed = TRUE
+    )
+    expect_error(
+      fitCat(quote(cb), group.by = quote(country)),
+      written("cb"),
+      fixed = TRUE
+    )
+  }
+  ## the same values as a factor, a logical and 0/1 fit, and the factor with
+  ## its second level the success is the 0/1 fit of it
+  catData$lb <- catData$yb == 1L
+  zeroOne <- fitCat(quote(yb), seed = 3L)
+  for (response in list(quote(fb), quote(lb))) {
+    fitted <- fitCat(response, seed = 3L)
+    expect_identical(
+      summary(fitted)$estimates,
+      summary(zeroOne)$estimates,
+      info = deparse(response)
+    )
+  }
+  ## a gaussian family reads no character response as binary: dbarts' own
+  ## refusal stands
+  expect_error(
+    fitCat(quote(cb), family = "gaussian"),
+    "cannot fit a character response",
+    fixed = TRUE
   )
 })

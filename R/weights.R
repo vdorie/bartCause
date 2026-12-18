@@ -112,7 +112,8 @@ resolveRowWeights <- function(matchedCall, argName, env) {
 
 ## Whether the response, on the rows modeled, is read as binary by dbarts when
 ## no family is given: a numeric response of 0s and 1s, a logical one, or a
-## factor of two levels or character of two values, which it fits by probit.
+## factor of two levels, which it fits by probit. A character response of two
+## values is refused before this is read.
 responseIsZeroOne <- function(matchedCall, env) {
   data <- if (!is.null(matchedCall[["data"]])) {
     eval(matchedCall[["data"]], env)
@@ -129,8 +130,7 @@ responseIsZeroOne <- function(matchedCall, env) {
   }
   if (
     is.logical(y) ||
-      (is.factor(y) && nlevels(y) == 2L) ||
-      (is.character(y) && length(unique(y[!is.na(y)])) == 2L)
+      (is.factor(y) && nlevels(y) == 2L)
   ) {
     return(TRUE)
   }

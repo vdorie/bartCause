@@ -26,7 +26,10 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     argument. Can be continuous, binary, or a count fit with
     \code{family = "nbinom"}. A response of two categories, such as a factor
     of two levels, is binary: the effect is on the chance of the second
-    category. Under \code{family = "ordinal"} such a response is fit by the
+    category. A character response of two values is refused, the message
+    writing the \code{factor} call that says which value is the success, since
+    the sort order, which depends on the locale, would otherwise decide.
+    Under \code{family = "ordinal"} such a response is fit by the
     probit model, which is the same model at two categories, so the fit
     reports family \code{"probit"}. A response of three or more categories,
     ordered or not, has no single treatment effect and is refused, as is

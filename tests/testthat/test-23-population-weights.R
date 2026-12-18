@@ -1452,19 +1452,42 @@ test_that("a name whose value is stats::gaussian says gaussian, as glm reads it"
   ))
 })
 
-test_that("a two-value character response is read as binary by the weights.rsp checks", {
+test_that("a two-value character response is refused, a factor or logical one is read as binary by the weights.rsp checks", {
   out <- rep(c(0, 1, 1), length.out = n)
   half <- ifelse(seq_len(n) == 7L, 0.5, 1)
   bdata <- pwData
   bdata$y <- ifelse(pwData$y > 1, "yes", "no")
-  expect_is(pwFit(weights.rsp = out, data = bdata), "bartcFit")
-  local({
-    noFit(NULL)
+  ## the refusal comes before the weights are read, whatever they are
+  for (weights in list(NULL, out, half)) {
     expect_error(
-      pwFit(weights.rsp = half, data = bdata),
-      "a 0/1 response is fit as a binary model"
+      if (is.null(weights)) {
+        pwFit(data = bdata)
+      } else {
+        pwFit(weights.rsp = weights, data = bdata)
+      },
+      paste0(
+        "the response must be binary, and a character response does not say which value is the success: ",
+        "write factor(y, levels = c(\"yes\", \"no\")) if \"no\" is the success, ",
+        "or factor(y, levels = c(\"no\", \"yes\")) if \"yes\" is, or 0/1"
+      ),
+      fixed = TRUE
     )
-  })
+  }
+  ## a factor or a logical of the same values is binary
+  fdata <- bdata
+  fdata$y <- factor(bdata$y, levels = c("no", "yes"))
+  ldata <- bdata
+  ldata$y <- bdata$y == "yes"
+  for (kind in list(fdata, ldata)) {
+    expect_is(pwFit(weights.rsp = out, data = kind), "bartcFit")
+    local({
+      noFit(NULL)
+      expect_error(
+        pwFit(weights.rsp = half, data = kind),
+        "a 0/1 response is fit as a binary model"
+      )
+    })
+  }
   ## three values are not binary: they are categories, refused before the
   ## weights are read
   bdata$y[1:2] <- c("maybe", "maybe")

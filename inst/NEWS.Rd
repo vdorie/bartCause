@@ -58,6 +58,13 @@
   }
   \subsection{USER-VISIBLE CHANGES}{
     \itemize{
+      \item \code{bartc} refuses a response of two character values on every
+            route, with a message that names the response and writes both
+            \code{factor()} calls and 0/1 from its values. The success had
+            been taken from the sort order, which depends on the locale, with
+            no message; 1.0-10 stopped on such a response. A factor (its
+            second level the success, as \code{glm}), a logical and 0/1 fit
+            as before.
       \item A call with a \code{parametric} part, or a \code{group.by} with
             \code{use.ranef = TRUE}, passes its \code{family} to
             \pkg{stan4bart}, which fits \code{"gaussian"} and a binomial with the
