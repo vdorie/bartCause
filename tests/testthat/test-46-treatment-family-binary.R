@@ -451,3 +451,49 @@ test_that("a name glm cannot resolve is refused as a family that is not binary",
     expect_false(grepl("was not found", refused, fixed = TRUE), info = family)
   }
 })
+
+heldGenerators <- list(
+  probit = dbarts::dbartsFamilies[["probit"]],
+  logistic = dbarts::dbartsFamilies[["logistic"]],
+  ordinal = dbarts::dbartsFamilies[["ordinal"]]
+)
+heldGaussianGenerator <- dbarts::dbartsFamilies[["gaussian"]]
+
+test_that("an uncalled dbarts family generator is read on the glm route as its string is", {
+  for (token in c("probit", "logistic", "ordinal")) {
+    string <- fit(
+      method.trt = "glm",
+      args.trt = list(family = token),
+      seed = 3L
+    )
+    spellings <- list(
+      heldGenerators[[token]],
+      call("[[", quote(heldGenerators), token),
+      call("$", quote(heldGenerators), as.name(token))
+    )
+    for (family in spellings) {
+      given <- fit(
+        method.trt = "glm",
+        args.trt = call("list", family = family),
+        seed = 3L
+      )
+      expect_identical(
+        given$p.score,
+        string$p.score,
+        info = paste(token, deparse(family)[1L])
+      )
+    }
+  }
+  for (family in list(
+    heldGaussianGenerator,
+    quote(heldGaussianGenerator),
+    quote(dbarts::dbartsFamilies$gaussian)
+  )) {
+    expect_match(
+      trtError(family, method.trt = "glm"),
+      binaryHint,
+      fixed = TRUE,
+      info = deparse(family)[1L]
+    )
+  }
+})

@@ -383,7 +383,12 @@ readGLMFamily <- function(family, evalEnv, shown = family) {
     return(list(fit = family, shown = shown))
   }
   if (is.function(family)) {
-    return(list(fit = checked(family()), shown = shown))
+    object <- family()
+    ## a dbarts family generator gives the instance, read by its token
+    if (inherits(object, "dbartsFamily")) {
+      return(readGLMFamily(object, evalEnv, shown = shown))
+    }
+    return(list(fit = checked(object), shown = shown))
   }
   if (inherits(family, "dbartsFamily")) {
     mapped <- translated(family@token)
