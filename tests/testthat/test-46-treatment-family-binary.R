@@ -388,3 +388,58 @@ test_that("a BART propensity model's family call that returns a string runs once
   expect_equal(stringCalls$n, 1L)
   expect_match(refused, binaryHint, fixed = TRUE)
 })
+
+heldOrdinal <- "ordinal"
+
+test_that("ordinal for a binary treatment is the probit model, on the BART and glm routes", {
+  for (method.trt in c("bart", "glm")) {
+    probit <- fit(
+      method.trt = method.trt,
+      args.trt = list(family = "probit"),
+      seed = 3L
+    )
+    for (family in list(
+      "ordinal",
+      if (method.trt == "bart") "ord" else "ordinal",
+      quote(ordinal()),
+      quote(ordinal),
+      quote(heldOrdinal),
+      dbarts::dbartsFamilies$ordinal(),
+      quote(dbarts::dbartsFamilies$ordinal())
+    )) {
+      info <- paste(method.trt, deparse(family)[1L])
+      ordinal <- fit(
+        method.trt = method.trt,
+        args.trt = call("list", family = family),
+        seed = 3L
+      )
+      expect_identical(ordinal$p.score, probit$p.score, info = info)
+    }
+  }
+  expect_equal(
+    family(
+      fit(
+        method.trt = "glm",
+        args.trt = list(family = "ordinal"),
+        seed = 3L
+      )$fit.trt
+    )$link,
+    "probit"
+  )
+})
+
+test_that("a family that is not binary stays refused, ordinal's neighbors included", {
+  for (method.trt in c("bart", "glm")) {
+    for (family in list(
+      if (method.trt == "bart") "nbinom" else "poisson",
+      "gaussian"
+    )) {
+      expect_match(
+        trtError(family, method.trt = method.trt),
+        binaryHint,
+        fixed = TRUE,
+        info = paste(method.trt, family)
+      )
+    }
+  }
+})

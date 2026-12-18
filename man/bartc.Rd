@@ -265,8 +265,9 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     \code{"logistic"} or \code{"probit"} (or the \pkg{dbarts} families of those
     names), which mean \code{binomial()} and \code{binomial("probit")}; a BART
     propensity model takes \code{"probit"}, \code{"logistic"} or
-    \code{binomial}. Any other family is refused with an error, before the
-    response model is fit.
+    \code{binomial}. On every route \code{"ordinal"} for this binary treatment
+    fits the probit model, as it does for a response of two categories. Any
+    other family is refused with an error, before the response model is fit.
     \code{args.rsp} and \code{args.trt} can be used to set parameters in a
     single fit, and will override other values. Each is a named list, written
     out in the call or held in a variable or an expression that evaluates to

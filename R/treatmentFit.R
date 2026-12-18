@@ -332,7 +332,8 @@ readBartFamily <- function(family, env) {
 }
 
 ## The family args.trt gives a glm fit, read once. The spellings the BART
-## propensity model reads, "logistic" and "probit", and dbarts's own family
+## propensity model reads, "logistic", "probit" and "ordinal" (the probit
+## model at two categories), and dbarts's own family
 ## objects of those tokens, name the model they name there; anything else is
 ## glm's to read, so base R's families, functions, calls and its own stops
 ## stand as they are, except that the treatment is binary and a family that is
@@ -345,7 +346,8 @@ readGLMFamily <- function(family, evalEnv, shown = family) {
     switch(
       token,
       logistic = quote(stats::binomial),
-      probit = quote(stats::binomial("probit")),
+      probit = ,
+      ordinal = quote(stats::binomial("probit")),
       NULL
     )
   }
@@ -359,7 +361,9 @@ readGLMFamily <- function(family, evalEnv, shown = family) {
     object
   }
   if (is.character(family)) {
-    if (length(family) == 1L && family %in% c("logistic", "probit")) {
+    if (
+      length(family) == 1L && family %in% c("logistic", "probit", "ordinal")
+    ) {
       return(list(fit = translated(family), shown = NULL))
     }
     ## as glm reads a name: a function of that name, called
@@ -381,6 +385,11 @@ readGLMFamily <- function(family, evalEnv, shown = family) {
   }
   if (!is.language(family)) {
     return(list(fit = checked(family), shown = shown))
+  }
+  ## a two-category ordinal model is the probit one, as for the response; glm
+  ## has no function of that name. A call is read by its name, not evaluated.
+  if (identical(bartTreatmentFamilyName(family, evalEnv), "ordinal")) {
+    return(list(fit = translated("ordinal"), shown = NULL))
   }
   ## any other expression is evaluated here once and its value goes into the
   ## fit; an error stands as it was raised
@@ -594,17 +603,20 @@ getBartTreatmentFit <- function(
   ## its value checked and given to the fit, and the expression put back in the
   ## fit's call afterward
   shownFamily <- NULL
-  ## stan4bart reads no "ordinal", so it is handed the probit model it is here
+  ## the treatment has two values, where a two-category ordinal model is the
+  ## probit one; stan4bart reads no "ordinal" and is handed it written out
   if (
-    bartMethod %in%
-      "stan4bart" &&
-      !is.null(extraArgs[["family"]]) &&
+    !is.null(extraArgs[["family"]]) &&
       identical(
         bartTreatmentFamilyName(extraArgs[["family"]], callingEnv),
         "ordinal"
       )
   ) {
-    extraArgs[["family"]] <- quote(binomial("probit"))
+    extraArgs[["family"]] <- if (bartMethod %in% "stan4bart") {
+      quote(binomial("probit"))
+    } else {
+      "probit"
+    }
   }
   if (!is.null(extraArgs[["family"]])) {
     read <- readBartFamily(extraArgs[["family"]], callingEnv)

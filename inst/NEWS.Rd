@@ -94,6 +94,8 @@
             binary families, before the response model is fit.
             \code{args.trt = list(family = gaussian)} had fit a linear
             probability model, whose scores can lie outside 0 to 1.
+            \code{args.trt = list(family = "ordinal")} fits the probit model
+            for a binary treatment on every route.
       \item Given propensity scores (\code{method.trt} a vector or matrix)
             outside 0 to 1 are refused, with an error that names the range
             found. Scores of exactly 0 and 1 are taken.
