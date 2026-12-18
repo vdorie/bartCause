@@ -594,6 +594,18 @@ getBartTreatmentFit <- function(
   ## its value checked and given to the fit, and the expression put back in the
   ## fit's call afterward
   shownFamily <- NULL
+  ## stan4bart reads no "ordinal", so it is handed the probit model it is here
+  if (
+    bartMethod %in%
+      "stan4bart" &&
+      !is.null(extraArgs[["family"]]) &&
+      identical(
+        bartTreatmentFamilyName(extraArgs[["family"]], callingEnv),
+        "ordinal"
+      )
+  ) {
+    extraArgs[["family"]] <- quote(binomial("probit"))
+  }
   if (!is.null(extraArgs[["family"]])) {
     read <- readBartFamily(extraArgs[["family"]], callingEnv)
     if (!is.null(read$shown)) {

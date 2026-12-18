@@ -267,7 +267,7 @@ test_that("population weights are refused by name", {
   binary$y <- as.numeric(binary$y > 1)
   expect_error(
     bartc(y, z, x1 + x2, data = binary, weights.rsp = w, verbose = FALSE),
-    "a 0/1 response is fit by probit BART, which takes weights.rsp of 0 or 1 only"
+    "a 0/1 response is fit as a binary model, which takes weights.rsp of 0 or 1 only"
   )
 })
 
@@ -1329,7 +1329,7 @@ test_that("a logical or two-level factor response is read as binary by the weigh
       noFit(NULL)
       expect_error(
         pwFit(weights.rsp = half, data = bdata),
-        "a 0/1 response is fit by probit BART",
+        "a 0/1 response is fit as a binary model",
         label = kind
       )
     })
@@ -1344,7 +1344,7 @@ test_that("a logical or two-level factor response is read as binary by the weigh
       weights.rsp = half,
       verbose = FALSE
     ),
-    "a 0/1 response is fit by probit BART"
+    "a 0/1 response is fit as a binary model"
   )
   expect_error(
     bartc(
@@ -1462,7 +1462,7 @@ test_that("a two-value character response is read as binary by the weights.rsp c
     noFit(NULL)
     expect_error(
       pwFit(weights.rsp = half, data = bdata),
-      "a 0/1 response is fit by probit BART"
+      "a 0/1 response is fit as a binary model"
     )
   })
   ## three values are not binary: they are categories, refused before the

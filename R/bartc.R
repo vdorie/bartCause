@@ -172,17 +172,6 @@ bartc <- function(
     stan4bartRoute,
     crossvalidate
   )
-  ## a propensity score model with a parametric part or a varying intercept is
-  ## fit by stan4bart, which reads no family: one it fits the same way is not
-  ## handed on, and any other is refused here
-  trtByStan4bart <- is.character(method.trt) &&
-    identical(method.trt[1L], "bart") &&
-    (!is.null(matchedCall[["parametric"]]) ||
-      (!is.null(matchedCall[["group.by"]]) && isTRUE(use.ranef)))
-  if (trtByStan4bart) {
-    refuseTreatmentFamilyOnStan4bart(matchedCall, args.trt, callingEnv)
-  }
-
   # the fits below get their own seeds, and dbarts reads seed = NA as a
   # retired spelling, so the forwarded call never carries this one
   if (!is.null(matchedCall[["seed"]])) {
@@ -270,7 +259,7 @@ bartc <- function(
       responseIsZeroOne(matchedCall, callingEnv)
   ) {
     stop(
-      "a 0/1 response is fit by probit BART, which takes weights.rsp of 0 or 1 only, having no weighted ",
+      "a 0/1 response is fit as a binary model, which takes weights.rsp of 0 or 1 only, having no weighted ",
       "form; counts of identical rows are written out as repeated rows, or fit with family = \"logistic\" ",
       "and weights.type = \"frequency\"; population weights go in 'weights', which weight the average of ",
       "the unit effects, with the variables they were built from among the confounders",
@@ -467,9 +456,6 @@ bartc <- function(
           args.trt,
           "args.trt"
         ))
-        if (trtByStan4bart && !is.null(treatmentCall[["family"]])) {
-          treatmentCall[["family"]] <- NULL
-        }
         ## a glm fit takes the arguments of glm, and the others of the list
         ## are dropped by the call's builder
         if (method.trt == "glm") {
@@ -647,8 +633,15 @@ bartc <- function(
       responseCall[["weights"]] <- matchedCall[["weights.rsp"]]
     }
   }
-  ## stan4bart reads no family, and one it fits the same way is not handed on
-  if (stan4bartRoute && !is.null(responseCall[["family"]])) {
+  ## stan4bart reads the family as written and follows the response without
+  ## one, which is what "auto" says
+  if (
+    stan4bartRoute &&
+      !is.null(responseCall[["family"]]) &&
+      (is.character(responseCall[["family"]]) ||
+        is.symbol(responseCall[["family"]])) &&
+      identical(familyToken(responseCall[["family"]], callingEnv), "auto")
+  ) {
     responseCall[["family"]] <- NULL
   }
   responseCall <- dropRngSeed(responseCall)

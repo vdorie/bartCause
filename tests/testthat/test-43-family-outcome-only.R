@@ -166,20 +166,213 @@ test_that("an argument bcf does not take is named in bcf's wording", {
   )
 })
 
-test_that("a family given with group.by that stan4bart fits as given is not named as unused", {
+## the two routes stan4bart fits: a varying intercept (group.by) and a
+## parametric part
+stan4bartForms <- list(
+  group.by = list(group.by = quote(country)),
+  parametric = list(parametric = quote(x1))
+)
+
+## a fit on the stan4bart route, with its warnings; the family and the rest as
+## a user writes them, quoted
+fitS4b <- function(response, form, ...) {
+  warned <- character()
+  result <- withCallingHandlers(
+    eval(
+      as.call(c(
+        list(
+          quote(bartCause::bartc),
+          response,
+          quote(z),
+          if (form == "parametric") quote(x2) else quote(x1 + x2),
+          data = quote(famData)
+        ),
+        modifyList(small, c(stan4bartForms[[form]], list(...)))
+      )),
+      parent.frame()
+    ),
+    warning = function(w) {
+      warned <<- c(warned, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }
+  )
+  list(fit = result, warned = warned)
+}
+
+## the family and link a stan4bart fit was made with
+fitsAs <- function(fit) paste(fit$family$family, fit$family$link)
+
+test_that("a family written for the response reaches stan4bart as written, on both routes", {
   skip_on_cran()
   skip_if_not_installed("stan4bart")
-  warned <- fitWarned(
-    group.by = quote(country),
-    family = "gaussian",
-    n.chains = 1L
-  )$warned
-  expect_equal(warned, character())
-  warned <- fitWarned(
-    group.by = quote(country),
-    family = "probit",
-    n.chains = 1L,
-    binary = TRUE
-  )$warned
-  expect_equal(warned, character())
+  binary <- list(
+    list(NULL, "binomial probit"),
+    list("auto", "binomial probit"),
+    list("probit", "binomial probit"),
+    list("logistic", "binomial logit"),
+    list(quote(binomial), "binomial logit"),
+    list(quote(binomial()), "binomial logit"),
+    list(quote(binomial("logit")), "binomial logit"),
+    list(quote(binomial("probit")), "binomial probit"),
+    list(quote(probit()), "binomial probit"),
+    list("gaussian", "gaussian identity")
+  )
+  for (form in names(stan4bartForms)) {
+    for (entry in binary) {
+      family <- entry[[1L]]
+      info <- paste(form, deparse(family))
+      given <- if (is.null(family)) list() else list(family = family)
+      made <- do.call(fitS4b, c(list(quote(yb), form), given), quote = TRUE)
+      expect_identical(made$warned, character(), info = info)
+      expect_identical(fitsAs(made$fit$fit.rsp), entry[[2L]], info = info)
+      ## the family is in the fit's call as written, not as a value; "auto"
+      ## says to follow the response, as no family does
+      expect_identical(
+        made$fit$fit.rsp$call$family,
+        if (identical(family, "auto")) NULL else family,
+        info = info
+      )
+    }
+    ## a continuous response
+    for (family in list("gaussian", quote(gaussian()), quote(gaussian))) {
+      info <- paste(form, deparse(family))
+      made <- fitS4b(quote(y), form, family = family)
+      expect_identical(made$warned, character(), info = info)
+      expect_identical(
+        fitsAs(made$fit$fit.rsp),
+        "gaussian identity",
+        info = info
+      )
+    }
+  }
+})
+
+test_that("the response's family in args.rsp governs on the stan4bart route", {
+  skip_on_cran()
+  skip_if_not_installed("stan4bart")
+  for (form in names(stan4bartForms)) {
+    made <- fitS4b(
+      quote(yb),
+      form,
+      family = "probit",
+      args.rsp = quote(list(family = "logistic"))
+    )
+    ## the call's family is the one named as not read
+    expect_identical(
+      made$warned,
+      "arguments not used: 'family' (args.rsp gives 'family', which governs in the response fit)",
+      info = form
+    )
+    expect_identical(fitsAs(made$fit$fit.rsp), "binomial logit", info = form)
+  }
+})
+
+test_that("a two-level ordinal response is the binary probit model on the stan4bart route", {
+  skip_on_cran()
+  skip_if_not_installed("stan4bart")
+  famData$fb <- factor(famData$yb, labels = c("no", "yes"))
+  for (form in names(stan4bartForms)) {
+    for (response in list(quote(yb), quote(fb))) {
+      for (given in list(
+        list(family = "ordinal"),
+        list(family = quote(ordinal())),
+        list(args.rsp = quote(list(family = "ordinal"))),
+        list(family = "logistic", args.rsp = quote(list(family = "ordinal")))
+      )) {
+        info <- paste(form, deparse(response), deparse(given))
+        made <- do.call(fitS4b, c(list(response, form), given), quote = TRUE)
+        expect_identical(made$warned, character(), info = info)
+        expect_identical(
+          fitsAs(made$fit$fit.rsp),
+          "binomial probit",
+          info = info
+        )
+        expect_identical(
+          made$fit$fit.rsp$call$family,
+          quote(binomial("probit")),
+          info = info
+        )
+      }
+    }
+  }
+})
+
+test_that("a family stan4bart cannot fit reaches its own refusal, before any fit", {
+  skip_on_cran()
+  skip_if_not_installed("stan4bart")
+  refusals <- list(
+    list("nbinom", "stan4bart cannot fit family \"nbinom\""),
+    list("student", "stan4bart cannot fit family \"student\""),
+    list(quote(poisson()), "stan4bart cannot fit family"),
+    list(quote(binomial("cloglog")), "stan4bart fits binomial with link"),
+    list(quote(gaussian(link = "log")), "stan4bart fits gaussian with link"),
+    list(quote(gaussian(sigma = fixed(1))), "prior_aux"),
+    list(quote(gaussian(sigma = chisq(3, 0.9))), "prior_aux")
+  )
+  for (form in names(stan4bartForms)) {
+    for (entry in refusals) {
+      info <- paste(form, deparse(entry[[1L]]))
+      made <- tryCatch(
+        fitS4b(quote(yb), form, family = entry[[1L]]),
+        error = conditionMessage
+      )
+      expect_true(is.character(made), info = info)
+      expect_match(made, entry[[2L]], fixed = TRUE, info = info)
+      ## the refusal is stan4bart's, not R's about an argument
+      expect_false(grepl("unused argument", made, fixed = TRUE), info = info)
+    }
+    ## the same refusal from args.rsp
+    expect_match(
+      tryCatch(
+        fitS4b(quote(yb), form, args.rsp = quote(list(family = "nbinom"))),
+        error = conditionMessage
+      ),
+      "stan4bart cannot fit family \"nbinom\"",
+      fixed = TRUE
+    )
+  }
+})
+
+test_that("args.trt's family reaches stan4bart's propensity model as written", {
+  skip_on_cran()
+  skip_if_not_installed("stan4bart")
+  for (form in names(stan4bartForms)) {
+    plain <- fitS4b(quote(yb), form)
+    expect_identical(fitsAs(plain$fit$fit.trt), "binomial probit", info = form)
+    for (entry in list(
+      list("probit", "binomial probit"),
+      list("logistic", "binomial logit"),
+      list(quote(binomial()), "binomial logit"),
+      list(quote(binomial("probit")), "binomial probit"),
+      list("ordinal", "binomial probit")
+    )) {
+      info <- paste(form, deparse(entry[[1L]]))
+      made <- fitS4b(
+        quote(yb),
+        form,
+        family = "gaussian",
+        args.trt = call("list", family = entry[[1L]])
+      )
+      expect_identical(made$warned, character(), info = info)
+      expect_identical(fitsAs(made$fit$fit.trt), entry[[2L]], info = info)
+      ## the response model keeps the call's own family
+      expect_identical(
+        fitsAs(made$fit$fit.rsp),
+        "gaussian identity",
+        info = info
+      )
+    }
+    ## the propensity model is binary, so a family that is not is refused
+    for (family in list(
+      "gaussian",
+      "nbinom",
+      quote(gaussian(sigma = fixed(1)))
+    )) {
+      expect_error(
+        fitS4b(quote(yb), form, args.trt = call("list", family = family)),
+        "but the treatment is binary",
+        info = paste(form, deparse(family))
+      )
+    }
+  }
 })

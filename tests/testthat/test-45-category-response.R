@@ -916,34 +916,6 @@ test_that("a weighted Student t fit draws new rows at weight 1, with or without 
   }
 })
 
-## stan4bart's refusal of a response family, for the form of the route and
-## the family it fits that response by
-stan4bartRefusal <- function(form, named, want) {
-  parametric <- form == "a parametric part"
-  paste0(
-    "bartc fits a model with ",
-    if (parametric) {
-      form
-    } else {
-      "a varying intercept (group.by, with use.ranef = TRUE)"
-    },
-    " by stan4bart, which fits a 0/1 response by probit and any other response by gaussian, ",
-    named,
-    ". Give family = \"",
-    want,
-    "\", or, to fit it by dbarts with method.rsp = \"bart\", ",
-    if (parametric) {
-      "move the parametric terms into the confounders"
-    } else {
-      "give use.ranef = FALSE, so that group.by enters as a fixed effect"
-    }
-  )
-}
-stan4bartForms <- list(
-  "a parametric part" = list(confounders = quote(x2), parametric = quote(x1)),
-  "a varying intercept" = list(group.by = quote(country))
-)
-
 test_that("a family the route fitting the response cannot fit is refused before any fit", {
   responses <- list(
     nbinom = quote(yn),
@@ -964,21 +936,6 @@ test_that("a family the route fitting the response cannot fit is refused before 
     response <- responses[[family]]
     named <- paste0("not family = \"", family, "\"")
     expect_identical(
-      refusedBy(
-        response,
-        family = family,
-        confounders = quote(x2),
-        parametric = quote(x1)
-      ),
-      stan4bartRefusal("a parametric part", named, "gaussian"),
-      info = family
-    )
-    expect_identical(
-      refusedBy(response, family = family, group.by = quote(country)),
-      stan4bartRefusal("a varying intercept", named, "gaussian"),
-      info = family
-    )
-    expect_identical(
       refusedBy(response, family = family, method.rsp = "bcf"),
       paste0(
         "method.rsp = \"bcf\" fits a continuous or binary response only, ",
@@ -998,16 +955,7 @@ test_that("a family the route fitting the response cannot fit is refused before 
       info = family
     )
   }
-  ## a family given in args.rsp, or as a call, is read the same way
-  expect_match(
-    refusedBy(
-      quote(yn),
-      args.rsp = list(family = "nbinom"),
-      group.by = quote(country)
-    ),
-    "not family = \"nbinom\"",
-    fixed = TRUE
-  )
+  ## a family given as a call is read the same way
   expect_match(
     refusedBy(quote(yn), family = quote(poisson()), method.rsp = "bcf"),
     "not family = \"poisson\"",
@@ -1031,208 +979,6 @@ test_that("a family the route fitting the response cannot fit is refused before 
     fitCat(quote(yb), family = "logistic", method.rsp = "bcf"),
     "bartcFit"
   )
-})
-
-test_that("stan4bart fits a 0/1 response by probit and any other by gaussian, and refuses any other family", {
-  refusedBy <- function(response, ...) {
-    printed <- capture.output(
-      refused <- tryCatch(
-        fitCat(response, verbose = TRUE, ...),
-        error = conditionMessage
-      )
-    )
-    expect_identical(printed, character())
-    refused
-  }
-  ## a 0/1 response: logistic, binomial with any link but probit, and gaussian
-  binaryRefused <- list(
-    "logistic",
-    quote(binomial),
-    quote(binomial()),
-    quote(stats::binomial()),
-    quote(binomial(link = "logit")),
-    quote(binomial("cloglog")),
-    binomial(),
-    "gaussian",
-    quote(gaussian()),
-    quote(stats::gaussian)
-  )
-  ## any other response: probit in any spelling, and gaussian with an argument
-  continuousRefused <- list(
-    "probit",
-    quote(binomial("probit")),
-    quote(probit()),
-    quote(gaussian(link = "log")),
-    quote(stats::gaussian("log")),
-    quote(gaussian(sigma = fixed(1))),
-    "logistic",
-    stats::gaussian("log")
-  )
-  for (form in names(stan4bartForms)) {
-    for (family in binaryRefused) {
-      named <- paste0("not family = ", bartCause:::familyLabel(family))
-      expect_identical(
-        do.call(
-          refusedBy,
-          c(list(quote(yb), family = family), stan4bartForms[[form]]),
-          quote = TRUE
-        ),
-        stan4bartRefusal(form, named, "probit"),
-        info = paste(form, named)
-      )
-    }
-    for (family in continuousRefused) {
-      named <- paste0("not family = ", bartCause:::familyLabel(family))
-      expect_identical(
-        do.call(
-          refusedBy,
-          c(list(quote(y), family = family), stan4bartForms[[form]]),
-          quote = TRUE
-        ),
-        stan4bartRefusal(form, named, "gaussian"),
-        info = paste(form, named)
-      )
-    }
-    ## dbarts' gaussian family with a fixed sigma, held in a variable
-    sigmaFixed <- dbarts::dbartsFamilies$gaussian(
-      sigma = dbarts::dbartsPriors$fixed(1)
-    )
-    expect_identical(
-      do.call(
-        refusedBy,
-        c(list(quote(y), family = quote(sigmaFixed)), stan4bartForms[[form]]),
-        quote = TRUE
-      ),
-      stan4bartRefusal(form, "not family = sigmaFixed", "gaussian"),
-      info = form
-    )
-    ## args.rsp, which governs, is read the same way
-    expect_identical(
-      do.call(
-        refusedBy,
-        c(
-          list(
-            quote(yb),
-            family = "probit",
-            args.rsp = quote(list(family = "logistic"))
-          ),
-          stan4bartForms[[form]]
-        ),
-        quote = TRUE
-      ),
-      stan4bartRefusal(form, "not family = \"logistic\"", "probit"),
-      info = form
-    )
-    ## the propensity score model is binary, so it takes probit alone
-    parametric <- form == "a parametric part"
-    for (family in list("logistic", quote(binomial()), "gaussian")) {
-      named <- paste0("not family = ", bartCause:::familyLabel(family))
-      expect_identical(
-        do.call(
-          refusedBy,
-          c(
-            list(quote(y), args.trt = call("list", family = family)),
-            stan4bartForms[[form]]
-          ),
-          quote = TRUE
-        ),
-        paste0(
-          "bartc fits the propensity score model with ",
-          if (parametric) {
-            form
-          } else {
-            "a varying intercept (group.by, with use.ranef = TRUE)"
-          },
-          " by stan4bart, which fits it by probit, ",
-          named,
-          " in args.trt. Give family = ",
-          "\"probit\" in args.trt, or, to fit it by dbarts, ",
-          if (parametric) {
-            "move the parametric terms into the confounders"
-          } else {
-            "give use.ranef = FALSE, so that group.by enters as a fixed effect"
-          }
-        ),
-        info = paste(form, named)
-      )
-    }
-  }
-
-  ## a family stan4bart fits as given is the fit without one, and is not
-  ## reported as unused
-  skip_if_not_installed("stan4bart")
-  quiet <- function(...) {
-    fit <- expect_silent(do.call(fitCat, list(...), quote = TRUE))
-    summary(fit)$estimates
-  }
-  binaryAccepted <- list(
-    "auto",
-    "probit",
-    quote(binomial("probit")),
-    quote(binomial(link = probit)),
-    quote(stats::binomial(link = "probit")),
-    binomial("probit"),
-    quote(probit())
-  )
-  continuousAccepted <- list(
-    "auto",
-    "gaussian",
-    quote(gaussian()),
-    quote(stats::gaussian()),
-    quote(gaussian),
-    stats::gaussian(),
-    quote(gaussian(link = "identity")),
-    quote(stats::gaussian("identity"))
-  )
-  for (form in names(stan4bartForms)) {
-    plain <- do.call(
-      quiet,
-      c(list(quote(yb), seed = 3L), stan4bartForms[[form]]),
-      quote = TRUE
-    )
-    for (family in binaryAccepted) {
-      expect_identical(
-        do.call(
-          quiet,
-          c(
-            list(quote(yb), family = family, seed = 3L),
-            stan4bartForms[[form]]
-          ),
-          quote = TRUE
-        ),
-        plain,
-        info = paste(form, bartCause:::familyLabel(family))
-      )
-    }
-    expect_identical(
-      do.call(
-        quiet,
-        c(
-          list(quote(yb), args.trt = quote(list(family = "probit")), seed = 3L),
-          stan4bartForms[[form]]
-        ),
-        quote = TRUE
-      ),
-      plain,
-      info = form
-    )
-    plain <- do.call(
-      quiet,
-      c(list(quote(y), seed = 3L), stan4bartForms[[form]]),
-      quote = TRUE
-    )
-    for (family in continuousAccepted) {
-      expect_identical(
-        do.call(
-          quiet,
-          c(list(quote(y), family = family, seed = 3L), stan4bartForms[[form]]),
-          quote = TRUE
-        ),
-        plain,
-        info = paste(form, bartCause:::familyLabel(family))
-      )
-    }
-  }
 })
 
 test_that("summary and extract read a fit made with combineChains = TRUE", {

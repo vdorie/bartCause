@@ -110,172 +110,9 @@ offRouteFamily <- function(family, env) {
   NULL
 }
 
-## A family as given, written for a message: a string quoted, an expression as
-## written, a family object by its family and link.
-familyLabel <- function(family) {
-  if (is.character(family) && length(family) == 1L) {
-    return(paste0("\"", family, "\""))
-  }
-  if (is.language(family)) {
-    return(paste(deparse(family, width.cutoff = 500L), collapse = " "))
-  }
-  if (inherits(family, "dbartsFamily")) {
-    return(paste0("\"", methods::slot(family, "token"), "\""))
-  }
-  if (inherits(family, "family")) {
-    return(paste0(family$family, "(link = \"", family$link, "\")"))
-  }
-  "a function"
-}
-
-## What the stan4bart route reads a family as: NULL for none or "auto",
-## "probit" for binomial with the probit link in any spelling, "gaussian" for
-## plain gaussian, and "other" for anything else, including binomial with any
-## other link and gaussian with an argument. stan4bart fits the probit link
-## only, so a logistic family is refused; its logistic family, once it has one,
-## lifts this for the logit link.
-stan4bartRouteFamily <- function(family, env) {
-  if (is.null(family)) {
-    return(NULL)
-  }
-  if (is.call(family) && identical(family[[1L]], quote(quote))) {
-    family <- family[[2L]]
-  }
-  probitLink <- function(link) {
-    if (is.symbol(link)) {
-      link <- as.character(link)
-    }
-    if (inherits(link, "link-glm")) {
-      link <- link$name
-    }
-    identical(link, "probit")
-  }
-  if (is.character(family)) {
-    token <- familyToken(family, env)
-    if (identical(token, "auto")) {
-      return(NULL)
-    }
-    return(
-      if (!is.na(token) && token %in% c("probit", "gaussian")) {
-        token
-      } else {
-        "other"
-      }
-    )
-  }
-  if (inherits(family, "dbartsFamily")) {
-    token <- methods::slot(family, "token")
-    return(
-      if (
-        token %in%
-          c("probit", "gaussian") &&
-          length(methods::slot(family, "settings")) == 0L
-      ) {
-        token
-      } else {
-        "other"
-      }
-    )
-  }
-  if (inherits(family, "family")) {
-    if (
-      identical(family$family, "gaussian") && identical(family$link, "identity")
-    ) {
-      return("gaussian")
-    }
-    if (
-      identical(family$family, "binomial") && identical(family$link, "probit")
-    ) {
-      return("probit")
-    }
-    return("other")
-  }
-  if (is.function(family)) {
-    if (
-      identical(family, stats::gaussian) ||
-        identical(family, dbarts::dbartsFamilies[["gaussian"]])
-    ) {
-      return("gaussian")
-    }
-    if (identical(family, dbarts::dbartsFamilies[["probit"]])) {
-      return("probit")
-    }
-    return("other")
-  }
-  if (is.symbol(family)) {
-    value <- tryCatch(eval(family, env), error = function(e) NULL)
-    if (is.null(value) || is.language(value)) {
-      return(stan4bartRouteFamily(as.character(family), env))
-    }
-    return(stan4bartRouteFamily(value, env))
-  }
-  if (is.call(family)) {
-    fn <- family[[1L]]
-    if (
-      is.call(fn) &&
-        (identical(fn[[1L]], quote(`::`)) || identical(fn[[1L]], quote(`:::`)))
-    ) {
-      fn <- fn[[3L]]
-    }
-    if (identical(fn, quote(probit))) {
-      return(if (length(family) == 1L) "probit" else "other")
-    }
-    ## read as stats::gaussian reads it, so dbarts' gaussian(sigma = ) fails to
-    ## match and is refused
-    if (identical(fn, quote(gaussian))) {
-      matched <- tryCatch(
-        match.call(stats::gaussian, family),
-        error = function(e) NULL
-      )
-      if (is.null(matched)) {
-        return("other")
-      }
-      link <- matched[["link"]]
-      if (is.null(link)) {
-        return("gaussian")
-      }
-      if (is.call(link)) {
-        link <- tryCatch(eval(link, env), error = function(e) NULL)
-      }
-      if (is.symbol(link)) {
-        link <- as.character(link)
-      }
-      if (inherits(link, "link-glm")) {
-        link <- link$name
-      }
-      return(if (identical(link, "identity")) "gaussian" else "other")
-    }
-    if (identical(fn, quote(binomial))) {
-      matched <- tryCatch(
-        match.call(stats::binomial, family),
-        error = function(e) NULL
-      )
-      if (is.null(matched) || is.null(matched[["link"]])) {
-        return("other")
-      }
-      link <- matched[["link"]]
-      if (is.call(link)) {
-        link <- tryCatch(eval(link, env), error = function(e) NULL)
-      } else if (is.symbol(link) && !identical(link, quote(probit))) {
-        link <- tryCatch(eval(link, env), error = function(e) link)
-      }
-      return(if (probitLink(link)) "probit" else "other")
-    }
-    value <- tryCatch(eval(family, env), error = function(e) NULL)
-    if (is.function(value)) {
-      value <- tryCatch(value(), error = function(e) NULL)
-    }
-    if (inherits(value, c("family", "dbartsFamily"))) {
-      return(stan4bartRouteFamily(value, env))
-    }
-  }
-  "other"
-}
-
 ## The refusal, before any fit, of a response family that the route fitting
 ## the response cannot fit: bcf and the crossvalidation of the response fit a
-## continuous or a binary response only, and stan4bart (a parametric part, or a
-## varying intercept) a 0/1 response by probit and any other by gaussian.
+## continuous or a binary response only.
 refuseFamilyOffRoute <- function(
   matchedCall,
   args.rsp,
@@ -284,37 +121,11 @@ refuseFamilyOffRoute <- function(
   stan4bartRoute,
   crossvalidate
 ) {
-  given <- givenResponseFamily(matchedCall, args.rsp)
+  ## stan4bart reads the family itself and refuses one it cannot fit
   if (stan4bartRoute) {
-    read <- stan4bartRouteFamily(given, env)
-    if (is.null(read)) {
-      return(invisible(NULL))
-    }
-    want <- if (responseIsZeroOne(matchedCall, env)) "probit" else "gaussian"
-    if (read == want) {
-      return(invisible(NULL))
-    }
-    parametric <- !is.null(matchedCall[["parametric"]])
-    stop(
-      "bartc fits a model with ",
-      if (parametric) {
-        "a parametric part"
-      } else {
-        "a varying intercept (group.by, with use.ranef = TRUE)"
-      },
-      " by stan4bart, which fits a 0/1 response by probit and any other response by gaussian, not family = ",
-      familyLabel(given),
-      ". Give family = \"",
-      want,
-      "\", or, to fit it by dbarts with method.rsp = \"bart\", ",
-      if (parametric) {
-        "move the parametric terms into the confounders"
-      } else {
-        "give use.ranef = FALSE, so that group.by enters as a fixed effect"
-      },
-      call. = FALSE
-    )
+    return(invisible(NULL))
   }
+  given <- givenResponseFamily(matchedCall, args.rsp)
   family <- offRouteFamily(given, env)
   if (is.null(family)) {
     return(invisible(NULL))
@@ -338,36 +149,6 @@ refuseFamilyOffRoute <- function(
     )
   }
   invisible(NULL)
-}
-
-## The refusal, before any fit, of a family in args.trt that a propensity
-## score model fit by stan4bart (a parametric part, or a varying intercept)
-## cannot fit: it fits the binary treatment by probit.
-refuseTreatmentFamilyOnStan4bart <- function(matchedCall, args.trt, env) {
-  given <- argsListFamily(matchedCall[["args.trt"]], args.trt)
-  read <- stan4bartRouteFamily(given, env)
-  if (is.null(read) || read == "probit") {
-    return(invisible(NULL))
-  }
-  parametric <- !is.null(matchedCall[["parametric"]])
-  stop(
-    "bartc fits the propensity score model with ",
-    if (parametric) {
-      "a parametric part"
-    } else {
-      "a varying intercept (group.by, with use.ranef = TRUE)"
-    },
-    " by stan4bart, which fits it by probit, not family = ",
-    familyLabel(given),
-    " in args.trt. Give family = ",
-    "\"probit\" in args.trt, or, to fit it by dbarts, ",
-    if (parametric) {
-      "move the parametric terms into the confounders"
-    } else {
-      "give use.ranef = FALSE, so that group.by enters as a fixed effect"
-    },
-    call. = FALSE
-  )
 }
 
 ## The response as written, over every row; NULL where it cannot be read here
@@ -487,9 +268,10 @@ categoryResponseMessage <- function(categories, ordered, name) {
 ## three or more, or under family = "multinomial", before any model is fit;
 ## at two under family = "ordinal", fit by dbarts's probit model, which is the
 ## same model there, of the response coded 0/1 by its second category, the
-## family taken out of the call and of args.rsp. stan4bart, which reads no
-## factor response, is given a two-category factor or character response so
-## coded under any binary family ('stan4bart'). A matrix response is refused.
+## family taken out of the call and of args.rsp (stan4bart is given
+## binomial("probit") in its place, which it reads). stan4bart, which reads no
+## factor response as bartc codes it, is given a two-category factor or
+## character response so coded under any binary family ('stan4bart'). A matrix response is refused.
 ## Returns the call and the environment to read it in, and the value of
 ## args.rsp where it is not written as a list() call and the family is taken
 ## out of it; a list() call is not evaluated here. args.rsp's family governs in
@@ -621,6 +403,10 @@ categoryResponseCall <- function(
   }
   if (!is.null(result$call[["family"]])) {
     result$call[["family"]] <- NULL
+  }
+  ## stan4bart reads no "ordinal", so it is handed the probit model it is here
+  if (stan4bart) {
+    result$call[["family"]] <- quote(binomial("probit"))
   }
   if (argsWritten && "family" %in% names(argsExpr)) {
     argsExpr[["family"]] <- NULL
