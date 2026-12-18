@@ -813,3 +813,91 @@ test_that("each draw of a counted Student t fit has its own sigma and nu, in eit
     expect_identical(got, want, info = paste("combineChains =", combine))
   }
 })
+
+## the session's tables, emptied and read through the package, with the number
+## of tables built counted
+sessionTables <- function() bartCause:::studentTableCache
+emptySessionTables <- function() {
+  rm(list = ls(sessionTables(), all.names = TRUE), envir = sessionTables())
+}
+countBuilds <- function(code) {
+  builds <- 0L
+  built <- bartCause:::studentFractionTable
+  testthat::with_mocked_bindings(
+    code,
+    studentFractionTable = function(nu, f) {
+      builds <<- builds + 1L
+      built(nu, f)
+    },
+    .package = "bartCause"
+  )
+  builds
+}
+
+test_that("tables last the session: a second call builds none and draws the same", {
+  emptySessionTables()
+  on.exit(emptySessionTables())
+  n <- 20L
+  nu <- rep(c(3, 30), length.out = n)
+  counts <- c(0.25, 1.25, 2.5, 4)
+  ev <- matrix(0, n, 4L)
+  noise <- function() {
+    set.seed(5)
+    bartCause:::countedStudentNoise(ev, rep(1, n), nu, counts)
+  }
+  cold <- noise()
+  expect_length(ls(sessionTables()), 4L)
+  warm <- NULL
+  expect_identical(countBuilds(warm <- noise()), 0L)
+  expect_identical(warm, cold)
+  emptySessionTables()
+  cleared <- NULL
+  expect_identical(countBuilds(cleared <- noise()), 4L)
+  expect_identical(cleared, cold)
+})
+
+test_that("a second extract on a fit reuses the tables and draws the same", {
+  emptySessionTables()
+  on.exit(emptySessionTables())
+  set.seed(3)
+  n <- 60L
+  d <- data.frame(x1 = rnorm(n), x2 = rnorm(n))
+  d$z <- rbinom(n, 1, plogis(d$x1))
+  d$y <- d$x1 + d$z + rt(n, 3)
+  d$count <- c(1.5, 2.25, 1, 0.5, 3)[rep_len(1:5, n)]
+  fit <- suppressWarnings(bartc(
+    y,
+    z,
+    x1 + x2,
+    data = d,
+    family = "student",
+    weights.rsp = count,
+    weights.type = "frequency",
+    n.samples = 20L,
+    n.burn = 10L,
+    n.chains = 2L,
+    n.trees = 10L,
+    n.threads = 1L,
+    verbose = FALSE,
+    seed = 4
+  ))
+  pate <- function() {
+    set.seed(7)
+    extract(fit, "pate")
+  }
+  first <- NULL
+  expect_gt(countBuilds(first <- pate()), 0L)
+  second <- NULL
+  expect_identical(countBuilds(second <- pate()), 0L)
+  expect_identical(second, first)
+  emptySessionTables()
+  third <- NULL
+  expect_gt(countBuilds(third <- pate()), 0L)
+  expect_identical(third, first)
+  ## nothing of the cache is carried by the fit
+  expect_false(any(vapply(
+    fit,
+    function(part) identical(part, sessionTables()),
+    logical(1L)
+  )))
+})

@@ -1015,11 +1015,10 @@ extractBartcFit <-
           ## dbarts draws a row of counts as one of its units; inside an
           ## average the row is the average of its units, drawn here at each
           ## draw's sigma and degrees of freedom (countedStudentDraws), the
-          ## tables of the counts' fractions built once for both
-          tables <- new.env(parent = emptyenv())
+          ## tables of the counts' fractions built once for the session
           drawn <- list(
-            y.obs = countedStudentDraws(object, mu.hat.obs, tables),
-            y.cf = countedStudentDraws(object, mu.hat.cf, tables)
+            y.obs = countedStudentDraws(object, mu.hat.obs),
+            y.cf = countedStudentDraws(object, mu.hat.cf)
           )
         } else {
           drawn <- dbartsOutcomeDraws(object)

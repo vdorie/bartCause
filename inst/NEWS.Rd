@@ -45,7 +45,8 @@
             freedom. A count that is not a whole number, such as 2.5 or 0.25,
             is drawn the same way with a fraction of a person, so that rows
             whose counts add to \eqn{w} are drawn as one row of count
-            \eqn{w}. A count, hurdle or Student t response is fit
+            \eqn{w}. The distribution of each fraction is computed once and
+            kept for the R session, about 34 KB each. A count, hurdle or Student t response is fit
             with \code{method.rsp = "bart"}, \code{"tmle"} or
             \code{"p.weight"}, without a \code{parametric} part, a varying
             intercept or \code{crossvalidate} of the response model.

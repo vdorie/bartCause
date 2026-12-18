@@ -15,12 +15,8 @@
 ## last): each is ev plus its row's noise (countedStudentNoise), at the sigma
 ## and degrees of freedom of the same posterior draw. 'tables' caches the
 ## fractions' tables, so that one environment passed to several calls builds
-## each table once.
-countedStudentDraws <- function(
-  object,
-  ev,
-  tables = new.env(parent = emptyenv())
-) {
+## each table once; by default it is the session's cache.
+countedStudentDraws <- function(object, ev, tables = studentTableCache) {
   dims <- dim(ev)
   n.obs <- dims[length(dims)]
   n.draws <- length(ev) %/% n.obs
@@ -45,7 +41,7 @@ countedStudentNoise <- function(
   sigma,
   nu,
   w,
-  tables = new.env(parent = emptyenv())
+  tables = studentTableCache
 ) {
   dims <- dim(ev)
   n.draws <- length(ev) %/% dims[length(dims)]
@@ -134,6 +130,12 @@ countedStudentNoise <- function(
 ## 4e-9 at 1e140, within 1e-7 in probability throughout. At and above this
 ## count the table's frequencies stay finite at every nu above 1e-300.
 studentLimitCount <- 1e-150
+
+## The tables of the session, kept until it ends and never saved with a fit. A
+## table is a function of its degrees of freedom and fraction alone and
+## building one draws no random numbers, so reading it from here changes no
+## draw. It has no size cap and nothing leaves it.
+studentTableCache <- new.env(parent = emptyenv())
 
 ## The table of studentFractionTable(nu, f) held in the environment 'tables',
 ## built there the first time it is asked for.
