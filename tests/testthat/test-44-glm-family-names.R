@@ -63,11 +63,11 @@ test_that("what glm reads by itself is left as it is", {
   )
 })
 
-test_that("a name glm does not read keeps glm's stop", {
+test_that("a name glm does not read is refused as not binary", {
   for (family in c("logit", "auto", "Binomial")) {
     expect_error(
       fitTrt(call("list", family = family)),
-      "not found",
+      "but the treatment is binary",
       info = family
     )
   }

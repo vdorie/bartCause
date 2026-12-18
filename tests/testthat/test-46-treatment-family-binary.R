@@ -443,3 +443,12 @@ test_that("a family that is not binary stays refused, ordinal's neighbors includ
     }
   }
 })
+
+test_that("a name glm cannot resolve is refused as a family that is not binary", {
+  for (family in c("nbinom", "student", "multinomial", "ord")) {
+    refused <- trtError(family, method.trt = "glm")
+    expect_match(refused, binaryHint, fixed = TRUE, info = family)
+    expect_match(refused, "\"ordinal\"", fixed = TRUE, info = family)
+    expect_false(grepl("was not found", refused, fixed = TRUE), info = family)
+  }
+})

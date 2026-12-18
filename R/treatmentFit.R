@@ -204,7 +204,7 @@ refuseNonBinaryFamily <- function(name, bart) {
       if (bart) {
         "\"probit\" or \"logistic\""
       } else {
-        "\"probit\", \"logistic\", binomial or quasibinomial"
+        "\"probit\", \"logistic\", \"ordinal\", binomial or quasibinomial"
       }
     ),
     call. = FALSE
@@ -367,6 +367,15 @@ readGLMFamily <- function(family, evalEnv, shown = family) {
       return(list(fit = translated(family), shown = NULL))
     }
     ## as glm reads a name: a function of that name, called
+    ## a name glm cannot resolve to a function, a dbarts family's included, is
+    ## not a binary family
+    if (
+      length(family) == 1L &&
+        !is.na(family) &&
+        !exists(family, mode = "function", envir = evalEnv)
+    ) {
+      refuseNonBinaryFamily(family, bart = FALSE)
+    }
     if (length(family) == 1L && !is.na(family)) {
       object <- get(family, mode = "function", envir = evalEnv)()
       return(list(fit = checked(object), shown = shown))
