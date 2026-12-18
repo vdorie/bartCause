@@ -204,7 +204,7 @@ refuseNonBinaryFamily <- function(name, bart) {
       if (bart) {
         "\"probit\" or \"logistic\""
       } else {
-        "\"probit\", \"logistic\", \"ordinal\", binomial or quasibinomial"
+        "\"probit\", \"logistic\", binomial or quasibinomial"
       }
     ),
     call. = FALSE
