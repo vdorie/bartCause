@@ -271,7 +271,8 @@ categoryResponseMessage <- function(categories, ordered, name) {
 ## family taken out of the call and of args.rsp (stan4bart is given
 ## binomial("probit") in its place, which it reads). stan4bart, which reads no
 ## factor response as bartc codes it, is given a two-category factor or
-## character response so coded under any binary family ('stan4bart'). A matrix response is refused.
+## character response so coded under any binary family ('stan4bart'). A
+## matrix response is refused.
 ## Returns the call and the environment to read it in, and the value of
 ## args.rsp where it is not written as a list() call and the family is taken
 ## out of it; a list() call is not evaluated here. args.rsp's family governs in
