@@ -61,10 +61,15 @@
   \subsection{USER-VISIBLE CHANGES}{
     \itemize{
       \item A call with a \code{parametric} part, or a \code{group.by} with
-            \code{use.ranef = TRUE}, that names a family other than the one
-            \pkg{stan4bart} fits used to run, and now stops. For example,
-            \code{family = "logistic"} with a 0/1 response used to fit probit;
-            now it is refused before any fit.
+            \code{use.ranef = TRUE}, passes its \code{family} to
+            \pkg{stan4bart}, which fits \code{"gaussian"} and a binomial with the
+            probit or logit link, and stops on a family it cannot fit, such as
+            \code{"nbinom"}. Version 1.0-10 dropped the family without a
+            word and fit probit to a 0/1 response, so \code{family =
+            "logistic"} fit probit. \code{args.trt}'s family reaches the
+            propensity model the same way, and a response of two categories
+            under \code{family = "ordinal"} is fit there as
+            \code{binomial("probit")}. This needs \pkg{stan4bart} 0.0-14 or later.
       \item \code{family} in a \code{bartc} call sets the response model only.
             It went to the propensity model as well, which fit a gaussian
             forest to the 0/1 treatment under \code{family = "gaussian"}, a

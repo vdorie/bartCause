@@ -45,12 +45,15 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     refused, before any fit, with \code{method.rsp = "bcf"} or
     \code{crossvalidate} of the response model. A \code{parametric} part, or a
     \code{group.by} with \code{use.ranef = TRUE}, is fit by
-    \pkg{stan4bart}, which fits a 0/1 response by probit and any other
-    response by gaussian. There, a family is refused before any fit unless it
-    is that one: \code{"probit"} or \code{binomial("probit")} for a 0/1
-    response, \code{"gaussian"} or \code{gaussian()} for any other, or
-    \code{"auto"}. The same holds for the propensity score model, which takes
-    a family in \code{args.trt} of \code{"probit"} alone there.
+    \pkg{stan4bart}, which is given the family as written: \code{"gaussian"},
+    or a binomial with the probit or logit link (\code{"probit"},
+    \code{"logistic"}, \code{binomial("probit")}, \code{binomial()}). With no
+    family it fits a 0/1 response by probit and any other response by
+    gaussian. A family it cannot fit, such as \code{"nbinom"} or
+    \code{"student"}, stops with its own message. A response of two
+    categories under \code{family = "ordinal"} is fit there as
+    \code{binomial("probit")}. The propensity score model there takes the
+    family in \code{args.trt} the same way, probit or logistic.
   }
   \item{treatment}{
     A vector of the binary treatment variable, or a reference to \code{data}.
