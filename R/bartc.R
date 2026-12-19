@@ -846,6 +846,11 @@ bartc <- function(
     result$seed <- .GlobalEnv$.Random.seed
   }
 
+  ## a counted Student t fit carries a marker for its tables (studentTablesOf)
+  if (responseIsStudent(result) && responseFitWeightsAreCounts(result)) {
+    result[["studentMarker"]] <- new.env(parent = emptyenv())
+  }
+
   class(result) <- "bartcFit"
   result
 }

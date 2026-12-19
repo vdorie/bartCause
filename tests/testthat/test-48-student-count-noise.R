@@ -814,11 +814,18 @@ test_that("each draw of a counted Student t fit has its own sigma and nu, in eit
   }
 })
 
-## the session's tables, emptied and read through the package, with the number
-## of tables built counted
-sessionTables <- function() bartCause:::studentTableCache
-emptySessionTables <- function() {
-  rm(list = ls(sessionTables(), all.names = TRUE), envir = sessionTables())
+## the tables a fit holds, read through the package, and the number of tables
+## built, counted
+registry <- function() bartCause:::studentTableRegistry
+nReg <- function() length(ls(registry(), all.names = TRUE))
+## collect what earlier tests left, then count what the registry holds
+startRegistry <- function() {
+  invisible(gc())
+  nReg()
+}
+tablesHeld <- function(fit) {
+  tables <- bartCause:::studentTablesOf(fit)
+  length(ls(tables, all.names = TRUE))
 }
 countBuilds <- function(code) {
   builds <- 0L
@@ -834,38 +841,14 @@ countBuilds <- function(code) {
   builds
 }
 
-test_that("tables last the session: a second call builds none and draws the same", {
-  emptySessionTables()
-  on.exit(emptySessionTables())
-  n <- 20L
-  nu <- rep(c(3, 30), length.out = n)
-  counts <- c(0.25, 1.25, 2.5, 4)
-  ev <- matrix(0, n, 4L)
-  noise <- function() {
-    set.seed(5)
-    bartCause:::countedStudentNoise(ev, rep(1, n), nu, counts)
-  }
-  cold <- noise()
-  expect_length(ls(sessionTables()), 4L)
-  warm <- NULL
-  expect_identical(countBuilds(warm <- noise()), 0L)
-  expect_identical(warm, cold)
-  emptySessionTables()
-  cleared <- NULL
-  expect_identical(countBuilds(cleared <- noise()), 4L)
-  expect_identical(cleared, cold)
-})
-
-test_that("a second extract on a fit reuses the tables and draws the same", {
-  emptySessionTables()
-  on.exit(emptySessionTables())
-  set.seed(3)
+countedFit <- function(seed = 3L) {
+  set.seed(seed)
   n <- 60L
   d <- data.frame(x1 = rnorm(n), x2 = rnorm(n))
   d$z <- rbinom(n, 1, plogis(d$x1))
   d$y <- d$x1 + d$z + rt(n, 3)
   d$count <- c(1.5, 2.25, 1, 0.5, 3)[rep_len(1:5, n)]
-  fit <- suppressWarnings(bartc(
+  suppressWarnings(bartc(
     y,
     z,
     x1 + x2,
@@ -881,23 +864,164 @@ test_that("a second extract on a fit reuses the tables and draws the same", {
     verbose = FALSE,
     seed = 4
   ))
-  pate <- function() {
-    set.seed(7)
-    extract(fit, "pate")
+}
+pateOf <- function(fit) {
+  set.seed(7)
+  extract(fit, "pate")
+}
+
+test_that("tables within a call and across calls are shared, and give the same draws", {
+  n <- 20L
+  nu <- rep(c(3, 30), length.out = n)
+  counts <- c(0.25, 1.25, 2.5, 4)
+  ev <- matrix(0, n, 4L)
+  tables <- new.env(parent = emptyenv())
+  noise <- function() {
+    set.seed(5)
+    bartCause:::countedStudentNoise(ev, rep(1, n), nu, counts, tables)
   }
+  cold <- noise()
+  expect_length(ls(tables), 4L)
+  warm <- NULL
+  expect_identical(countBuilds(warm <- noise()), 0L)
+  expect_identical(warm, cold)
+})
+
+test_that("a second extract on a fit reuses its tables and draws the same", {
+  fit <- countedFit()
   first <- NULL
-  expect_gt(countBuilds(first <- pate()), 0L)
+  expect_gt(countBuilds(first <- pateOf(fit)), 0L)
+  held <- tablesHeld(fit)
+  expect_gt(held, 0L)
   second <- NULL
-  expect_identical(countBuilds(second <- pate()), 0L)
+  expect_identical(countBuilds(second <- pateOf(fit)), 0L)
   expect_identical(second, first)
-  emptySessionTables()
-  third <- NULL
-  expect_gt(countBuilds(third <- pate()), 0L)
-  expect_identical(third, first)
-  ## nothing of the cache is carried by the fit
+  ## one extract builds each table once for its y.obs and y.cf
+  expect_identical(
+    countBuilds(pateOf(countedFit())),
+    held
+  )
+  ## nothing is held in the fit but its marker
+  expect_true(is.environment(fit$studentMarker))
+  expect_length(ls(fit$studentMarker, all.names = TRUE), 0L)
+})
+
+test_that("a fit's tables go when the fit is collected, another's stay", {
+  base <- startRegistry()
+  before <- ls(registry())
+  fit1 <- countedFit()
+  fit2 <- countedFit(5L)
+  pateOf(fit1)
+  pateOf(fit2)
+  keys <- setdiff(ls(registry()), before)
+  expect_length(keys, 2L)
+  rm(fit1)
+  invisible(gc())
+  expect_identical(nReg() - base, 1L)
+  expect_true(all(setdiff(ls(registry()), before) %in% keys))
+  expect_gt(tablesHeld(fit2), 0L)
+  rm(fit2)
+  invisible(gc())
+  expect_identical(nReg() - base, 0L)
+})
+
+test_that("a copy of a fit shares its tables until both are gone", {
+  base <- startRegistry()
+  fit <- countedFit()
+  pateOf(fit)
+  copy <- fit
+  rm(fit)
+  invisible(gc())
+  expect_identical(nReg() - base, 1L)
+  expect_identical(countBuilds(pateOf(copy)), 0L)
+  rm(copy)
+  invisible(gc())
+  expect_identical(nReg() - base, 0L)
+})
+
+test_that("a saved and reloaded fit has tables of its own", {
+  base <- startRegistry()
+  fit <- countedFit()
+  first <- pateOf(fit)
+  path <- tempfile(fileext = ".rds")
+  on.exit(unlink(path))
+  saveRDS(fit, path)
+  loaded <- readRDS(path)
+  ## it builds its own at its first extract, and draws the same
+  expect_identical(tablesHeld(loaded), 0L)
+  held <- tablesHeld(fit)
+  expect_gt(countBuilds(again <- pateOf(loaded)), 0L)
+  expect_identical(again, first)
+  expect_identical(nReg() - base, 2L)
+  ## dropping the copy leaves the original's tables
+  rm(loaded)
+  invisible(gc())
+  expect_identical(nReg() - base, 1L)
+  expect_identical(tablesHeld(fit), held)
+  rm(fit)
+  invisible(gc())
+  expect_identical(nReg() - base, 0L)
+  ## and the original going leaves a reloaded one's
+  fit <- countedFit()
+  saveRDS(fit, path)
+  loaded <- readRDS(path)
+  pateOf(fit)
+  pateOf(loaded)
+  rm(fit)
+  invisible(gc())
+  expect_identical(nReg() - base, 1L)
+  expect_gt(tablesHeld(loaded), 0L)
+  rm(loaded)
+  invisible(gc())
+})
+
+test_that("a fit with no marker builds its tables without an error", {
+  fit <- countedFit()
+  want <- pateOf(fit)
+  fit$studentMarker <- NULL
+  before <- startRegistry()
+  got <- NULL
+  expect_gt(countBuilds(got <- pateOf(fit)), 0L)
+  expect_identical(got, want)
+  expect_identical(nReg(), before)
+})
+
+test_that("only a fit that can need tables carries a marker", {
+  d <- data.frame(x = rnorm(40L), z = rbinom(40L, 1, 0.5))
+  d$y <- d$x + d$z + rnorm(40L)
+  fit <- suppressWarnings(bartc(
+    y,
+    z,
+    x,
+    data = d,
+    n.samples = 10L,
+    n.burn = 5L,
+    n.chains = 1L,
+    n.trees = 5L,
+    n.threads = 1L,
+    verbose = FALSE,
+    seed = 1
+  ))
+  expect_null(fit$studentMarker)
+  expect_true(is.environment(countedFit()$studentMarker))
+})
+
+test_that("the registry and the finalizer do not refer to a fit or its marker", {
+  before <- ls(registry())
+  fit <- countedFit()
+  pateOf(fit)
+  key <- setdiff(ls(registry()), before)
   expect_false(any(vapply(
-    fit,
-    function(part) identical(part, sessionTables()),
-    logical(1L)
+    as.list(registry(), all.names = TRUE),
+    function(tables) any(vapply(as.list(tables), is.environment, NA)),
+    NA
   )))
+  expect_identical(
+    environment(bartCause:::dropStudentTables),
+    asNamespace("bartCause")
+  )
+  expect_identical(
+    bartCause:::studentMarkerKey(fit$studentMarker),
+    key
+  )
 })

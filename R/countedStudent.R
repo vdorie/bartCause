@@ -15,8 +15,8 @@
 ## last): each is ev plus its row's noise (countedStudentNoise), at the sigma
 ## and degrees of freedom of the same posterior draw. 'tables' caches the
 ## fractions' tables, so that one environment passed to several calls builds
-## each table once; by default it is the session's cache.
-countedStudentDraws <- function(object, ev, tables = studentTableCache) {
+## each table once; by default it is the fit's (studentTablesOf).
+countedStudentDraws <- function(object, ev, tables = studentTablesOf(object)) {
   dims <- dim(ev)
   n.obs <- dims[length(dims)]
   n.draws <- length(ev) %/% n.obs
@@ -41,7 +41,7 @@ countedStudentNoise <- function(
   sigma,
   nu,
   w,
-  tables = studentTableCache
+  tables = new.env(parent = emptyenv())
 ) {
   dims <- dim(ev)
   n.draws <- length(ev) %/% dims[length(dims)]
@@ -131,11 +131,49 @@ countedStudentNoise <- function(
 ## count the table's frequencies stay finite at every nu above 1e-300.
 studentLimitCount <- 1e-150
 
-## The tables of the session, kept until it ends and never saved with a fit. A
-## table is a function of its degrees of freedom and fraction alone and
-## building one draws no random numbers, so reading it from here changes no
-## draw. It has no size cap and nothing leaves it.
-studentTableCache <- new.env(parent = emptyenv())
+## The tables of the fits in the session, one environment for each fit that
+## carries a marker (see studentTablesOf), never saved with a fit. A table is a
+## function of its degrees of freedom and fraction alone and building one draws
+## no random numbers, so reading it from here changes no draw. It has no size
+## cap; a fit's tables leave when the fit is collected.
+studentTableRegistry <- new.env(parent = emptyenv())
+
+## The key of a marker in the registry: its address, which a saved and
+## reloaded copy does not share with the original.
+studentMarkerKey <- function(marker) {
+  sub(
+    ".*(0x[0-9a-f]+).*",
+    "\\1",
+    paste(capture.output(print(marker)), collapse = "")
+  )
+}
+
+## The environment that holds the tables of the fit 'object', made at the first
+## call and registered with a finalizer on the fit's marker, so that the tables
+## go when the fit does. The finalizer is a function of the namespace, so
+## that nothing the registry or it holds refers to the marker. A fit with no
+## marker (one made before markers) has its tables built for the one call.
+studentTablesOf <- function(object) {
+  marker <- object[["studentMarker"]]
+  if (!is.environment(marker)) {
+    return(new.env(parent = emptyenv()))
+  }
+  key <- studentMarkerKey(marker)
+  tables <- studentTableRegistry[[key]]
+  if (is.null(tables)) {
+    tables <- new.env(parent = emptyenv())
+    assign(key, tables, envir = studentTableRegistry)
+    reg.finalizer(marker, dropStudentTables)
+  }
+  tables
+}
+
+dropStudentTables <- function(marker) {
+  key <- studentMarkerKey(marker)
+  if (exists(key, envir = studentTableRegistry, inherits = FALSE)) {
+    rm(list = key, envir = studentTableRegistry)
+  }
+}
 
 ## The table of studentFractionTable(nu, f) held in the environment 'tables',
 ## built there the first time it is asked for.

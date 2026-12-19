@@ -510,12 +510,12 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   random draw for each person in each posterior draw, and for each fraction
   of a person and degrees of freedom drawn, about 0.01 seconds to compute its
   distribution (up to 0.4 seconds at very few degrees of freedom). Each
-  distribution is kept for the rest of the R session, so that a later call
-  that needs it does not compute it again. It takes about 34 KB, so a fit of
-  2,000 rows with every count its own fraction (about 6,000 distributions)
-  holds about 200 MB. The
-  distributions are not saved with a fit, and there is no limit on how many
-  are kept. Below
+  distribution is kept while the fit is in the R session, so that a later
+  call on the fit does not compute it again, and is dropped when the fit is
+  removed. It takes about 34 KB, so a fit of 2,000 rows with every count its
+  own fraction (about 6,000 distributions) holds about 200 MB. The
+  distributions are not saved with a fit: a fit that is saved and loaded
+  computes them again at its first call. Below
   about 0.02 degrees of freedom, t draws can be too large for R's numbers, as
   \code{rt}'s are: some of these draws are then infinite (for one person,
   about 3 percent at 0.01 degrees of freedom and 16 percent at 0.005, and
