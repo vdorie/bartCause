@@ -36,6 +36,6 @@ importFrom(graphics, legend, mtext, par, points, polygon)
 
 importFrom(parallel, makeCluster, clusterExport, clusterEvalQ, clusterApply, clusterSetRNGStream, stopCluster)
 
-importFrom(utils, head, tail)
+importFrom(utils, head, tail, capture.output)
 importFrom(grDevices, rgb)
 

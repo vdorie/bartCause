@@ -142,9 +142,9 @@ studentTableRegistry <- new.env(parent = emptyenv())
 ## reloaded copy does not share with the original.
 studentMarkerKey <- function(marker) {
   sub(
-    ".*(0x[0-9a-f]+).*",
+    "^<environment: (0x[0-9a-f]+)>$",
     "\\1",
-    paste(capture.output(print(marker)), collapse = "")
+    capture.output(print.default(marker))[1L]
   )
 }
 

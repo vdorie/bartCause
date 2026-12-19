@@ -1025,3 +1025,32 @@ test_that("the registry and the finalizer do not refer to a fit or its marker", 
     key
   )
 })
+
+test_that("the key of a marker is its address, whatever the marker carries", {
+  marker <- new.env(parent = emptyenv())
+  plain <- bartCause:::studentMarkerKey(marker)
+  expect_match(plain, "^0x[0-9a-f]+$")
+  class(marker) <- "foo"
+  attr(marker, "other") <- new.env(parent = emptyenv())
+  expect_identical(bartCause:::studentMarkerKey(marker), plain)
+})
+
+test_that("every function the package calls resolves from its imports or base", {
+  skip_if_not_installed("codetools")
+  ns <- asNamespace("bartCause")
+  imports <- parent.env(ns)
+  found <- function(name) {
+    exists(name, envir = ns, inherits = FALSE) ||
+      exists(name, envir = imports, inherits = FALSE) ||
+      exists(name, envir = baseenv(), inherits = FALSE)
+  }
+  unresolved <- character()
+  for (name in ls(ns, all.names = TRUE)) {
+    fun <- get(name, envir = ns)
+    if (is.function(fun)) {
+      called <- codetools::findGlobals(fun, merge = FALSE)$functions
+      unresolved <- c(unresolved, called[!vapply(called, found, NA)])
+    }
+  }
+  expect_identical(unique(unresolved), character())
+})
