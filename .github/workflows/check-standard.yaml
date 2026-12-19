@@ -158,6 +158,31 @@ jobs:
             cat("dbarts already at branch tip", tip, "\n")
           }
 
+      # The same cache replaces stan4bart, whose development version does not
+      # bump either: a build from before a dbarts change then runs against
+      # today's dbarts. Runs after the dbarts step, so that it builds against
+      # the dbarts the tests load.
+      - name: Reinstall stan4bart if the dependency cache replaced it
+        if: matrix.config.stan4bart
+        shell: Rscript {0}
+        run: |
+          tips <- suppressWarnings(
+            system2("git", c("ls-remote", "https://github.com/vdorie/stan4bart.git",
+                             "refs/heads/main"), stdout = TRUE))
+          tip <- if (length(tips) > 0L) sub("\\s.*$", "", tips[1L]) else ""
+          installed <- utils::packageDescription("stan4bart")$RemoteSha
+          if (!nzchar(tip)) {
+            cat("could not read the branch tip; keeping installed stan4bart",
+                if (is.null(installed)) "<none>" else installed, "\n")
+          } else if (!identical(installed, tip)) {
+            cat("installed stan4bart", if (is.null(installed)) "<none>" else installed,
+                "is not branch tip", tip, "- reinstalling\n")
+            remotes::install_github("vdorie/stan4bart@main", upgrade = "never",
+                                    force = TRUE)
+          } else {
+            cat("stan4bart already at branch tip", tip, "\n")
+          }
+
       - uses: r-lib/actions/check-r-package@v2
         with:
           upload-snapshots: true
