@@ -18,7 +18,7 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
       crossvalidate = FALSE,
       verbose = TRUE,
       seed = NULL,
-      \dots, keepCall = TRUE)
+      \dots, offset.rsp, offset.trt, keepCall = TRUE)
 }
 \arguments{
   \item{response}{
@@ -81,12 +81,16 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     \code{x1 + x2 + ...}). The \code{data} argument will be searched if
     supplied. As in \code{\link{lm}}, \code{.} reads every column of
     \code{data} but the response and the treatment, so a column of
-    \code{data} named in \code{weights}, \code{subset}, \code{offset} or
-    \code{group.by} is read as a confounder; write the confounders out to leave one out.
+    \code{data} named in \code{weights}, \code{subset}, \code{offset.rsp},
+    \code{offset.trt} or \code{group.by} is read as a confounder; write the
+    confounders out to leave one out. An \code{offset()} term is refused, since
+    it does not say which of the two models it is for: use \code{offset.rsp} or
+    \code{offset.trt}.
   }
   \item{parametric}{
     The right-hand-side of a formula (e.g. \code{x1 + x2 + (1 | g) ...}) giving the
     equation of a parametric form to be used for estimating the mean structure.
+    An \code{offset()} term is refused, as in \code{confounders}.
     See the details section below.
   }
   \item{data}{
@@ -231,6 +235,15 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     \code{"p.weight"} are such that if group effects are calculated, then the
     population effect is not provided.
   }
+  \item{offset.rsp, offset.trt}{
+    An optional offset for the response model (\code{offset.rsp}) and one for
+    the treatment model (\code{offset.trt}), each one number or a vector with
+    one value for each row. Can refer to \code{data} if provided, and are cut to
+    \code{subset}. They follow \code{\dots} and so are matched by their full
+    names only. \code{offset.trt} is not used, with a warning, where
+    \code{method.trt} is \code{"none"} or a vector or matrix of scores. See
+    \sQuote{Offset} below.
+  }
   \item{keepCall}{
     A logical such that when \code{FALSE}, the call to \code{bartc} is not kept.
     It follows \code{\dots} and so is matched by its full name only: \code{k},
@@ -260,8 +273,7 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   \item{args.rsp, args.trt, \dots}{
     Further arguments to the treatment and response model fitting algorithms.
     Arguments passed to the main function as \dots will be used in both models,
-    except \code{offset}, the outcome's (see \sQuote{Offset} below), and
-    \code{family}, which set the response model only. The propensity
+    except \code{family}, which sets the response model only. The propensity
     model is a probit BART, or a binomial \code{glm}, unless \code{args.trt}
     gives \code{family}.
     The treatment is binary, so its model's family must be: a \code{glm}
@@ -556,24 +568,33 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
 
   \strong{Offset}
   
-  \code{offset}, given through \code{\dots}, is a known part of the outcome's
-  mean: it is added to the response model's fit, on the scale of its linear
-  predictor (the probit, logit or log scale where the family has one), and is
-  not estimated. With \code{family = "hurdle.lognormal"} it is in the model of
-  the positive values only; the \code{list(zero = , positive = )} that
-  \code{\link[dbarts]{bart}} takes is refused. It is one number or a vector with one value for each row of
-  the data, is read within \code{data} first, and is cut to \code{subset}. A
-  missing value among the rows fit is refused. The two outcomes of a row have
-  the same offset, that row's own, so \code{offset.test} is refused; an
-  \code{offset} that names the treatment, as in \code{offset = 2 * z}, is
-  read at each of the two treatments and adds to the effect. One that reaches
-  the treatment another way, as \code{100 * d$z} does with
-  \code{data = d, treatment = z}, is a plain vector, the same at both
-  treatments. The propensity score model does not read \code{offset}:
-  \code{args.trt = list(offset = )} gives that model one of its own. Give that
-  one as a column of \code{data}, or an expression of the columns, for
-  \code{predict} to read it on new rows. For the outcomes of new rows, see the \code{offset}
-  argument of \code{predict} in \code{\link{bartc-generics}}.
+  An offset is a known part of a model's mean: it is added to the model's fit,
+  on the scale of its linear predictor (the probit, logit or log scale where
+  the family has one), and is not estimated. \code{bartc} fits two models, so
+  it has two such arguments: \code{offset.rsp} is the outcome's and
+  \code{offset.trt} the treatment model's. Neither model reads the other's.
+  Write both names in full; \code{offset} alone stops, and so does an
+  \code{offset()} term in \code{confounders} or \code{parametric}, which would
+  put the same numbers in both models. \code{args.rsp = list(offset = )} and
+  \code{args.trt = list(offset = )} give the same two offsets; giving one both
+  ways is an error.
+
+  Each is one number or a vector with one value for each row of the data, is
+  read within \code{data} first, and is cut to \code{subset}. A missing value
+  among the rows fit is refused. The two outcomes of a row have the same
+  offset, that row's own, so \code{offset.test} is refused; an
+  \code{offset.rsp} that names the treatment, as in
+  \code{offset.rsp = 2 * z}, is read at each of the two treatments and adds to
+  the effect. One that reaches the treatment another way, as \code{100 * d$z}
+  does with \code{data = d, treatment = z}, is a plain vector, the same at both
+  treatments. With \code{family = "hurdle.lognormal"}, \code{offset.rsp} is in
+  the model of the positive values only.
+
+  \code{predict} reads an offset on new rows where it is a column of
+  \code{data} or an expression of the columns. For the outcomes of new rows,
+  see also the \code{offset} argument of \code{predict} in
+  \code{\link{bartc-generics}}. An \code{offset.trt} that is a plain vector has
+  no values for new rows, and \code{predict} stops.
 
   \strong{Missing Data}
   

@@ -433,8 +433,8 @@ fitBCF <- function(
       sd.control <- 2 * stats::sd(y[rowsIn])
       if (hasOffset && !(is.finite(sd.control) && sd.control > 0)) {
         stop(
-          "the response less its 'offset' has no finite, positive standard deviation to set 'sd.control' from; ",
-          "check 'offset', or give 'sd.control'",
+          "the response less its offset has no finite, positive standard deviation to set 'sd.control' from; ",
+          "check the offset, or give 'sd.control'",
           call. = FALSE
         )
       }

@@ -350,6 +350,8 @@ test_that("the stored call keeps the written form of every forwarded argument, s
     subset = list(subset = quote(which(keep))),
     weights = list(weights = quote(rep(1, 60L) * 2)),
     weights.rsp = list(weights.rsp = quote(rep(1, 60L) * 2)),
+    offset.rsp = list(offset.rsp = quote(rep(1, 60L) * 2)),
+    offset.trt = list(offset.trt = quote(rep(1, 60L) / 2)),
     data = list(data = quote(good[keep, ])),
     response = list(response = quote(yy + 0)),
     confounders = list(confounders = quote(x + I(x2^2))),
@@ -375,7 +377,7 @@ test_that("the stored call keeps the written form of every forwarded argument, s
     }
     expect_false(
       any(grepl(
-        "^\\.(subset|weights|weights.rsp|data|response|treatment|group.by)\\.?",
+        "^\\.(subset|weights|weights.rsp|offset.rsp|offset.trt|data|response|treatment|group.by)\\.?",
         all.names(getCall(fit))
       )),
       info = name

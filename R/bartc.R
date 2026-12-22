@@ -22,10 +22,12 @@ bartc <- function(
   verbose = TRUE,
   seed = NULL,
   ...,
+  offset.rsp,
+  offset.trt,
   keepCall = TRUE
 ) {
   matchedCall <- match.call()
-  names(matchedCall) <- offsetNameInFull(names(matchedCall))
+  refuseUnnamedOffset(names(matchedCall))
   for (argName in intersect(c("args.rsp", "args.trt"), names(matchedCall))) {
     args <- matchedCall[[argName]]
     if (is.call(args) && identical(args[[1L]], quote(list))) {
@@ -79,6 +81,7 @@ bartc <- function(
   ## the fourth argument is 'parametric', so data given by position lands
   ## there, and the formulas it was meant for then fail on their variables
   refuseDataGivenByPosition(matchedCall, callingEnv)
+  refuseOffsetTerm(matchedCall, callingEnv, writtenEnv)
   if ("tree.prior" %in% names(matchedCall)) {
     refuseRetiredTreePrior(forwardedExpression(
       matchedCall[["tree.prior"]],
@@ -251,11 +254,12 @@ bartc <- function(
     stop(
       "'",
       testOffset[1L],
-      "' is not an argument of 'bartc': each row's two outcomes have the row's own 'offset'",
+      "' is not an argument of 'bartc': each row's two outcomes have the row's own offset, 'offset.rsp'",
       call. = FALSE
     )
   }
-  hasOffset <- outcomeHasOffset(
+  responseOffset <- resolveOffset(
+    "rsp",
     matchedCall,
     args.rsp,
     callingEnv,
@@ -267,6 +271,13 @@ bartc <- function(
         args.rsp = forwardedExpression(matchedCall[["args.rsp"]], writtenEnv)
       )
     )
+  )
+  treatmentOffset <- resolveOffset(
+    "trt",
+    matchedCall,
+    args.trt,
+    callingEnv,
+    fit = is.character(method.trt) && !identical(method.trt[1L], "none")
   )
   ## an estimand that the weights and the treatment leave no weight is refused
   ## before anything is fit; a common support rule that leaves none, after
@@ -400,7 +411,7 @@ bartc <- function(
   }
 
   fit.trt <- p.score <- samples.p.score <- groupColumns.trt <- NULL
-  offset.trt <- NULL
+  glmOffset <- NULL
   ## an args.trt entry reaches no fit where there is no propensity model to fit
   ## an entry of NULL gives nothing, and is not among the names
   argsTrtGiven <- function() {
@@ -416,13 +427,14 @@ bartc <- function(
     ]
   }
   reportUnusedArgsTrt <- function(reason) {
-    if (hasArgsList(matchedCall[["args.trt"]], args.trt)) {
-      unread <- argsTrtGiven()
-      overridden <<- c(
-        overridden,
-        structure(rep.int(reason, length(unread)), names = unread)
-      )
-    }
+    unread <- c(
+      if (isTRUE(treatmentOffset$byArgument)) "offset.trt",
+      if (hasArgsList(matchedCall[["args.trt"]], args.trt)) argsTrtGiven()
+    )
+    overridden <<- c(
+      overridden,
+      structure(rep.int(reason, length(unread)), names = unread)
+    )
   }
   if (is.numeric(method.trt)) {
     method.trt <- givenScoresOnRowsKept(method.trt, matchedCall, callingEnv)
@@ -471,10 +483,6 @@ bartc <- function(
       ## propensity fit is not given them
       if (!is.null(treatmentCall[["weights.type"]])) {
         treatmentCall[["weights.type"]] <- NULL
-      }
-      ## an offset written in the call is the outcome's
-      if ("offset" %in% names(treatmentCall)) {
-        treatmentCall[["offset"]] <- NULL
       }
       ## a family written in the call is the response fit's; the propensity
       ## fit's comes from args.trt, and is a probit BART or a binomial glm
@@ -527,6 +535,8 @@ bartc <- function(
           )
         }
       }
+      ## whichever way it was given; one that is NULL is none
+      treatmentCall <- withOffset(treatmentCall, treatmentOffset)
       treatmentCall <- dropRngSeed(treatmentCall)
 
       if (!is.null(treatmentCall[["crossvalidate"]])) {
@@ -550,7 +560,7 @@ bartc <- function(
         p.score,
         samples.p.score,
         groupColumns.trt,
-        offset.trt
+        glmOffset
       ] <-
         withBartcCall(eval(treatmentCall, envir = trtEnv), sysCall)
     }
@@ -691,10 +701,9 @@ bartc <- function(
       responseCall[["weights"]] <- matchedCall[["weights.rsp"]]
     }
   }
-  ## an offset that is NULL is none, and the fit's call does not carry it
-  if (!hasOffset && "offset" %in% names(responseCall)) {
-    responseCall[["offset"]] <- NULL
-  }
+  ## the offset whichever way it was given; one that is NULL is none, and the
+  ## fit's call does not carry it
+  responseCall <- withOffset(responseCall, responseOffset)
   ## stan4bart reads the family as written and follows the response without
   ## one, which is what "auto" says
   if (
@@ -721,9 +730,8 @@ bartc <- function(
     glm = glmTreatmentArguments(matchedCall, use.ranef),
     character()
   )
-  ## the propensity fit reads no family or offset written in the call, only
-  ## args.trt's
-  trtReads <- setdiff(trtReads, c("family", "offset"))
+  ## the propensity fit reads no family written in the call, only args.trt's
+  trtReads <- setdiff(trtReads, "family")
   for (name in intersect(
     setdiff(names(matchedCall)[-1L], c("", names(formals(bartc)))),
     argsRspNames
@@ -856,8 +864,8 @@ bartc <- function(
     result[["newGroup.rsp"]] <- newGroup
   }
   ## what predict reads of a glm propensity model's own offset
-  if (!is.null(offset.trt)) {
-    result$offset.trt <- offset.trt
+  if (!is.null(glmOffset)) {
+    result$glmOffset <- glmOffset
   }
   ## the copies of the grouping variables that the stan4bart fits' groups read,
   ## holding a group of its own for each row missing one (withOwnGroups)

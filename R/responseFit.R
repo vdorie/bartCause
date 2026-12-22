@@ -246,7 +246,8 @@ getStan4BartResponseFit <- function(
     stan4bartCall$test <- as.symbol(testName)
     ## 'treatment' would read the counterfactual rows' offset itself
     offset.test <- offsetOfTestRows(
-      stan4bartCall,
+      stan4bartCall[["offset"]],
+      environment(stan4bartCall[[2L]]),
       dataValue,
       treatmentName,
       rows,
@@ -535,7 +536,8 @@ getBartResponseFit <- function(
   testEnv[[testName]] <- testRows
   dbartsDataCall$test <- as.symbol(testName)
   dbartsDataCall$offset.test <- offsetOfTestRows(
-    dbartsDataCall,
+    dbartsDataCall[["offset"]],
+    environment(dbartsDataCall[[2L]]),
     dataValue,
     treatmentName,
     callSubset,

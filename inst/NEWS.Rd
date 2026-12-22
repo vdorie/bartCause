@@ -16,6 +16,13 @@
             available with it.
       \item \code{group.by} can be supplied together with \code{parametric};
             the varying intercept is added to the parametric equation.
+      \item \code{bartc} gains \code{offset.rsp} and \code{offset.trt}, the
+            offsets of the response and the treatment model, with every method
+            that fits them. The response model reads its offset at both
+            treatments.
+            \code{predict} gains \code{offset}, the new rows' offset for the
+            response model, which it asks for when the fit's was a plain
+            vector.
       \item \code{bartc} gains \code{weights.rsp}, the response model's own
             weights, read by \pkg{dbarts} as \code{weights.type} says
             (precisions or counts of identical rows).
@@ -58,6 +65,15 @@
   }
   \subsection{USER-VISIBLE CHANGES}{
     \itemize{
+      \item \code{bartc} stops where it is given \code{offset}, and names the
+            two arguments that take its place: \code{offset.rsp}, the
+            outcome's, and \code{offset.trt}, the treatment model's. In 1.0-10
+            \code{offset} went to the propensity model, whose scores it
+            changed, and a BART response model left it out with a warning.
+      \item An \code{offset()} term in \code{confounders} or
+            \code{parametric} stops, naming the same two arguments. In 1.0-10
+            BART models left the term out without a message, and a
+            \code{"glm"} propensity model read it.
       \item \code{bartc} refuses a response of two character values on every
             route, with a message that names the response and writes both
             \code{factor()} calls and 0/1 from its values. The success had
@@ -395,17 +411,8 @@
   }
   \subsection{BUG-FIXES}{
     \itemize{
-      \item An \code{offset} given to \code{bartc} is the outcome's and now
-            reaches the response model, at both treatments, on every route. A
-            BART response model in 1.0-10 left it out, with a warning that it
-            was ignored, and the propensity model was given it, which changed
-            its scores. The propensity model no longer reads it, and takes one
-            of its own by \code{args.trt = list(offset = )}. \code{predict}
-            gains \code{offset}, the new rows' offset, which it asks for when
-            the fit's was a plain vector; \code{type = "p.score"} needs none.
-      \item \code{predict} reads the offset \code{args.trt} gives a
-            \code{"glm"} propensity model on the new rows, and stops where it
-            was a plain vector, which has no values for them. The vector had
+      \item \code{predict} reads the offset of a \code{"glm"} propensity
+            model on the new rows, and stops where it was a plain vector, which has no values for them. The vector had
             been reused, giving the wrong number of scores, and a model with
             varying intercepts had left any offset out of its scores.
       \item A \code{parametric} equation that reads the treatment, such as

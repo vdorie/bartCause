@@ -272,7 +272,11 @@ predict.bartcFit <-
     )
 
     if (!is.null(offset)) {
-      offset <- checkNewRowsOffset(offset, nrow(x.new))
+      offset <- checkNewRowsOffset(
+        offset,
+        nrow(x.new),
+        inherits(object$fit.rsp, "bartHurdle")
+      )
       if (type == "p.score") {
         warnArgumentsNotUsed(c(
           offset = "it is the response model's, which type = \"p.score\" does not read"
@@ -429,12 +433,10 @@ predict.bartcFit <-
     ## a row under every treatment; each keeps the names of the rows of newdata
     predictAtTreatments <- function(predictArgs, values) {
       x <- predictArgs[[2L]]
-      if (length(predictArgs[["offset"]]) > 1L) {
-        predictArgs[["offset"]] <- rep(
-          predictArgs[["offset"]],
-          length(values)
-        )
-      }
+      predictArgs[["offset"]] <- repeatNewRowsOffset(
+        predictArgs[["offset"]],
+        length(values)
+      )
       predictArgs[[2L]] <- do.call(
         rbind,
         lapply(values, function(value) {
@@ -449,7 +451,7 @@ predict.bartcFit <-
       mu <- responseDraws(
         withBartcOffsetMessage(
           do.call("predict", predictArgs),
-          written = object$call$offset
+          written = object$call[["offset.rsp"]]
         )
       )
       blocks <- lapply(seq_along(values) - 1L, function(i) {
@@ -496,7 +498,8 @@ predict.bartcFit <-
             p.score <- predictGLMScores(
               object$fit.trt,
               x.new.g,
-              object$offset.trt,
+              object$glmOffset,
+              object$call[["offset.trt"]],
               ...
             )
           } else {
@@ -506,7 +509,8 @@ predict.bartcFit <-
             p.score <- predictGLMScores(
               object$fit.trt,
               x.new.g,
-              object$offset.trt,
+              object$glmOffset,
+              object$call[["offset.trt"]],
               ...
             )
           }
@@ -514,7 +518,8 @@ predict.bartcFit <-
           p.score <- predictGLMScores(
             object$fit.trt,
             x.new,
-            object$offset.trt,
+            object$glmOffset,
+            object$call[["offset.trt"]],
             ...
           )
         }
@@ -555,13 +560,15 @@ predict.bartcFit <-
           )
           p.score <- withBartcOffsetMessage(
             predict(object$fit.trt, x.new.trt, combine_chains = FALSE, ...),
-            "propensity"
+            "propensity",
+            object$call[["offset.trt"]]
           )
           p.score <- aperm(p.score, c(3L, 2L, 1L))
         } else {
           p.score <- withBartcOffsetMessage(
             predict(object$fit.trt, x.new.trt, combineChains = FALSE, ...),
-            "propensity"
+            "propensity",
+            object$call[["offset.trt"]]
           )
           ## dbarts >= 1.0-0 keeps the one-chain margin predict() used to drop
           p.score <- dropSingleChainDim(p.score, object$n.chains, 2L)
@@ -652,7 +659,7 @@ predict.bartcFit <-
       mu <- responseDraws(
         withBartcOffsetMessage(
           do.call("predict", predictArgs),
-          written = object$call$offset
+          written = object$call[["offset.rsp"]]
         )
       )
 

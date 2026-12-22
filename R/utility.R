@@ -114,7 +114,7 @@ ifelse_n <- function(n, ...) {
 ## function's dots: the columns of 'data' are not found by them. Where 'data'
 ## is given, 'data' and the arguments read with it are read where they were
 ## written. An argument that names no column of 'data' (data itself, a local
-## subset, weights or offset) is bound to the forwarded promise under the name it was
+## subset, weights or offset.rsp) is bound to the forwarded promise under the name it was
 ## written with; one that names columns stays an expression, read with 'data',
 ## and the other variables in it are bound from the function that wrote it.
 ## Returns the call and the environment to read it in, and the expressions
@@ -132,7 +132,8 @@ resolveForwardedDots <- function(call, env) {
     "subset",
     "weights",
     "weights.rsp",
-    "offset",
+    "offset.rsp",
+    "offset.trt",
     "group.by"
   )
   isDots <- vapply(

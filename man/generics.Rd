@@ -84,7 +84,7 @@ refit(object, newresp, \dots)
   }
   \item{offset}{
     The response model's offset for the rows of \code{newdata}, one number or one for each row, used at both
-    treatments. It is needed when the fit's \code{offset} was given as a plain vector, which has values for the
+    treatments. It is needed when the fit's \code{offset.rsp} was given as a plain vector, which has values for the
     training rows only, and is used in place of that vector. An offset written in the columns of the fit's
     \code{data} is read from \code{newdata}, and one given here adds to it. The propensity score does not read it,
     so it is not used by \code{type = "p.score"}.
