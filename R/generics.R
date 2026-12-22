@@ -1109,11 +1109,7 @@ extractBartcFit <-
       y.obs <- ppd
     }
 
-    if (!is.null(oldSeed)) {
-      .GlobalEnv$.Random.seed <- oldSeed
-    } else {
-      rm(list = ".Random.seed", envir = .GlobalEnv)
-    }
+    restoreSeed(oldSeed)
 
     # nolint next: object_usage_linter. called inside with(object, ...) below
     obsCfToTrtCtl <- function(obs, cf, trt) {

@@ -2251,6 +2251,9 @@ test_that("an offset taken from a data frame or a model made with the treatment 
       given(fitted(lm(off ~ copy, transform(dat, copy = off))), ...)
     }
     formulaDeep <- function(d, ...) ofFormula(d, ...)
+    mapped <- function(values, v, ...) {
+      given(sapply(values, function(v) v), ...)
+    }
   })
   calls <- alist(
     ofData(full),
@@ -2266,6 +2269,10 @@ test_that("an offset taken from a data frame or a model made with the treatment 
     otherZ(),
     onVectors(off, z),
     onVectors(off, trt),
+    ## the variables a function in the offset names its arguments by
+    given(sapply(off, function(z) z)),
+    given(off + (function(a, z = 0) z)(1)),
+    mapped(off, 100 * z),
     ofFormula(data.frame(y, z, x1, x2, off)),
     ofFormula(as.data.frame(cbind(y, z, x1, x2, off))),
     ofFormula(transform(full, z = as.integer(z))),
@@ -2291,6 +2298,41 @@ test_that("an offset taken from a data frame or a model made with the treatment 
       )
     }
   }
+})
+
+test_that("the variables an offset reads leave out a function's own arguments", {
+  read <- function(expr) bartCause:::variablesRead(expr)
+  expect_identical(read(quote(d$z + x@y[, 1])), c("d", "x"))
+  expect_identical(read(quote(stats::fitted(m) + d$f(o))), c("m", "d", "o"))
+  expect_identical(
+    read(quote(sapply(o, function(z, k = u) z * w))),
+    c("o", "u", "w")
+  )
+  expect_identical(read(quote(z + (function(z) z)(2))), "z")
+  expect_identical(read(quote(..1)), "..1")
+  expect_identical(read(2), character())
+
+  ## on bare vectors, where the treatment's name cannot be set
+  vectors <- list(x = as.matrix(offData[c("x1", "x2")]), y = offData$y)
+  z <- offData$z
+  fitOwn <- function(offset) {
+    eval(as.call(c(
+      alist(bartCause::bartc, vectors$y, z, vectors$x, method.trt = "none"),
+      offset.rsp = offset,
+      offSmall
+    )))
+  }
+  expect_equal(
+    extract(fitOwn(quote(sapply(offVector, function(z) z))), "icate"),
+    extract(fitOwn(quote(offVector)), "icate")
+  )
+
+  ## predict reads the columns that a function in a propensity offset names
+  fit <- offFit(
+    method.trt = "glm",
+    offset.trt = quote(sapply(x2, function(v) v / 4) + sapply(1, function(z) z))
+  )
+  expect_length(predict(fit, offData[1:5, ], type = "p.score"), 5L)
 })
 
 test_that("an offset of the treatment's values under its name stops through any function", {
@@ -2325,6 +2367,8 @@ test_that("an offset of the treatment's values under its name stops through any 
     chosen(FALSE, off, 100 * z),
     given(subset(100 * z, x1 < Inf)),
     given((100 * z)[seq_along(z)]),
+    given(sapply(seq_along(off), function(i) 100 * z[i])),
+    given(sapply(off, function(o, by = z) 100 * by[1L]) * z),
     scaled(z, 100 * z)
   )
   for (which in names(treatedFits)) {

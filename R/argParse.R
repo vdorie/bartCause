@@ -1022,7 +1022,7 @@ refuseRetiredTreePrior <- function(expr) {
 ## The expression written for an argument a wrapper forwarded through its
 ## dots, which the matched call holds as ..1, ..2, and so on
 forwardedExpression <- function(expr, env) {
-  if (!is.symbol(expr) || !grepl("^\\.\\.[1-9][0-9]*$", as.character(expr))) {
+  if (!isDotsElement(expr)) {
     return(expr)
   }
   given <- tryCatch(

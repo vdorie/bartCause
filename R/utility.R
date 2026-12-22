@@ -109,6 +109,11 @@ ifelse_n <- function(n, ...) {
   eval(mc[[2L * n - 1L]], env)
 }
 
+## Whether an expression is ..1, ..2 and so on, an element of a function's '...'
+isDotsElement <- function(expr) {
+  is.symbol(expr) && grepl("^\\.\\.[1-9][0-9]*$", as.character(expr))
+}
+
 ## A call matched inside a function that forwards its '...' names those
 ## arguments ..1, ..2, and so on, which read only through the forwarding
 ## function's dots: the columns of 'data' are not found by them. Where 'data'
@@ -138,7 +143,7 @@ resolveForwardedDots <- function(call, env) {
   )
   isDots <- vapply(
     as.list(call)[-1L],
-    function(a) is.name(a) && grepl("^\\.\\.[0-9]+$", as.character(a)),
+    isDotsElement,
     NA
   ) &
     names(call)[-1L] %in% readWithData

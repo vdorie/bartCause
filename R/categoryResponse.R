@@ -219,7 +219,7 @@ responseLabel <- function(response, written = list()) {
   if (!is.null(written[["response"]])) {
     response <- written[["response"]]
   }
-  if (is.symbol(response) && grepl("^\\.\\.[0-9]+$", as.character(response))) {
+  if (isDotsElement(response)) {
     return("y")
   }
   paste0(deparse(response), collapse = "")
@@ -467,13 +467,12 @@ responseCodedInData <- function(matchedCall, env, coded, written = list()) {
   response <- matchedCall[["response"]]
   ## a response forwarded through dots is read as ..1, which no binding of
   ## that name can replace: it is named as it was written
-  isDots <- function(e) is.symbol(e) && grepl("^\\.\\.[0-9]+$", as.character(e))
-  label <- if (isDots(response) && !is.null(written[["response"]])) {
+  label <- if (isDotsElement(response) && !is.null(written[["response"]])) {
     written[["response"]]
   } else {
     response
   }
-  name <- if (isDots(label)) {
+  name <- if (isDotsElement(label)) {
     "response"
   } else if (is.symbol(label)) {
     as.character(label)

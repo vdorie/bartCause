@@ -249,25 +249,31 @@ evalAhead <- function(expr, data, env) {
     for (w in given) {
       warning(w)
     }
-  } else if (is.null(seed)) {
-    suppressWarnings(rm(list = ".Random.seed", envir = .GlobalEnv))
   } else {
-    .GlobalEnv[[".Random.seed"]] <- seed
+    restoreSeed(seed)
   }
   value
+}
+
+## Sets the state of R's random numbers to 'seed', NULL where there was none
+restoreSeed <- function(seed) {
+  if (!is.null(seed)) {
+    .GlobalEnv[[".Random.seed"]] <- seed
+  } else {
+    suppressWarnings(rm(list = ".Random.seed", envir = .GlobalEnv))
+  }
 }
 
 ## Evaluates 'expr' with R's random numbers left as they were
 withSeedKept <- function(expr) {
   seed <- .GlobalEnv[[".Random.seed"]]
-  on.exit(
-    if (!is.null(seed)) {
-      .GlobalEnv[[".Random.seed"]] <- seed
-    } else {
-      suppressWarnings(rm(list = ".Random.seed", envir = .GlobalEnv))
-    }
-  )
+  on.exit(restoreSeed(seed))
   expr
+}
+
+## Whether each of 'names' is 'full' or a prefix of it
+beginsName <- function(names, full) {
+  nzchar(names) & startsWith(rep_len(full, length(names)), names)
 }
 
 ## The names of an args list, with a prefix of 'offset' written out: it is the
@@ -277,7 +283,7 @@ offsetNameInFull <- function(names) {
   if (is.null(names)) {
     return(NULL)
   }
-  short <- nzchar(names) & startsWith(rep_len("offset", length(names)), names)
+  short <- beginsName(names, "offset")
   names[short] <- "offset"
   if (sum(short) > 1L) {
     stop(
@@ -292,8 +298,7 @@ offsetNameInFull <- function(names) {
 ## in dbarts' or stan4bart's spelling, in full or abbreviated
 namesTestOffset <- function(names) {
   nchar(names) > nchar("offset.") &
-    (startsWith(rep_len("offset.test", length(names)), names) |
-      startsWith(rep_len("offset_test", length(names)), names))
+    (beginsName(names, "offset.test") | beginsName(names, "offset_test"))
 }
 
 ## The offset of one of bartc's models ('model', "rsp" or "trt"), given by its
@@ -480,10 +485,6 @@ warnOffsetHeld <- function(offsets, z) {
   ))
 }
 
-isDotsElement <- function(expr) {
-  is.symbol(expr) && grepl("^\\.\\.[1-9][0-9]*$", as.character(expr))
-}
-
 isListCall <- function(expr) {
   is.call(expr) && identical(expr[[1L]], quote(list))
 }
@@ -580,7 +581,7 @@ checkOffsetOfTreatment <- function(
 ) {
   columns <- intersect(all.vars(treatment), names(data))
   readsTreatment <- containsTerm(expr, treatment) ||
-    any(columns %in% all.vars(expr))
+    any(columns %in% variablesRead(expr))
   canBeRead <- !recoded && is.symbol(treatment) && is.data.frame(data)
   values <- offsetInValues(
     written,
@@ -769,7 +770,8 @@ sameValues <- function(x, y) {
   identical(plain(x[[1L]]), plain(y[[1L]]))
 }
 
-## The variables an expression reads: the z of d$z is not one
+## The variables an expression reads: neither the z of d$z, nor the name of a
+## function called, nor the arguments of a function written out in it
 variablesRead <- function(expr) {
   if (is.symbol(expr)) {
     return(all.vars(expr))
@@ -777,13 +779,19 @@ variablesRead <- function(expr) {
   if (!is.call(expr)) {
     return(character())
   }
-  head <- expr[[1L]]
-  read <- if (identical(head, quote(`$`)) || identical(head, quote(`@`))) {
-    list(expr[[2L]])
-  } else {
-    c(if (is.call(head)) list(head), as.list(expr)[-1L])
+  head <- if (is.symbol(expr[[1L]])) as.character(expr[[1L]]) else ""
+  if (head %in% c("::", ":::")) {
+    return(character())
   }
-  unique(unlist(lapply(read, variablesRead)))
+  parts <- switch(
+    head,
+    "$" = ,
+    "@" = list(expr[[2L]]),
+    "function" = c(as.list(expr[[2L]]), expr[[3L]]),
+    as.list(expr)[if (nzchar(head)) -1L else TRUE]
+  )
+  read <- unique(as.character(unlist(lapply(parts, variablesRead))))
+  if (head == "function") setdiff(read, names(expr[[2L]])) else read
 }
 
 ## 'expr', written in the frame 'env', and the expressions given for the
@@ -812,7 +820,7 @@ expressionsGiven <- function(
   if (!is.language(expr) || depth > 10L) {
     return(found)
   }
-  for (name in setdiff(all.vars(expr), c(columns, unread))) {
+  for (name in setdiff(variablesRead(expr), c(columns, unread))) {
     given <- argumentGiven(name, env)
     if (is.null(given)) {
       next
@@ -993,8 +1001,7 @@ argumentsNamed <- function(expr, name) {
     given <- character(length(expr))
   }
   if (name == "offset") {
-    short <- nzchar(given) & startsWith(rep_len(name, length(given)), given)
-    given[short] <- name
+    given[beginsName(given, name)] <- name
   }
   nested <- lapply(unname(expr[given != name]), argumentsNamed, name)
   c(unname(expr[given == name]), unlist(nested, recursive = FALSE))
@@ -1090,10 +1097,13 @@ withOffsetForEachRow <- function(call, env) {
   call
 }
 
-## Whether 'term' is written anywhere in the expression 'expr'
+## Whether 'term' is written anywhere in the expression 'expr', leaving out a
+## function written there whose own argument has the name of a variable in 'term'
 containsTerm <- function(expr, term) {
   identical(expr, term) ||
     (is.call(expr) &&
+      !(identical(expr[[1L]], quote(`function`)) &&
+        any(all.vars(term) %in% names(expr[[2L]]))) &&
       any(vapply(as.list(expr), function(e) containsTerm(e, term), NA)))
 }
 
@@ -1294,27 +1304,6 @@ describeOffset <- function(expr) {
   paste0("'", shown, "'")
 }
 
-## Which of 'columns' an expression reads. The name of a function called is not
-## one, nor is the name after $ or @, a member's.
-columnsRead <- function(expr, columns) {
-  if (is.symbol(expr)) {
-    return(intersect(as.character(expr), columns))
-  }
-  if (!is.call(expr)) {
-    return(character())
-  }
-  head <- if (is.symbol(expr[[1L]])) as.character(expr[[1L]]) else ""
-  if (head %in% c("::", ":::", "function")) {
-    return(character())
-  }
-  parts <- if (head %in% c("$", "@")) {
-    as.list(expr)[2L]
-  } else {
-    as.list(expr)[-1L]
-  }
-  unique(unlist(lapply(parts, columnsRead, columns)))
-}
-
 ## Whether an offset expression holds one value for each training row that was
 ## not read from the columns of 'data': a plain vector, or one beside a column
 ## in o + x. Its values are then those rows' own, however many rows it meets.
@@ -1331,7 +1320,7 @@ holdsTrainingRows <- function(expr, data, env) {
       error = function(e) 0L
     ))
   }
-  readsColumn <- function(e) length(columnsRead(e, columns)) > 0L
+  readsColumn <- function(e) any(columns %in% variablesRead(e))
   if (!readsColumn(expr)) {
     return(count(expr) != 1L)
   }
@@ -1339,7 +1328,7 @@ holdsTrainingRows <- function(expr, data, env) {
     if (!readsColumn(e)) {
       return(count(e) == n)
     }
-    if (is.symbol(e)) {
+    if (is.symbol(e) || identical(e[[1L]], quote(`function`))) {
       return(FALSE)
     }
     parts <- as.list(e)[-1L]
@@ -1362,7 +1351,7 @@ glmOffsetRecord <- function(expr, data, env) {
   list(
     expr = expr,
     trainingRows = holdsTrainingRows(expr, data, env),
-    columns = columnsRead(expr, names(data))
+    columns = intersect(variablesRead(expr), names(data))
   )
 }
 

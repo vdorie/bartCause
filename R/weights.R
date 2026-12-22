@@ -392,13 +392,12 @@ treatmentCodedInData <- function(matchedCall, env, written = list()) {
   }
   ## a treatment forwarded through dots is read as ..2, which no binding of
   ## that name can replace: it is named as it was written
-  isDots <- function(e) is.symbol(e) && grepl("^\\.\\.[0-9]+$", as.character(e))
-  label <- if (isDots(treatment) && !is.null(written[["treatment"]])) {
+  label <- if (isDotsElement(treatment) && !is.null(written[["treatment"]])) {
     written[["treatment"]]
   } else {
     treatment
   }
-  name <- if (isDots(label)) {
+  name <- if (isDotsElement(label)) {
     "treatment"
   } else if (is.symbol(label)) {
     as.character(label)
@@ -454,9 +453,7 @@ treatmentMessage <- function(z, expr) {
       ## the values are written as code that parses, and a dots placeholder is
       ## not an expression the caller wrote
       code <- function(x) paste0(deparse(x), collapse = "")
-      name <- if (
-        is.name(expr) && grepl("^\\.\\.[0-9]+$", as.character(expr))
-      ) {
+      name <- if (isDotsElement(expr)) {
         "the treatment"
       } else {
         code(expr)

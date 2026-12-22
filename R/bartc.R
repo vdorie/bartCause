@@ -948,11 +948,7 @@ bartc <- function(
   if (!is.null(seed)) {
     result$seed <- .GlobalEnv$.Random.seed
 
-    if (!is.null(oldSeed)) {
-      .GlobalEnv[[".Random.seed"]] <- oldSeed
-    } else {
-      rm(list = ".Random.seed", envir = .GlobalEnv)
-    } # unset the seed
+    restoreSeed(oldSeed)
   } else {
     if (!exists(".Random.seed", .GlobalEnv)) {
       runif(1L)
