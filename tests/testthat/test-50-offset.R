@@ -1250,3 +1250,213 @@ test_that("predict reads a forwarded offset of the propensity model as a direct 
     }
   }
 })
+
+hurdleData <- offData
+set.seed(12L)
+hurdleData$amount <- ifelse(
+  rnorm(offN) > 0.3 * hurdleData$x1 + hurdleData$off / 2,
+  exp(hurdleData$x2 / 2 + 0.3 * hurdleData$z + hurdleData$off / 4),
+  0
+)
+hurdleArgs <- function(...) {
+  list(
+    response = quote(amount),
+    data = quote(hurdleData),
+    family = "hurdle.lognormal",
+    ...
+  )
+}
+
+test_that("args.rsp's offset gives each part of a hurdle fit its own", {
+  same <- c(surfaces, "p.score")
+  one <- offCall(hurdleArgs(offset.rsp = quote(off / 4)))
+  none <- offCall(hurdleArgs())
+  given <- function(offset, ...) {
+    offCall(hurdleArgs(
+      args.rsp = as.call(list(quote(list), offset = offset)),
+      ...
+    ))
+  }
+  ## a part left out, or NULL, has none
+  expect_identical(given(quote(list(positive = off / 4)))[same], one[same])
+  expect_identical(
+    given(quote(list(zero = NULL, positive = off / 4)))[same],
+    one[same]
+  )
+  expect_identical(given(quote(list()))[same], none[same])
+  expect_equal(given(quote(list(zero = 0)))[same], none[same])
+
+  ## each way of giving the values is the same fit, as is dbarts's own
+  both <- given(quote(list(zero = off / 2, positive = off / 4)))
+  expect_false(isTRUE(all.equal(both$mu.hat.obs, one$mu.hat.obs)))
+  halved <- offVector / 2
+  parts <- list(zero = offVector / 2, positive = offVector / 4)
+  for (offset in list(
+    quote(list(zero = halved, positive = offVector / 4)),
+    quote(parts),
+    quote(list(positive = off / 4, zero = offVector / 2))
+  )) {
+    expect_equal(given(offset)[same], both[same])
+  }
+  args <- list(offset = parts)
+  expect_equal(offCall(hurdleArgs(args.rsp = quote(args)))[same], both[same])
+  forward <- function(...) {
+    bartCause::bartc(amount, z, x1 + x2, data = hurdleData, ...)
+  }
+  forwarded <- eval(as.call(c(
+    list(quote(forward), args.rsp = quote(list(offset = parts))),
+    family = "hurdle.lognormal",
+    offSmall
+  )))
+  expect_equal(forwarded[same], both[same])
+
+  frame <- hurdleData
+  frame$ps <- both$p.score
+  other <- frame
+  other$z <- 1 - other$z
+  set.seed(offSmall$seed)
+  seeds <- replicate(2L, sample.int(.Machine$integer.max, 1L))
+  direct <- do.call(
+    dbarts::bart,
+    c(
+      list(
+        amount ~ x1 + x2 + ps + z,
+        data = frame,
+        test = other,
+        offset = quote(list(zero = off / 2, positive = off / 4)),
+        family = "hurdle.lognormal",
+        combineChains = FALSE,
+        seed = seeds[2L]
+      ),
+      offSmall[setdiff(names(offSmall), "seed")]
+    )
+  )
+  expect_equal(both$fit.rsp$zero$yhat.train, direct$zero$yhat.train)
+  expect_equal(both$fit.rsp$zero$yhat.test, direct$zero$yhat.test)
+  expect_equal(both$fit.rsp$positive$yhat.test, direct$positive$yhat.test)
+})
+
+test_that("a hurdle part's offset is read at both treatments and on new rows", {
+  fitWith <- function(offset, ...) {
+    offCall(c(
+      list(...),
+      list(
+        response = quote(amount),
+        args.rsp = as.call(list(quote(list), offset = offset)),
+        family = "hurdle.lognormal",
+        keepTrees = TRUE
+      ),
+      if (!"data" %in% ...names()) list(data = quote(hurdleData))
+    ))
+  }
+  holed <- hurdleData
+  holed$amount[c(3L, 8L)] <- NA
+  for (route in list(
+    list(),
+    list(data = quote(holed)),
+    list(subset = quote(x1 > -1)),
+    list(group.by = quote(g), use.ranef = FALSE)
+  )) {
+    fit <- do.call(
+      fitWith,
+      c(list(quote(list(zero = off / 2 + z, positive = off / 4 - z))), route),
+      quote = TRUE
+    )
+    rows <- if (is.null(route$subset)) {
+      hurdleData
+    } else {
+      hurdleData[hurdleData$x1 > -1, ]
+    }
+    for (type in c("mu.0", "mu.1", "icate")) {
+      expect_equal(
+        if (is.null(route$group.by)) {
+          predict(fit, rows, type = type)
+        } else {
+          predict(fit, rows, group.by = rows$g, type = type)
+        },
+        extract(fit, type = type, sample = "all"),
+        ignore_attr = TRUE
+      )
+    }
+  }
+
+  ## a vector has no values for new rows, which predict asks for by part
+  fit <- fitWith(quote(list(zero = offVector / 2, positive = offVector / 4)))
+  fewer <- hurdleData[1:7, ]
+  asks <- "the zero part's offset: .* was given as 'offVector/2', .* give predict offset = list\\(zero = , positive = \\)"
+  expect_error(predict(fit, fewer, type = "mu"), asks)
+  expect_error(predict(fit, fewer, type = "mu", offset = 1), asks)
+  expect_equal(
+    predict(
+      fit,
+      fewer,
+      type = "icate",
+      offset = list(zero = fewer$off / 2, positive = fewer$off / 4)
+    ),
+    extract(fit, type = "icate")[, 1:7],
+    ignore_attr = TRUE
+  )
+  expect_error(
+    predict(fit, fewer, type = "mu", offset = list(zero = 1:2, positive = 1)),
+    "the zero part's 'offset' must be one number or have one value for each row of 'newdata' (7)",
+    fixed = TRUE
+  )
+  expect_error(
+    predict(fit, fewer, type = "mu", offset = list(1, 2)),
+    "has elements named 'zero' and 'positive'"
+  )
+  plain <- offFit(keepTrees = TRUE)
+  expect_error(
+    predict(plain, fewer, type = "mu", offset = list(zero = 1)),
+    "'offset' must be one number or have one value"
+  )
+})
+
+test_that("a hurdle part's offset is checked before any fit", {
+  refused <- function(offset, message, ...) {
+    expect_error(
+      offCall(hurdleArgs(
+        args.rsp = as.call(list(quote(list), offset = offset)),
+        n.trees = "none",
+        ...
+      )),
+      message,
+      fixed = TRUE
+    )
+  }
+  holed <- replace(offVector, 4L, NA)
+  part <- "the zero part's 'offset' in 'args.rsp' "
+  refused(
+    quote(list(zero = 1:3)),
+    paste0(part, "must be one number or have one value for each row (60)")
+  )
+  refused(
+    quote(list(positive = off, zero = holed)),
+    paste0(part, "is missing at row 4")
+  )
+  refused(quote(list(zero = off / 0)), paste0(part, "must be finite"))
+  refused(quote(list(off)), "has elements named 'zero' and 'positive'")
+  refused(quote(list(zero = off, rest = 1)), "has elements named 'zero'")
+  refused(
+    quote(list(zero = 2 * (z == 1))),
+    paste0(part, "uses the treatment"),
+    treatment = quote(z == 1)
+  )
+  for (method.rsp in c("p.weight", "tmle")) {
+    if (method.rsp == "tmle") {
+      skip_if_not_installed("tmle")
+    }
+    expect_s3_class(
+      offCall(hurdleArgs(
+        args.rsp = quote(list(offset = list(zero = off / 2))),
+        method.rsp = method.rsp
+      )),
+      "bartcFit"
+    )
+  }
+  expect_error(
+    offFit(args.rsp = quote(list(offset = list(zero = off)))),
+    "an offset for each part of a family = \"hurdle.lognormal\" fit",
+    fixed = TRUE
+  )
+})

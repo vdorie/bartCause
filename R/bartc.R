@@ -270,6 +270,10 @@ bartc <- function(
       list(
         args.rsp = forwardedExpression(matchedCall[["args.rsp"]], writtenEnv)
       )
+    ),
+    hurdle = identical(
+      offRouteFamily(givenResponseFamily(matchedCall, args.rsp), callingEnv),
+      "hurdle.lognormal"
     )
   )
   treatmentOffset <- resolveOffset(

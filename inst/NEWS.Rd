@@ -22,7 +22,9 @@
             treatments.
             \code{predict} gains \code{offset}, the new rows' offset for the
             response model, which it asks for when the fit's was a plain
-            vector.
+            vector. For \code{family = "hurdle.lognormal"},
+            \code{args.rsp = list(offset = list(zero = , positive = ))} gives
+            each part its own, as \code{predict}'s \code{offset} can.
       \item \code{bartc} gains \code{weights.rsp}, the response model's own
             weights, read by \pkg{dbarts} as \code{weights.type} says
             (precisions or counts of identical rows).

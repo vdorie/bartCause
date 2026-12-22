@@ -588,7 +588,10 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   the effect. One that reaches the treatment another way, as \code{100 * d$z}
   does with \code{data = d, treatment = z}, is a plain vector, the same at both
   treatments. With \code{family = "hurdle.lognormal"}, \code{offset.rsp} is in
-  the model of the positive values only.
+  the model of the positive values only. To give each part its own, use
+  \code{args.rsp = list(offset = list(zero = , positive = ))}, where
+  \code{zero} is in the model of which values are positive; either can be left
+  out, and each is read as \code{offset.rsp} is.
 
   \code{predict} reads an offset on new rows where it is a column of
   \code{data} or an expression of the columns. For the outcomes of new rows,

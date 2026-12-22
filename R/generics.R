@@ -603,7 +603,7 @@ predict.bartcFit <-
       if (use.ranef) {
         x.new.g[[names(object$fit.rsp$reTrms$flist)[1L]]] <- group.by
       } else {
-        varNames <- attr(object$fit.rsp$fit$data@x, "term.labels")
+        varNames <- attr(trees$data@x, "term.labels")
         x.new.g[[groupTerm(varNames)]] <- group.by
       }
       predictArgs <- list(object$fit.rsp, x.new.g, combineChains = FALSE, ...)

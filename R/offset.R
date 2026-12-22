@@ -519,16 +519,27 @@ offsetTreatmentEffect <- function(expr, data, treatmentName, n, env) {
 
 ## The offset predict is given for the 'n' rows of newdata, checked. A fit with
 ## a zero and a positive part ('hurdle') also takes a list of one for each.
-checkNewRowsOffset <- function(offset, n, hurdle = FALSE) {
+checkNewRowsOffset <- function(
+  offset,
+  n,
+  hurdle = FALSE,
+  label = "'offset'"
+) {
   if (hurdle) {
     parts <- hurdleOffsetParts(offset, NULL, baseenv())
     if (!is.null(parts)) {
-      return(if (length(parts) > 0L) lapply(parts, checkNewRowsOffset, n))
+      labels <- paste0("the ", names(parts), " part's 'offset'")
+      return(
+        if (length(parts) > 0L) {
+          Map(checkNewRowsOffset, parts, n, label = labels)
+        }
+      )
     }
   }
   if (!is.numeric(offset) || length(offset) %not_in% c(1L, n)) {
     stop(
-      "'offset' must be one number or have one value for each row of 'newdata' (",
+      label,
+      " must be one number or have one value for each row of 'newdata' (",
       n,
       ")",
       call. = FALSE
@@ -537,7 +548,8 @@ checkNewRowsOffset <- function(offset, n, hurdle = FALSE) {
   offset <- as.vector(offset)
   if (anyNA(offset)) {
     stop(
-      "'offset' is missing at ",
+      label,
+      " is missing at ",
       listRows(which(is.na(offset))),
       " of 'newdata'; give every row a value, or leave the rows out",
       call. = FALSE

@@ -535,9 +535,19 @@ getBartResponseFit <- function(
   ))
   testEnv[[testName]] <- testRows
   dbartsDataCall$test <- as.symbol(testName)
+  offsetEnv <- environment(dbartsDataCall[[2L]])
+  ## dbarts reads an offset for each part of a hurdle fit from a formula and its
+  ## data, and holds the positive part's alone in a data object
+  offsetParts <- if (!is.null(dbartsDataCall[["offset"]])) {
+    hurdleOffsetParts(dbartsDataCall[["offset"]], dataValue, offsetEnv)
+  }
+  if (!is.null(offsetParts)) {
+    dbartsDataCall$offset <- NULL
+    dbartsDataCall$offset <- offsetParts[["positive"]]
+  }
   dbartsDataCall$offset.test <- offsetOfTestRows(
     dbartsDataCall[["offset"]],
-    environment(dbartsDataCall[[2L]]),
+    offsetEnv,
     dataValue,
     treatmentName,
     callSubset,
@@ -565,9 +575,14 @@ getBartResponseFit <- function(
   dropped <- names(bartCall)[-1L][invalidArgs]
   dropped <- dropped[dropped != "" & dropped %not_in% responseMethodArguments()]
   notUsed[dropped] <- "not an argument of dbarts::bart or dbartsControl"
+  ## dbarts says so itself of these beside a data object
+  unread <- if (!is.null(offsetParts)) c("factors", "na.action")
+  unread <- intersect(unread, names(bartCall))
+  notUsed[unread] <- "the response model does not read it"
   warnArgumentsNotUsed(notUsed)
 
   bartCall <- bartCall[c(1L, 1L + which(!invalidArgs))]
+  bartCall[unread] <- NULL
 
   bartCall$formula <- quote(responseData)
   bartCall$data <- NULL
@@ -584,6 +599,42 @@ getBartResponseFit <- function(
 
   evalEnv <- new.env(parent = callingEnv)
   evalEnv[["responseData"]] <- responseData
+
+  if (!is.null(offsetParts)) {
+    dataName <- uniqueName("data", matchedCall, callingEnv)
+    testName <- uniqueName("test", matchedCall, callingEnv)
+    offsetTestName <- uniqueName("offset.test", matchedCall, callingEnv)
+    evalEnv[[dataName]] <- dataValue
+    evalEnv[[testName]] <- testRows
+    evalEnv[[offsetTestName]] <- lapply(
+      offsetParts,
+      offsetOfTestRows,
+      offsetEnv,
+      dataValue,
+      treatmentName,
+      callSubset,
+      missingRows
+    )
+    bartCall$formula <- dbartsDataCall[[2L]]
+    bartCall$data <- as.symbol(dataName)
+    bartCall$test <- as.symbol(testName)
+    if (!is.null(dbartsDataCall$subset)) {
+      bartCall$subset <- callSubset[!missingRows]
+    }
+    bartCall$weights <- dbartsDataCall$weights
+    ## parts that are vectors go by a name, which keeps them out of the call
+    bartCall$offset <- if (
+      !any(vapply(offsetParts, is.language, NA)) &&
+        any(lengths(offsetParts) > 1L)
+    ) {
+      offsetName <- uniqueName("offset", matchedCall, callingEnv)
+      evalEnv[[offsetName]] <- offsetParts
+      as.symbol(offsetName)
+    } else {
+      as.call(c(list(quote(list)), offsetParts))
+    }
+    bartCall$offset.test <- as.symbol(offsetTestName)
+  }
 
   #responseIsBinary <- unique(responseData@y)
   #responseIsBinary <- length(responseIsBinary) == 2L && min(responseIsBinary) == 0 && max(responseIsBinary) == 1
