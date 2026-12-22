@@ -14,10 +14,16 @@ ptData$y <- ptData$x1 + ptData$z + as.integer(ptData$g) / 4 + rnorm(ptN, 0, 0.5)
 ptData$zPositive <- ptData$z > 0
 ptNew <- ptData[1:12, c("x1", "x2", "z", "g")]
 
-ptFit <- function(treatment, ...) {
+ptFit <- function(treatment, ..., confounders = quote(x1)) {
   eval(
     as.call(c(
-      list(quote(bartc), quote(y), treatment, quote(x1), data = quote(ptData)),
+      list(
+        quote(bartc),
+        quote(y),
+        treatment,
+        confounders,
+        data = quote(ptData)
+      ),
       list(...),
       list(
         n.samples = 20L,
@@ -110,6 +116,82 @@ test_that("predict reads the groups of the new rows from newdata, or refuses nam
       fixed = TRUE,
       info = info
     )
+  }
+})
+
+test_that("the grouping factor's column as a fixed effect is found whatever its name, in both models", {
+  ptData[["my g"]] <- ptData$g
+  plain <- ptFit(quote(z), group.by = quote(g), use.ranef = FALSE)
+  named <- ptFit(quote(z), group.by = quote(`my g`), use.ranef = FALSE)
+  ptBare <- ptNew[, c("x1", "z")]
+  for (type in c("mu", "mu.0", "p.score")) {
+    expect_equal(
+      predict(named, ptBare, group.by = ptNew$g, type = type),
+      predict(plain, ptBare, group.by = ptNew$g, type = type),
+      info = type
+    )
+  }
+})
+
+test_that("a character column under factors = \"indicators\" predicts as its factor does, whatever the number of its values", {
+  values <- list(
+    one = rep("k", ptN),
+    two = rep_len(c("k", "m"), ptN),
+    four = as.character(ptData$g)
+  )
+  rows <- seq_len(nrow(ptNew))
+  for (name in names(values)) {
+    ptData$ch <- values[[name]]
+    ptData$fa <- factor(ptData$ch)
+    for (role in c("group.by", "confounder")) {
+      predictions <- lapply(c("ch", "fa"), function(column) {
+        # the response fit is built from a data object, which ignores factors
+        fit <- withCallingHandlers(
+          if (role == "group.by") {
+            ptFit(
+              quote(z),
+              group.by = as.name(column),
+              use.ranef = FALSE,
+              factors = "indicators"
+            )
+          } else {
+            ptFit(
+              quote(z),
+              group.by = quote(g),
+              use.ranef = FALSE,
+              factors = "indicators",
+              confounders = call("+", quote(x1), as.name(column))
+            )
+          },
+          warning = function(w) {
+            if (
+              conditionMessage(w) ==
+                paste0(
+                  "if data supplied as dbartsData, remaining arguments are ",
+                  "ignored: 'factors'"
+                )
+            ) {
+              invokeRestart("muffleWarning")
+            }
+          }
+        )
+        newData <- if (role == "group.by") {
+          ptNew[, c("x1", "z")]
+        } else {
+          cbind(ptNew[, c("x1", "z")], ptData[rows, column, drop = FALSE])
+        }
+        groups <- if (role == "group.by") ptData[[column]][rows] else ptNew$g
+        lapply(
+          c(mu = "mu", mu.0 = "mu.0", p.score = "p.score"),
+          function(type) {
+            predict(fit, newData, group.by = groups, type = type)
+          }
+        )
+      })
+      info <- paste(name, role)
+      expect_true(all(is.finite(unlist(predictions[[1L]]))), info = info)
+      expect_equal(predictions[[1L]], predictions[[2L]], info = info)
+    }
   }
 })
 
