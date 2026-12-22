@@ -1,0 +1,20 @@
+# A change in stan4bart or dbarts starts none of this package's checks, so the
+# job with stan4bart also runs weekly, on main.
+#
+# A file of its own: GitHub switches off a scheduled workflow after 60 days
+# without activity in the repository, and that must not take the checks on
+# pushes and pull requests with it.
+on:
+  schedule:
+    - cron: '23 7 * * 1'
+  workflow_dispatch:
+
+name: stan4bart-weekly
+
+permissions: read-all
+
+jobs:
+  weekly:
+    uses: ./.github/workflows/check-standard.yaml
+    with:
+      configs: '[{"os": "ubuntu-latest", "r": "release", "stan4bart": true}]'

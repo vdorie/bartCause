@@ -10,6 +10,12 @@ on:
     branches: [main]
     paths-ignore: *ignored
   workflow_dispatch:
+  # stan4bart-weekly.yaml runs one of the jobs below on a schedule
+  workflow_call:
+    inputs:
+      configs:
+        description: JSON list of matrix entries to run; empty runs them all
+        type: string
 
 # On main each commit is its own group, so a push never cancels the
 # previous commit's run; elsewhere a newer push supersedes an older one.
@@ -31,12 +37,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        config:
-          - {os: macos-latest,   r: 'release'}
-          - {os: windows-latest, r: 'release'}
-          - {os: ubuntu-latest,  r: 'devel', http-user-agent: 'release'}
-          - {os: ubuntu-latest,  r: 'release', stan4bart: true}
-          - {os: ubuntu-latest,  r: 'oldrel-1'}
+        config: >-
+          ${{ fromJSON(inputs.configs || '[
+            {"os": "macos-latest",   "r": "release"},
+            {"os": "windows-latest", "r": "release"},
+            {"os": "ubuntu-latest",  "r": "devel", "http-user-agent": "release"},
+            {"os": "ubuntu-latest",  "r": "release", "stan4bart": true},
+            {"os": "ubuntu-latest",  "r": "oldrel-1"}
+          ]') }}
 
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
@@ -183,8 +191,57 @@ jobs:
             cat("stan4bart already at branch tip", tip, "\n")
           }
 
+      # The tests that need stan4bart skip without it and the check still
+      # passes, so the job that is here to run them says so itself. Loading,
+      # not finding, also catches a build that no longer loads.
+      - name: Require a stan4bart that loads
+        if: matrix.config.stan4bart
+        shell: Rscript {0}
+        run: |
+          suggests <- read.dcf("DESCRIPTION", fields = "Suggests")[1L, 1L]
+          need <- regmatches(suggests, regexec(
+            "stan4bart[[:space:]]*\\(>=[[:space:]]*([0-9.-]+)\\)", suggests))[[1L]][2L]
+          if (is.na(need))
+            stop("no 'stan4bart (>= version)' in the Suggests of DESCRIPTION")
+          invisible(loadNamespace("stan4bart"))
+          have <- packageVersion("stan4bart")
+          if (have < need)
+            stop("stan4bart ", have, " is older than the ", need, " in Suggests")
+          cat("stan4bart", format(have), "loads; Suggests asks for", need, "\n")
+
       - uses: r-lib/actions/check-r-package@v2
         with:
           upload-snapshots: true
           build_args: 'c("--no-manual","--no-build-vignettes")'
           args: 'c("--no-manual","--ignore-vignettes")'
+
+      # Reads the test output the check left. Each reason is one testthat
+      # writes for skip_if_not_installed. A missing output or summary line
+      # fails too, so that a changed format cannot pass unread.
+      - name: Fail on a test skipped for want of stan4bart
+        if: matrix.config.stan4bart
+        shell: Rscript {0}
+        run: |
+          rout <- "check/bartCause.Rcheck/tests/testthat.Rout"
+          if (!file.exists(rout)) stop("no test output at ", rout)
+          lines <- readLines(rout, warn = FALSE)
+          total <- grep("^\\[ FAIL [0-9]+ \\| WARN [0-9]+ \\| SKIP [0-9]+ ", lines,
+                        value = TRUE, useBytes = TRUE)
+          if (length(total) == 0L) stop("no testthat summary line in ", rout)
+          total <- total[length(total)]
+          skips <- as.integer(sub(".*SKIP ([0-9]+) .*", "\\1", total, useBytes = TRUE))
+          from <- grep("Skipped tests", lines, fixed = TRUE, useBytes = TRUE)
+          if (skips > 0L && length(from) == 0L)
+            stop(skips, " skips, but no list of them in ", rout)
+          if (length(from) > 0L) {
+            # a long reason wraps over lines
+            listed <- paste(trimws(lines[from[1L]:length(lines)]), collapse = " ")
+            missed <- paste0(
+              "[{]?stan4bart[}]? (is not installed|cannot be loaded)( [(][0-9]+[)])?",
+              "|Installed stan4bart is version [^:]*")
+            found <- regmatches(listed, gregexpr(missed, listed, useBytes = TRUE))[[1L]]
+            if (length(found) > 0L)
+              stop("tests were skipped for want of stan4bart: ",
+                   paste(found, collapse = "; "))
+          }
+          cat("no test skipped for want of stan4bart;", total, "\n")
