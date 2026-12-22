@@ -68,6 +68,7 @@ getStan4BartResponseFit <- function(
   data,
   subset,
   weights,
+  offset,
   estimand,
   group.by = NULL,
   use.ranef = TRUE,
@@ -81,6 +82,7 @@ getStan4BartResponseFit <- function(
   responseIsMissing <- missing(response)
   confoundersAreMissing <- missing(confounders)
   weightsAreMissing <- missing(weights)
+  offsetIsMissing <- missing(offset)
   dataAreMissing <- missing(data)
 
   matchedCall <- match.call()
@@ -108,12 +110,16 @@ getStan4BartResponseFit <- function(
   estimand <- estimand[1L]
 
   ## stan4bart's model-frame builder reaches back into its caller's frame for
-  ## 'weights', which is this one, so the promise is resolved against the data
-  ## here rather than forced where the user's expression cannot be evaluated
+  ## 'weights' and 'offset', which is this one, so the promises are resolved
+  ## against the data here rather than forced where the user's expressions
+  ## cannot be evaluated
   if (weightsAreMissing) {
     weights <- NULL
   } else if (!dataAreMissing) {
     weights <- eval(matchedCall$weights, envir = data, enclos = callingEnv)
+  }
+  if (!offsetIsMissing && !dataAreMissing) {
+    offset <- eval(matchedCall$offset, envir = data, enclos = callingEnv)
   }
 
   ## stan4bart reads its weights as precisions, and has no reading of them as
@@ -221,15 +227,7 @@ getStan4BartResponseFit <- function(
     ## then the rows with a missing response at the treatment they got
     modeled <- dataValue[rows, , drop = FALSE]
     flipped <- modeled
-    z <- flipped[[treatmentName]]
-    flipped[[treatmentName]] <-
-      if (is.logical(z)) {
-        !z
-      } else if (is.factor(z)) {
-        factor(levels(z)[3L - as.integer(z)], levels = levels(z))
-      } else {
-        1 - z
-      }
+    flipped[[treatmentName]] <- otherTreatment(modeled[[treatmentName]])
     testEnv <- new.env(parent = evalEnv)
     testName <- "test"
     while (testName %in% c(names(dataValue), all.vars(stan4bartCall))) {
@@ -237,6 +235,22 @@ getStan4BartResponseFit <- function(
     }
     testEnv[[testName]] <- rbind(flipped, modeled[missingRows, , drop = FALSE])
     stan4bartCall$test <- as.symbol(testName)
+    ## 'treatment' would read the counterfactual rows' offset itself
+    offset.test <- offsetOfTestRows(
+      stan4bartCall,
+      dataValue,
+      treatmentName,
+      rows,
+      missingRows
+    )
+    if (!is.null(offset.test) && is.null(matchedCall[["offset_test"]])) {
+      offsetName <- "offset_test"
+      while (offsetName %in% c(testName, all.vars(stan4bartCall))) {
+        offsetName <- paste0(offsetName, "_")
+      }
+      testEnv[[offsetName]] <- offset.test
+      stan4bartCall$offset_test <- as.symbol(offsetName)
+    }
     evalEnv <- testEnv
   }
 
@@ -318,6 +332,7 @@ getBartResponseFit <- function(
   data,
   subset,
   weights,
+  offset,
   estimand,
   group.by = NULL,
   use.ranef = TRUE,
@@ -465,15 +480,7 @@ getBartResponseFit <- function(
   ## missing rows' predictors from them, where the fit has no training row
   modeled <- dataValue[callSubset, , drop = FALSE]
   flipped <- modeled
-  z <- flipped[[treatmentName]]
-  flipped[[treatmentName]] <-
-    if (is.logical(z)) {
-      !z
-    } else if (is.factor(z)) {
-      factor(levels(z)[3L - as.integer(z)], levels = levels(z))
-    } else {
-      1 - z
-    }
+  flipped[[treatmentName]] <- otherTreatment(modeled[[treatmentName]])
   testEnv <- new.env(parent = evalEnv)
   testName <- "test"
   while (testName %in% c(names(dataValue), all.vars(dbartsDataCall))) {
@@ -518,6 +525,13 @@ getBartResponseFit <- function(
   ))
   testEnv[[testName]] <- testRows
   dbartsDataCall$test <- as.symbol(testName)
+  dbartsDataCall$offset.test <- offsetOfTestRows(
+    dbartsDataCall,
+    dataValue,
+    treatmentName,
+    callSubset,
+    missingRows
+  )
   responseData <- eval(dbartsDataCall, envir = testEnv)
 
   ## redirect to pull in any args passed
@@ -644,6 +658,7 @@ getBCFResponseFit <- function(
   data,
   subset,
   weights,
+  offset,
   estimand,
   group.by = NULL,
   use.ranef = TRUE,

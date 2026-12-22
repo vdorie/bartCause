@@ -515,8 +515,8 @@ fitBCF <- function(
   trt <- as.vector(responseData@x[, treatmentName])
 
   ## the counterfactual is a swap of the amplitude the treatment forest is
-  ## multiplied by; both the offset and the response shift cancel out of the
-  ## difference, so only the scale survives:
+  ## multiplied by; the response shift cancels out of the difference, and so
+  ## does the offset unless it reads the treatment, so only the scale survives:
   ##   mu.hat.cf = train + response.scale * (b_{1-z} - b_z) * tau
   ## and b_{1-z} - b_z is (1 - 2z) * (b.1 - b.0)
   tau.internal <- sliceBCFForest(samples$forestFits, 2L)
@@ -525,6 +525,18 @@ fitBCF <- function(
   mu.hat.obs <- samples$train
   mu.hat.cf <- mu.hat.obs +
     response.scale * outer(1 - 2 * trt, b.1 - b.0) * tau.internal
+  offset.effect <- if (usesFormula) {
+    offsetTreatmentEffect(
+      dbartsDataCall[["offset"]],
+      dataValue,
+      treatmentName,
+      length(z),
+      evalEnv
+    )[subset]
+  }
+  if (!is.null(offset.effect)) {
+    mu.hat.cf <- mu.hat.cf + (1 - 2 * trt) * offset.effect
+  }
 
   ## for a binary response the combination is on the latent scale, so the link
   ## is applied LAST and to both surfaces
@@ -600,6 +612,10 @@ fitBCF <- function(
       identical(family, "gaussian")
   ) {
     result$weights.type <- "frequency"
+  }
+
+  if (!is.null(offset.effect)) {
+    result$offset.effect <- offset.effect
   }
 
   if (keepSampler) {
@@ -988,9 +1004,10 @@ extractBartBCF <-
     }
 
     ## icate is the treatment forest's contribution on the response scale,
-    ## response.scale * (b.1 - b.0) * tau; on a gaussian fit it equals mu.1 - mu.0
-    ## exactly, and on a binary one it is the LATENT-scale contrast, while mu.1
-    ## and mu.0 have had the link applied
+    ## response.scale * (b.1 - b.0) * tau, plus that of an offset that reads the
+    ## treatment; on a gaussian fit it equals mu.1 - mu.0 exactly, and on a
+    ## binary one it is the LATENT-scale contrast, while mu.1 and mu.0 have had
+    ## the link applied
     result <- with(
       object,
       switch(
@@ -1008,6 +1025,15 @@ extractBartBCF <-
         sigma = sigma
       )
     )
+
+    if (type == "icate" && !is.null(object[["offset.effect"]])) {
+      result <- sweep(
+        result,
+        length(dim(result)),
+        object[["offset.effect"]],
+        "+"
+      )
+    }
 
     if (type == "sigma") {
       return(if (combineChains) as.vector(t(result)) else result)

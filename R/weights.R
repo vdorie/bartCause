@@ -70,20 +70,12 @@ resolveRowWeights <- function(matchedCall, argName, env) {
     value <- value[rows]
   }
 
-  listRows <- function(bad) {
-    bad <- rows[bad]
-    paste0(
-      if (length(bad) > 1L) "rows " else "row ",
-      paste0(head(bad, 5L), collapse = ", "),
-      if (length(bad) > 5L) paste0(" and ", length(bad) - 5L, " more") else ""
-    )
-  }
   if (anyNA(value)) {
     stop(
       "'",
       argName,
       "' is missing at ",
-      listRows(is.na(value)),
+      listRows(rows[is.na(value)]),
       "; give every row a weight, or leave the rows out with subset",
       call. = FALSE
     )
@@ -93,7 +85,7 @@ resolveRowWeights <- function(matchedCall, argName, env) {
       "'",
       argName,
       "' must be finite and non-negative, which ",
-      listRows(!is.finite(value) | value < 0),
+      listRows(rows[!is.finite(value) | value < 0]),
       if (sum(!is.finite(value) | value < 0) > 1L) " are not" else " is not",
       call. = FALSE
     )
@@ -108,6 +100,15 @@ resolveRowWeights <- function(matchedCall, argName, env) {
   }
 
   list(value = value, full = full, rows = rows)
+}
+
+## "row 3" or "rows 3, 9", naming up to five
+listRows <- function(rows) {
+  paste0(
+    if (length(rows) > 1L) "rows " else "row ",
+    paste0(head(rows, 5L), collapse = ", "),
+    if (length(rows) > 5L) paste0(" and ", length(rows) - 5L, " more") else ""
+  )
 }
 
 ## Whether the response, on the rows modeled, is read as binary by dbarts when

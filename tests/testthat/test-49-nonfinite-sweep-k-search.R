@@ -12,7 +12,7 @@ test_that("bartc raises dbarts' error for a sweep that left a value not finite w
       z,
       x1 + x2,
       data = formData,
-      offset = rep(1e200, n),
+      args.trt = list(offset = rep(1e200, n)),
       n.samples = 10L,
       n.burn = 10L,
       n.chains = 1L,

@@ -81,8 +81,8 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     \code{x1 + x2 + ...}). The \code{data} argument will be searched if
     supplied. As in \code{\link{lm}}, \code{.} reads every column of
     \code{data} but the response and the treatment, so a column of
-    \code{data} named in \code{weights}, \code{subset} or \code{group.by} is
-    read as a confounder; write the confounders out to leave one out.
+    \code{data} named in \code{weights}, \code{subset}, \code{offset} or
+    \code{group.by} is read as a confounder; write the confounders out to leave one out.
   }
   \item{parametric}{
     The right-hand-side of a formula (e.g. \code{x1 + x2 + (1 | g) ...}) giving the
@@ -260,7 +260,8 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   \item{args.rsp, args.trt, \dots}{
     Further arguments to the treatment and response model fitting algorithms.
     Arguments passed to the main function as \dots will be used in both models,
-    except \code{family}, which sets the response model only. The propensity
+    except \code{offset}, the outcome's (see \sQuote{Offset} below), and
+    \code{family}, which set the response model only. The propensity
     model is a probit BART, or a binomial \code{glm}, unless \code{args.trt}
     gives \code{family}.
     The treatment is binary, so its model's family must be: a \code{glm}
@@ -552,6 +553,22 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   \code{NA} response and a population weight of 0. A common support rule that
   cuts rows changes the population the estimate describes; \code{summary} reports the share
   of the weight cut.
+
+  \strong{Offset}
+  
+  \code{offset}, given through \code{\dots}, is a known part of the outcome's
+  mean: it is added to the response model's fit, on the scale of its linear
+  predictor (the probit, logit or log scale where the family has one), and is
+  not estimated. With \code{family = "hurdle.lognormal"} it is in the model of
+  the positive values only. It is one number or a vector with one value for each row of
+  the data, is read within \code{data} first, and is cut to \code{subset}. A
+  missing value among the rows fit is refused. The two outcomes of a row have
+  the same offset, that row's own, so \code{offset.test} is refused; an
+  \code{offset} that names the treatment, as in \code{offset = 2 * z}, is
+  read at each of the two treatments and adds to the effect. The propensity
+  score model does not read it: \code{args.trt = list(offset = )} gives that
+  model one of its own. For the outcomes of new rows, see the \code{offset}
+  argument of \code{predict} in \code{\link{bartc-generics}}.
 
   \strong{Missing Data}
   

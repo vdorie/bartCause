@@ -70,8 +70,10 @@ bcf(formula, data, subset, weights, offset,
     An optional vector of observation weights.
   }
   \item{offset}{
-    An optional vector added to the linear predictor. It cancels out of the
-    counterfactual difference, so it need not be supplied to obtain one.
+    An optional vector added to the linear predictor, the same at both
+    treatments, so it is not part of the effect on that scale. One that names
+    the treatment, as in \code{offset = 2 * z}, is read at each of the two
+    treatments and adds to the effect.
   }
   \item{treatment}{
     A binary treatment variable coded 0 and 1, or a reference to one in

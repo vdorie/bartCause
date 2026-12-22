@@ -34,6 +34,7 @@ extract(object, \dots)
         type = c("mu", "y", "mu.0", "mu.1", "y.0", "y.1", "icate", "ite",
                  "p.score"),
         combineChains = TRUE,
+        offset = NULL,
         \dots)
 
 refit(object, newresp, \dots)
@@ -80,6 +81,13 @@ refit(object, newresp, \dots)
     expression to read: pass the groups, and leave a grouping column fit as a fixed effect out of \code{newdata}.
     A missing group of a fit by \pkg{stan4bart} is a new group, its effects drawn from the fitted distribution of
     the groups in each posterior draw, the same draw at both treatments.
+  }
+  \item{offset}{
+    The response model's offset for the rows of \code{newdata}, one number or one for each row, used at both
+    treatments. It is needed when the fit's \code{offset} was given as a plain vector, which has values for the
+    training rows only, and is used in place of that vector. An offset written in the columns of the fit's
+    \code{data} is read from \code{newdata}, and one given here adds to it. The propensity score does not read it,
+    so it is not used by \code{type = "p.score"}.
   }
   \item{commonSup.rule, commonSup.cut}{As in \code{\link{bartc}}.}
   \item{\dots}{

@@ -238,6 +238,7 @@ getResponseDataCall <- function(
   data,
   subset,
   weights,
+  offset,
   p.score,
   group.by,
   use.ranef
@@ -576,6 +577,7 @@ getResponseLiteralCall <- function(
   parametric,
   subset,
   weights,
+  offset,
   p.score,
   group.by,
   use.ranef
@@ -759,6 +761,9 @@ getResponseLiteralCall <- function(
   }
   if (!is.null(matchedCall$weights)) {
     result$weights <- weights
+  }
+  if (!is.null(matchedCall$offset)) {
+    result$offset <- offset
   }
 
   ## as in getResponseDataCall: the resolved propensity-score column name is

@@ -93,7 +93,8 @@ bartc <- function(
   ## a two-level factor treatment is fit as 0/1, its second level treated, so
   ## every route and sampler reads the same numbers; its levels are kept for
   ## predict to code newdata by
-  treatmentVars <- treatmentVariables(matchedCall[["treatment"]])
+  treatmentWritten <- matchedCall[["treatment"]]
+  treatmentVars <- treatmentVariables(treatmentWritten)
   codedTreatment <- treatmentCodedInData(
     matchedCall,
     callingEnv,
@@ -221,6 +222,26 @@ bartc <- function(
   if (is.null(rspWeights) && "weights.rsp" %in% names(matchedCall)) {
     matchedCall[["weights.rsp"]] <- NULL
   }
+  ## the counterfactual rows are the fit's own, whose offsets they take
+  if (
+    "offset.test" %in%
+      names(matchedCall) ||
+      (hasArgsList(matchedCall[["args.rsp"]], args.rsp) &&
+        "offset.test" %in% argsListNames(matchedCall[["args.rsp"]], args.rsp))
+  ) {
+    stop(
+      "'offset.test' is not an argument of 'bartc', which gives each row's two outcomes the row's own ",
+      "'offset': leave it out",
+      call. = FALSE
+    )
+  }
+  hasOffset <- outcomeHasOffset(
+    matchedCall,
+    args.rsp,
+    callingEnv,
+    treatmentWritten,
+    !is.null(codedTreatment)
+  )
   ## an estimand that the weights and the treatment leave no weight is refused
   ## before anything is fit; a common support rule that leaves none, after
   if (!is.null(popWeights)) {
@@ -423,6 +444,10 @@ bartc <- function(
       ## propensity fit is not given them
       if (!is.null(treatmentCall[["weights.type"]])) {
         treatmentCall[["weights.type"]] <- NULL
+      }
+      ## an offset written in the call is the outcome's
+      if ("offset" %in% names(treatmentCall)) {
+        treatmentCall[["offset"]] <- NULL
       }
       ## a family written in the call is the response fit's; the propensity
       ## fit's comes from args.trt, and is a probit BART or a binomial glm
@@ -633,6 +658,10 @@ bartc <- function(
       responseCall[["weights"]] <- matchedCall[["weights.rsp"]]
     }
   }
+  ## an offset that is NULL is none, and the fit's call does not carry it
+  if (!hasOffset && "offset" %in% names(responseCall)) {
+    responseCall[["offset"]] <- NULL
+  }
   ## stan4bart reads the family as written and follows the response without
   ## one, which is what "auto" says
   if (
@@ -659,8 +688,9 @@ bartc <- function(
     glm = glmTreatmentArguments(matchedCall, use.ranef),
     character()
   )
-  ## the propensity fit reads no family written in the call, only args.trt's
-  trtReads <- setdiff(trtReads, "family")
+  ## the propensity fit reads no family or offset written in the call, only
+  ## args.trt's
+  trtReads <- setdiff(trtReads, c("family", "offset"))
   for (name in intersect(
     setdiff(names(matchedCall)[-1L], c("", names(formals(bartc)))),
     argsRspNames

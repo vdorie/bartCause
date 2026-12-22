@@ -1,0 +1,381 @@
+context("the outcome's offset")
+
+set.seed(50)
+offN <- 60L
+offData <- data.frame(
+  x1 = rnorm(offN),
+  x2 = rnorm(offN),
+  g = factor(rep_len(letters[1:4], offN))
+)
+offData$z <- rbinom(offN, 1L, pnorm(0.5 * offData$x1))
+offData$off <- rnorm(offN, 0, 4)
+offData$y <- offData$x1 + offData$z + offData$off + rnorm(offN, 0, 0.5)
+offData$yb <- as.integer(offData$x1 + offData$z + offData$off / 4 > 0)
+offData$count <- rpois(offN, exp(0.3 * offData$z + offData$off / 8))
+offData$zl <- offData$z == 1
+offData$zf <- factor(c("no", "yes")[offData$z + 1L])
+offVector <- offData$off
+offSmall <- list(
+  n.samples = 6L,
+  n.burn = 4L,
+  n.trees = 6L,
+  n.chains = 1L,
+  n.threads = 1L,
+  seed = 1L,
+  verbose = FALSE
+)
+## the call is evaluated where offFit is called, so its quoted arguments name
+## that frame's variables
+offFit <- function(
+  ...,
+  response = quote(y),
+  treatment = quote(z),
+  confounders = quote(x1 + x2),
+  data = quote(offData)
+) {
+  eval(
+    as.call(c(
+      list(quote(bartCause::bartc), response, treatment, confounders),
+      if (!is.null(data)) list(data = data),
+      list(...),
+      offSmall
+    )),
+    parent.frame()
+  )
+}
+## the arguments as a list, quoted as offFit's are
+offCall <- function(args) {
+  eval(as.call(c(list(offFit), lapply(args, enquote))), parent.frame())
+}
+surfaces <- c("mu.hat.obs", "mu.hat.cf")
+
+test_that("the response model reads the offset at both outcomes, as dbarts does", {
+  direct <- offData
+  direct$z <- 1 - direct$z
+  ## bartc draws the seed of each of its fits from its own
+  set.seed(1L)
+  seed <- sample.int(.Machine$integer.max, 1L)
+  bartFit <- dbarts::bart(
+    y ~ x1 + x2 + z,
+    offData,
+    test = direct,
+    offset = offVector,
+    offset.test = offVector,
+    n.samples = 6L,
+    n.burn = 4L,
+    n.trees = 6L,
+    n.chains = 1L,
+    n.threads = 1L,
+    seed = seed,
+    keepTrees = FALSE,
+    verbose = FALSE
+  )
+  for (offset in list(quote(offVector), quote(off), quote(2 * off / 2))) {
+    expect_warning(
+      fit <- offFit(offset = offset, method.trt = "none"),
+      NA
+    )
+    expect_equal(fit$mu.hat.obs, bartFit$yhat.train, ignore_attr = TRUE)
+    expect_equal(fit$mu.hat.cf, bartFit$yhat.test, ignore_attr = TRUE)
+  }
+})
+
+test_that("the propensity model reads no offset but args.trt's", {
+  for (route in list(
+    list(),
+    list(method.trt = "glm"),
+    list(group.by = quote(g)),
+    list(method.rsp = "bcf")
+  )) {
+    none <- offCall(route)
+    fit <- offCall(c(route, list(offset = quote(offVector))))
+    expect_identical(fit$p.score, none$p.score)
+    expect_false(isTRUE(all.equal(fit$mu.hat.obs, none$mu.hat.obs)))
+    given <- offCall(c(route, list(args.trt = quote(list(offset = off)))))
+    expect_false(isTRUE(all.equal(given$p.score, none$p.score)))
+  }
+})
+
+test_that("a vector, a column and args.rsp's offset are one fit on every route", {
+  for (route in list(
+    list(),
+    list(group.by = quote(g)),
+    list(group.by = quote(g), use.ranef = FALSE),
+    list(parametric = quote(x2), confounders = quote(x1)),
+    list(method.rsp = "bcf"),
+    list(method.rsp = "p.weight"),
+    list(response = quote(yb)),
+    list(response = quote(count), family = "nbinom"),
+    list(subset = quote(x2 > -1)),
+    list(commonSup.rule = "sd")
+  )) {
+    fits <- lapply(
+      list(
+        list(offset = quote(offVector)),
+        list(offset = quote(off)),
+        list(args.rsp = quote(list(offset = off)))
+      ),
+      function(given) offCall(c(route, given))
+    )
+    for (i in 2:3) {
+      expect_equal(
+        fits[[i]][surfaces],
+        fits[[1L]][surfaces],
+        info = names(route)
+      )
+      expect_equal(summary(fits[[i]])$estimates, summary(fits[[1L]])$estimates)
+    }
+  }
+  ## arguments that are bare vectors take the offset as one
+  x <- as.matrix(offData[c("x1", "x2")])
+  for (route in list(list(), list(group.by = quote(offData$g)))) {
+    bare <- offCall(c(
+      route,
+      list(
+        response = quote(offData$y),
+        treatment = quote(offData$z),
+        confounders = quote(x),
+        data = NULL,
+        offset = quote(offVector)
+      )
+    ))
+    expect_gt(cor(fitted(bare, "mu.obs", sample = "all"), offVector), 0.9)
+    expect_gt(cor(fitted(bare, "mu.cf", sample = "all"), offVector), 0.9)
+  }
+})
+
+test_that("rows with a missing response keep their own offset", {
+  missing <- c(3L, 9L, 20L)
+  offMissing <- offData
+  offMissing$y[missing] <- NA
+  offMissing$off[missing] <- 100
+  offOf <- offMissing$off
+  for (route in list(list(), list(group.by = quote(g)))) {
+    for (given in list(quote(off), quote(offOf))) {
+      fit <- offCall(c(route, list(data = quote(offMissing), offset = given)))
+      for (type in c("mu.obs", "mu.cf")) {
+        high <- colMeans(bartCause::extract(fit, type, sample = "all"))
+        expect_true(all(high[missing] > 80))
+        expect_true(all(high[-missing] < 80))
+      }
+    }
+  }
+})
+
+test_that("an offset that reads the treatment is read at each outcome", {
+  flat <- offData
+  flat$y <- 100 * flat$z + rnorm(offN, 0, 0.1)
+  for (route in list(
+    list(offset = quote(100 * z)),
+    list(offset = quote(100 * zl), treatment = quote(zl)),
+    list(offset = quote(100 * z), group.by = quote(g)),
+    list(offset = quote(100 * z), method.rsp = "bcf")
+  )) {
+    fit <- offCall(c(route, list(data = quote(flat))))
+    icate <- bartCause::extract(fit, "icate", sample = "all")
+    expect_true(all(abs(icate - 100) < 5))
+    expect_equal(
+      icate,
+      bartCause::extract(fit, "mu.1", sample = "all") -
+        bartCause::extract(fit, "mu.0", sample = "all"),
+      ignore_attr = TRUE
+    )
+  }
+  fit <- bartCause::bcf(
+    y ~ x1 + x2,
+    flat,
+    offset = 100 * z,
+    treatment = z,
+    n.samples = 6L,
+    n.burn = 4L,
+    n.trees = 6L,
+    n.chains = 1L,
+    n.threads = 1L,
+    verbose = FALSE
+  )
+  expect_true(all(abs(bartCause::extract(fit, "icate") - 100) < 5))
+  ## it cannot be read where setting the treatment's column does not change it
+  refusal <- "'offset' reads the treatment, so it is read again"
+  expect_error(
+    offFit(offset = quote(as.integer(zf)), treatment = quote(zf)),
+    refusal
+  )
+  expect_error(offFit(offset = quote(3 * z), treatment = quote(z > 0)), refusal)
+  expect_error(
+    offFit(
+      response = quote(offData$y),
+      treatment = quote(offData$z),
+      confounders = quote(offData[c("x1", "x2")]),
+      data = NULL,
+      offset = quote(2 * offData$z)
+    ),
+    refusal
+  )
+})
+
+test_that("an offset that is not one number for each row is refused before any fit", {
+  expect_error(
+    offFit(offset = 1:3),
+    "'offset' must be one number or have one value for each row (60), but its length is 3",
+    fixed = TRUE
+  )
+  expect_error(
+    offFit(offset = quote(cbind(off, off))),
+    "'offset' must be one number or a numeric vector"
+  )
+  expect_error(offFit(offset = "a"), "'offset' must be one number or a numeric")
+  holed <- offVector
+  holed[c(4L, 7L)] <- NA
+  expect_error(
+    offFit(offset = quote(holed)),
+    "'offset' is missing at rows 4, 7; give every row a value, or leave the rows out with subset",
+    fixed = TRUE
+  )
+  expect_error(offFit(offset = quote(holed), subset = quote(-c(4, 7))), NA)
+  holed[c(4L, 7L)] <- c(0, Inf)
+  expect_error(
+    offFit(offset = quote(holed)),
+    "must be finite, which row 7 is not"
+  )
+  expect_error(
+    offFit(offset = quote(off), offset.test = quote(off)),
+    "'offset.test' is not an argument of 'bartc'"
+  )
+  expect_warning(
+    fit <- offFit(offset = quote(-off), args.rsp = quote(list(offset = off))),
+    "'offset' (args.rsp gives 'offset', which governs in the response fit)",
+    fixed = TRUE
+  )
+  expect_identical(fit[surfaces], offFit(offset = quote(off))[surfaces])
+  ## NULL is no offset, and one number is every row's
+  none <- offFit()
+  nothing <- NULL
+  expect_warning(null <- offFit(offset = quote(nothing)), NA)
+  expect_identical(null[surfaces], none[surfaces])
+  shifted <- offFit(offset = 2)
+  every <- offFit(offset = quote(rep(2, offN)))
+  expect_identical(shifted[surfaces], every[surfaces])
+})
+
+test_that("a function that forwards its arguments forwards the offset", {
+  forward <- function(...) {
+    bartCause::bartc(y, z, x1 + x2, data = offData, ...)
+  }
+  direct <- offFit(offset = quote(off))
+  within <- (function() {
+    local <- offData$off
+    do.call(forward, c(list(offset = local), offSmall))
+  })()
+  expect_equal(within[surfaces], direct[surfaces])
+  within <- forward(
+    offset = off,
+    n.samples = 6L,
+    n.burn = 4L,
+    n.trees = 6L,
+    n.chains = 1L,
+    n.threads = 1L,
+    seed = 1L,
+    verbose = FALSE
+  )
+  expect_equal(within[surfaces], direct[surfaces])
+})
+
+test_that("predict reads a column on new rows and asks for the offset a vector has none for", {
+  same <- offData
+  fewer <- offData[1:7, ]
+  for (route in list(list(), list(group.by = quote(g)))) {
+    byVector <- offCall(c(
+      route,
+      list(offset = quote(offVector), keepTrees = TRUE)
+    ))
+    byColumn <- offCall(c(route, list(offset = quote(off), keepTrees = TRUE)))
+    for (rows in list(same, fewer)) {
+      expect_error(predict(byVector, rows, type = "p.score"), NA)
+      for (type in c("mu", "mu.1", "icate")) {
+        expect_error(
+          predict(byVector, rows, type = type),
+          paste0(
+            "the fit's 'offset' was given as 'offVector', which has one value for each training row and none for ",
+            "the rows of 'newdata'; give predict an 'offset' for them, or use fitted or extract if they are the ",
+            "training rows"
+          ),
+          fixed = TRUE
+        )
+        expect_equal(
+          predict(byVector, rows, type = type, offset = rows$off),
+          predict(byColumn, rows, type = type)
+        )
+      }
+      expect_equal(
+        predict(byVector, rows, type = "mu.1", offset = 3),
+        predict(byVector, rows, type = "mu.1", offset = 0) + 3
+      )
+    }
+    expect_equal(
+      predict(byVector, same, type = "mu", offset = offVector),
+      bartCause::extract(byVector, "mu.obs", sample = "all"),
+      ignore_attr = TRUE
+    )
+    expect_error(
+      predict(byVector, fewer, type = "mu", offset = 1:2),
+      "'offset' must be one number or have one value for each row of 'newdata' (7)",
+      fixed = TRUE
+    )
+    expect_error(
+      predict(byVector, fewer, type = "mu", offset = c(1:6, NA)),
+      "'offset' is missing at row 7 of 'newdata'"
+    )
+    expect_warning(
+      predict(byVector, fewer, type = "p.score", offset = 1),
+      "arguments not used: 'offset'"
+    )
+    lacking <- fewer[names(fewer) != "off"]
+    expect_error(
+      predict(byColumn, lacking, type = "mu.1"),
+      "'off', which cannot be evaluated on the rows of 'newdata'; give predict an 'offset' for them$"
+    )
+  }
+})
+
+test_that("a hurdle fit's offset is its positive part's, and predict asks for it", {
+  amounts <- offData
+  amounts$amount <- ifelse(amounts$x2 > 0.5, 0, exp(amounts$off / 4))
+  byVector <- offFit(
+    response = quote(amount),
+    data = quote(amounts),
+    family = "hurdle.lognormal",
+    offset = quote(offVector),
+    keepTrees = TRUE
+  )
+  zero <- offFit(
+    response = quote(amount),
+    data = quote(amounts),
+    family = "hurdle.lognormal"
+  )
+  expect_identical(
+    byVector$fit.rsp$zero$yhat.train,
+    zero$fit.rsp$zero$yhat.train
+  )
+  rows <- amounts[1:7, ]
+  expect_error(
+    predict(byVector, rows, type = "mu.1"),
+    "none for the rows of 'newdata'; give predict an 'offset' for them, or use fitted or extract if"
+  )
+  expect_equal(
+    predict(byVector, rows, type = "mu.1", offset = 1),
+    predict(byVector, rows, type = "mu.1", offset = 0) * exp(1)
+  )
+})
+
+test_that("predict says a propensity model's own vector offset has no value for new rows", {
+  for (route in list(list(), list(group.by = quote(g)))) {
+    fit <- offCall(c(
+      route,
+      list(args.trt = quote(list(offset = offVector)), keepTrees = TRUE)
+    ))
+    expect_error(
+      predict(fit, offData, type = "p.score"),
+      "the propensity model's 'offset' was given as .* refit with it as a column of 'data'"
+    )
+  }
+})
