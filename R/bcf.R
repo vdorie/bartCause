@@ -253,9 +253,10 @@ fitBCF <- function(
   }
 
   responseData <- eval(dbartsDataCall, envir = fitEnv)
-  ## a check of the caller's that waits until the data has been evaluated
+  ## a check of the caller's that waits until the data has been evaluated, of
+  ## the offset and the treatment on the rows modeled
   if (!is.null(checkData)) {
-    checkData()
+    checkData(responseData@offset, z[subset])
   }
   n.obs <- nrow(responseData@x)
 
@@ -832,7 +833,7 @@ bcf <- function(
       callingEnv,
       into = fitEnv
     )
-    checkOffsetRead <- function() {
+    checkOffsetRead <- function(value, z) {
       recorded$unbind()
       frame <- if (!dataAreMissing && is.list(data)) data
       readsTreatment <- containsTerm(matchedCall$offset, matchedCall$treatment)
@@ -852,6 +853,9 @@ bcf <- function(
           "write both in the call to 'bcf' itself",
           call. = FALSE
         )
+      }
+      if (!readsName(matchedCall$offset, as.name(name.trt))) {
+        warnOffsetHeld(list("'offset'" = value), z)
       }
     }
     dbartsDataCall$offset <- matchedCall$offset

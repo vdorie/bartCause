@@ -48,6 +48,31 @@ offCall <- function(args) {
   eval(as.call(c(list(offFit), lapply(args, enquote))), parent.frame())
 }
 surfaces <- c("mu.hat.obs", "mu.hat.cf")
+## the value of 'expr', which warns that the offset of 'label' has one value for
+## each treatment and is held there, once
+withHeldWarning <- function(expr, label = "'offset.rsp' has") {
+  warned <- list()
+  value <- withCallingHandlers(expr, warning = function(w) {
+    warned[[length(warned) + 1L]] <<- w
+    invokeRestart("muffleWarning")
+  })
+  expect_identical(
+    vapply(warned, conditionMessage, ""),
+    paste0(
+      label,
+      " one value for the treated and another for the untreated, and each row ",
+      "keeps its own at both treatments, so the effect leaves out what the ",
+      "offset adds; to include it, write the offset with the treatment, as in ",
+      "2 * z"
+    )
+  )
+  expect_identical(
+    class(warned[[1L]])[1:2],
+    c("bartCauseHeldOffsetWarning", "bartCauseWarning")
+  )
+  expect_null(conditionCall(warned[[1L]]))
+  value
+}
 ## a fit computes these from its draws where $ asks for them, and `[` finds none
 surfacesOf <- function(fit, names = surfaces) {
   values <- lapply(names, function(name) eval(call("$", fit, name)))
@@ -1759,16 +1784,15 @@ test_that("an offset written with the treatment that arrives as values stops, sa
   effect <- function(fit) extract(fit, "icate")
   heldVector <- 2 * z
   heldList <- list(offset = heldVector)
-  plain <- effect(fitWith(quote(viaOffset(heldVector))))
-  expect_equal(effect(fitWith(quote(viaList(heldList)))), plain)
-  expect_equal(
-    effect(fitWith(quote(viaList(list(offset = heldVector))))),
-    plain
-  )
-  expect_equal(
-    effect(offFit(args.rsp = quote(heldList), method.trt = "none")),
-    plain
-  )
+  plain <- effect(withHeldWarning(fitWith(quote(viaOffset(heldVector)))))
+  inList <- "'offset' in 'args.rsp' has"
+  for (expr in list(
+    quote(fitWith(quote(viaList(heldList)))),
+    quote(fitWith(quote(viaList(list(offset = heldVector))))),
+    quote(offFit(args.rsp = quote(heldList), method.trt = "none"))
+  )) {
+    expect_equal(effect(withHeldWarning(eval(expr), inList)), plain)
+  }
   ## and a quoted element is still an expression
   expect_equal(
     effect(fitWith(quote(viaList(alist(offset = 2 * z))))),
@@ -1818,7 +1842,10 @@ test_that("a hurdle part written with the treatment that arrives as values stops
   }
   heldParts <- list(positive = 2 * z)
   expect_s3_class(
-    hurdleFit(quote(forward(args.rsp = list(offset = heldParts)))),
+    withHeldWarning(
+      hurdleFit(quote(forward(args.rsp = list(offset = heldParts)))),
+      "the positive part's 'offset' in 'args.rsp' has"
+    ),
     "bartcFit"
   )
 })
@@ -1972,7 +1999,7 @@ test_that("bcf stops where an offset written with the treatment arrives as value
     quote(own(100 * full$z)),
     quote(bartCause::bcf(y ~ x1 + x2, full, treatment = z, offset = held))
   )) {
-    expect_lt(abs(effect(expr)), 5)
+    expect_lt(abs(withHeldWarning(effect(expr), "'offset' has")), 5)
   }
   expect_equal(effect(quote(scaled(z, 100))), 100, tolerance = 0.05)
 })
@@ -2004,7 +2031,103 @@ test_that("the outcome's offset meets a treatment that a function was given", {
     fixed = TRUE
   )
   ## the z of full$z is not the treatment's name
-  expect_lt(abs(effect(quote(own(100 * full$z)))), 5)
+  expect_lt(abs(withHeldWarning(effect(quote(own(100 * full$z))))), 5)
+})
+
+test_that("an outcome's offset set by the treatment and held at both warns once", {
+  full <- offData
+  full$held <- 2 * full$z
+  heldVector <- full$held
+  ## one value for each treatment on the rows modeled alone
+  full$part <- ifelse(full$x1 > 0, full$held, full$off)
+  fitted <- function(...) offFit(..., data = quote(full))
+  routes <- offRoutes(
+    list(method.trt = "bart"),
+    list(method.trt = "none"),
+    list(method.rsp = "bcf"),
+    list(method.rsp = "p.weight"),
+    list(method.trt = "none", response = quote(yb)),
+    list(method.trt = "none", treatment = quote(zf)),
+    list(method.trt = "none", treatment = quote(z == 1)),
+    list(method.trt = "none", group.by = quote(g))
+  )
+  for (route in routes) {
+    fitRoute <- function(...) do.call(fitted, lapply(c(route, ...), enquote))
+    withHeldWarning(fitRoute(offset.rsp = quote(held)))
+    ## an offset of each row's own, one number, or one with a further part
+    for (given in list(quote(off), 2, quote(rep(2, offN)), quote(held + x1))) {
+      expect_warning(fitRoute(offset.rsp = given), NA)
+    }
+  }
+  for (given in list(quote(heldVector), quote(2 * full$z))) {
+    withHeldWarning(fitted(offset.rsp = given, method.trt = "none"))
+    withHeldWarning(fitted(
+      offset.rsp = given,
+      treatment = quote(zl),
+      method.trt = "none"
+    ))
+  }
+  withHeldWarning(fitted(offset.rsp = quote(part), subset = quote(x1 > 0)))
+  expect_warning(fitted(offset.rsp = quote(part)), NA)
+  ## one written with the treatment is read at both, and the propensity
+  ## model's has no part in the effect
+  expect_warning(fitted(offset.rsp = quote(2 * z)), NA)
+  expect_warning(fitted(offset.rsp = quote(held * (z == z))), NA)
+  expect_warning(fitted(offset.trt = quote(held / 10)), NA)
+
+  small <- offSmall[names(offSmall) != "n.trees"]
+  bcfOf <- function(offset, ...) {
+    eval(as.call(c(
+      alist(bartCause::bcf, y ~ x1 + x2, full, treatment = z),
+      offset = offset,
+      ...,
+      small
+    )))
+  }
+  x <- as.matrix(full[c("x1", "x2")])
+  withHeldWarning(bcfOf(quote(held)), "'offset' has")
+  withHeldWarning(bcfOf(quote(part), subset = quote(x1 > 0)), "'offset' has")
+  withHeldWarning(
+    do.call(
+      bartCause::bcf,
+      c(list(x, full$y, treatment = full$z, offset = heldVector), small)
+    ),
+    "'offset' has"
+  )
+  for (given in list(quote(off), 2, quote(part), quote(2 * z))) {
+    expect_warning(bcfOf(given), NA)
+  }
+
+  ## a hurdle fit's parts are named in one warning
+  held <- 2 * hurdleData$z
+  hurdleOf <- function(offset) {
+    offFit(
+      response = quote(amount),
+      data = quote(hurdleData),
+      family = "hurdle.lognormal",
+      method.trt = "none",
+      args.rsp = call("list", offset = offset)
+    )
+  }
+  withHeldWarning(
+    hurdleOf(quote(list(zero = held / 4, positive = held))),
+    paste(
+      "the zero part's 'offset' in 'args.rsp' and",
+      "the positive part's 'offset' in 'args.rsp' each have"
+    )
+  )
+  withHeldWarning(
+    hurdleOf(quote(list(zero = z / 2, positive = held))),
+    "the positive part's 'offset' in 'args.rsp' has"
+  )
+  ## muted by its class where it is right
+  expect_warning(
+    suppressWarnings(
+      fitted(offset.rsp = quote(held), method.trt = "none"),
+      classes = "bartCauseHeldOffsetWarning"
+    ),
+    NA
+  )
 })
 
 ## 'fits' for bartc and bcf: the outcome is 100 times the treatment and 'off',

@@ -305,7 +305,9 @@ namesTestOffset <- function(names) {
 ## matched and its frame. Where the model is not 'fit' nothing reads the offset,
 ## and it is neither evaluated nor checked. Returns NULL without one, which an
 ## offset of NULL is, else the expression ('expr'), a list( ) call where each
-## part has its own, and whether the argument gave it ('byArgument').
+## part has its own, whether the argument gave it ('byArgument') and, for the
+## outcome's, the values on the rows modeled of those that do not read the
+## treatment, named for a message ('held').
 resolveOffset <- function(
   model,
   matchedCall,
@@ -432,8 +434,50 @@ resolveOffset <- function(
         recorded$seen()
       )
     }
+    held <- !vapply(exprs, readsName, NA, treatment)
+    result$held <- lapply(values[held], function(value) {
+      rep_len(value, n)[rows]
+    })
   }
   result
+}
+
+## Whether an expression reads the variable that 'name' is the symbol of; the
+## fits read an offset that does at both treatments, by setting that variable
+readsName <- function(expr, name) {
+  is.symbol(name) && as.character(name) %in% variablesRead(expr)
+}
+
+## Warns where an outcome's offset that is the same at both treatments has one
+## value for the treated and another for the untreated, as 2 * z held in a
+## variable has: the effect is then without what it adds, which is right for a
+## follow-up time set by the treatment and not for a known part of the effect,
+## and the values do not say which. The warning has a class of its own so that it
+## can be muted where it is right. 'offsets' are the values on the rows modeled,
+## named for the message, and 'z' the treatment there.
+warnOffsetHeld <- function(offsets, z) {
+  byTreatment <- function(offset) {
+    if (length(offset) != length(z)) {
+      return(FALSE)
+    }
+    values <- lapply(split(as.vector(offset), as.vector(z)), unique)
+    length(values) == 2L && all(lengths(values) == 1L) && !anyDuplicated(values)
+  }
+  labels <- names(offsets)[vapply(offsets, byTreatment, NA)]
+  if (length(labels) == 0L) {
+    return(invisible(NULL))
+  }
+  warning(warningCondition(
+    paste0(
+      paste(labels, collapse = " and "),
+      if (length(labels) == 1L) " has" else " each have",
+      " one value for the treated and another for the untreated, and each ",
+      "row keeps its own at both treatments, so the effect leaves out what the ",
+      "offset adds; to include it, write the offset with the treatment, as in ",
+      "2 * z"
+    ),
+    class = c("bartCauseHeldOffsetWarning", "bartCauseWarning")
+  ))
 }
 
 isDotsElement <- function(expr) {

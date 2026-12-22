@@ -411,13 +411,14 @@ bartc <- function(
   ## the treatment is checked over the rows subset keeps, on every route: the
   ## propensity fits would read it, and with none or given scores the response
   ## fit would read any numbers as a treatment
-  stopIfTreatmentNotBinary(matchedCall, callingEnv)
+  z <- stopIfTreatmentNotBinary(matchedCall, callingEnv)
   ## bcf refuses a parametric equation itself
   if (method.rsp != "bcf") {
     withOffsetTermsRefused(
       stopIfParametricMissing(matchedCall, callingEnv, use.ranef)
     )
   }
+  warnOffsetHeld(responseOffset$held, z)
 
   fit.trt <- p.score <- samples.p.score <- groupColumns.trt <- NULL
   glmOffset <- NULL

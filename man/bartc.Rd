@@ -590,8 +590,16 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   \code{offset.rsp = 2 * z}, is read at each of the two treatments and adds to
   the effect. One that reaches the treatment another way, as \code{100 * d$z}
   does with \code{data = d, treatment = z}, is a plain vector, the same at both
-  treatments, and so is a vector or a list held in a variable, whatever it was
-  computed from. With \code{family = "hurdle.lognormal"}, \code{offset.rsp} is in
+  treatments, and so is a column of \code{data}, or a vector or a list held in
+  a variable, whatever it was computed from. The effect then leaves out what the
+  offset adds. That is right for a follow-up time set by the treatment, and not
+  for a known part of the effect, so \code{bartc} warns where such an offset has
+  one value for all the treated rows and another for all the untreated. An offset
+  that also varies within a group, such as a held \code{2 * z + 0.1 * x1}, gives
+  no warning. The warning has class \code{bartCauseHeldOffsetWarning}, which
+  \code{\link{suppressWarnings}} can name in its \code{classes}.
+
+  With \code{family = "hurdle.lognormal"}, \code{offset.rsp} is in
   the model of the positive values only. To give each part its own, use
   \code{args.rsp = list(offset = list(zero = , positive = ))}, where
   \code{zero} is in the model of which values are positive; either can be left

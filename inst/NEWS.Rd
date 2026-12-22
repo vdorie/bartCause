@@ -19,7 +19,10 @@
       \item \code{bartc} gains \code{offset.rsp} and \code{offset.trt}, the
             offsets of the response and the treatment model, with every method
             that fits them. The response model reads its offset at both
-            treatments.
+            treatments. Where that offset has one value for the treated and
+            another for the untreated but does not name the treatment, as when
+            \code{2 * z} is held in a variable, the effect leaves out what it
+            adds, and \code{bartc} and \code{bcf} warn.
             \code{predict} gains \code{offset}, the new rows' offset for the
             response model, which it asks for when the fit's was a plain
             vector. For \code{family = "hurdle.lognormal"},

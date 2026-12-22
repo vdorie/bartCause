@@ -75,7 +75,10 @@ bcf(formula, data, subset, weights, offset,
     the treatment, as in \code{offset = 2 * z}, is read at each of the two
     treatments and adds to the effect. One that reaches the treatment another
     way, such as \code{2 * d$z}, is a plain vector, the same at both, and so
-    is a vector held in a variable, whatever it was computed from. One
+    is a vector held in a variable, whatever it was computed from. The effect
+    then leaves out what the offset adds, and \code{bcf} warns where such an
+    offset has one value for all the treated rows and another for all the
+    untreated, as \code{\link{bartc}} does (see \sQuote{Offset} there). One
     that names the treatment and is handed on by a function that calls
     \code{bcf} stops.
   }

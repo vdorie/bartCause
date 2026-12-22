@@ -656,12 +656,14 @@ refuseScoresMissing <- function(scores, method.rsp) {
 }
 
 ## Refuses a treatment that is not binary, over the rows 'subset' keeps, before
-## any propensity model is fit or given scores are used.
+## any propensity model is fit or given scores are used. Returns it there, as
+## treatmentOnRowsKept does.
 stopIfTreatmentNotBinary <- function(matchedCall, env) {
   z <- treatmentOnRowsKept(matchedCall, env)
   if (!is.null(z) && !treatmentIsBinary(z)) {
     stop(treatmentMessage(z, matchedCall[["treatment"]]), call. = FALSE)
   }
+  invisible(z)
 }
 
 ## The variables of a 'parametric' equation: those of its random-effect
