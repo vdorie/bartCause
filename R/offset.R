@@ -14,16 +14,19 @@ offsetArguments <- list(
 )
 offsetAdvice <- "give the outcome's offset as 'offset.rsp', or the treatment model's as 'offset.trt'"
 
+## stan4bart's arguments that begin with 'offset', other than its offsets
+stan4bartOffsetArguments <- "offset_type"
+
 ## Stops where an argument is 'offset', which does not say whose it is, is cut
 ## short, or is a name like theirs that no fit takes: the two follow '...', so
 ## that neither is matched by a part of its name. 'names' are those of the call
-## as matched.
-refuseUnnamedOffset <- function(names) {
+## as matched, and 'taken' arguments of the outcome's fit that begin so.
+refuseUnnamedOffset <- function(names, taken = character()) {
   arguments <- vapply(offsetArguments, `[[`, "", "argument")
   unnamed <- Filter(
     function(name) {
       nzchar(name) &&
-        name %not_in% arguments &&
+        name %not_in% c(arguments, taken) &&
         (any(startsWith(arguments, name)) ||
           (startsWith(name, "offset") && !namesTestOffset(name)))
     },
@@ -41,13 +44,13 @@ refuseUnnamedOffset <- function(names) {
 }
 
 ## Stops where an args list has a name like 'offset' that its fit does not take,
-## which the fit would leave out with a warning. 'offset_type' is stan4bart's.
+## which the fit would leave out with a warning
 refuseOffsetNameInList <- function(names, listName) {
   model <- offsetArguments[[sub("args.", "", listName, fixed = TRUE)]]
   other <- Filter(
     function(name) {
       startsWith(name, "offset") &&
-        name %not_in% c("offset", "offset_type") &&
+        name %not_in% c("offset", stan4bartOffsetArguments) &&
         !namesTestOffset(name)
     },
     names
@@ -510,13 +513,19 @@ checkOffsetOfTreatment <- function(
   readsTreatment <- containsTerm(expr, treatment) ||
     any(columns %in% all.vars(expr))
   canBeRead <- !recoded && is.symbol(treatment) && is.data.frame(data)
-  inValues <- treatmentInValues(
+  values <- offsetInValues(
     written,
     names(data),
     byArgument,
     part,
     is.language(expr),
     readsTreatment
+  )
+  inValues <- nameTheTreatment(
+    values,
+    written$call[["treatment"]],
+    written$env,
+    names(data)
   )
   if (inValues && (!byArgument || (canBeRead && length(columns) > 0L))) {
     stop(
@@ -540,13 +549,13 @@ checkOffsetOfTreatment <- function(
   }
 }
 
-## Whether an offset that a user wrote with the treatment reaches the fit as
-## values: written in what a function was given for its argument or its '...',
-## or in an args list that is not a list( ) call. A variable holding values is a
-## plain vector, whatever they were made from. 'columns' are those of 'data',
+## The expressions given for bartc's outcome offset that reach the fit as values:
+## written in what a function was given for its argument or its '...', or in an
+## args list that is not a list( ) call. A variable holding values is a plain
+## vector, whatever they were made from. 'columns' are those of 'data',
 ## 'language' whether the fit reads an expression, and 'readsTreatment' whether
-## that has the treatment in it.
-treatmentInValues <- function(
+## it finds the treatment in that, whose own name is read at both of its values.
+offsetInValues <- function(
   written,
   columns,
   byArgument,
@@ -555,41 +564,9 @@ treatmentInValues <- function(
   readsTreatment
 ) {
   env <- written$env
-  ## the treatment as each function handed it on, the user's own last
-  treatments <- list(list(expr = written$call[["treatment"]], env = env))
-  repeat {
-    last <- treatments[[length(treatments)]]
-    given <- if (is.symbol(last$expr)) {
-      argumentGiven(as.character(last$expr), last$env)
-    }
-    if (is.null(given) || identical(given, last)) {
-      break
-    }
-    treatments[[length(treatments) + 1L]] <- given
-  }
-  namesTreatment <- function(given) {
-    is.language(given$expr) &&
-      (any(intersect(all.vars(last$expr), columns) %in% all.vars(given$expr)) ||
-        any(vapply(
-          treatments,
-          function(treatment) {
-            is.language(treatment$expr) &&
-              (identical(treatment, last) ||
-                identical(treatment$env, given$env)) &&
-              containsTerm(given$expr, treatment$expr)
-          },
-          NA
-        )))
-  }
-
-  ## the first 'read' of 'given' are what the fit reads as an expression
-  read <- 1L
   if (byArgument) {
     expr <- written$call[["offset.rsp"]]
-    given <- expressionsGiven(expr, env, columns)
-    if (readsTreatment && isDotsElement(expr)) {
-      read <- 2L
-    }
+    inCall <- TRUE
   } else {
     expr <- written$call[["args.rsp"]]
     path <- c("offset", part)
@@ -599,16 +576,79 @@ treatmentInValues <- function(
       path <- path[-1L]
       inCall <- length(path) == 0L || isListCall(expr)
     }
-    if (inCall) {
-      given <- expressionsGiven(expr, env, columns)
-    } else if (language) {
-      return(FALSE)
-    } else {
-      read <- 0L
-      given <- valuesGiven(expr, env, path)
-    }
   }
-  any(vapply(given[seq_along(given) > read], namesTreatment, NA))
+  if (inCall) {
+    ## the first is the expression the fit reads, which '...' names by ..1
+    read <- if (!readsTreatment) {
+      0L
+    } else if (byArgument && isDotsElement(expr)) {
+      2L
+    } else {
+      1L
+    }
+    given <- expressionsGiven(
+      expr,
+      env,
+      c(columns, if (readsTreatment) all.vars(written$call[["treatment"]]))
+    )
+    given[seq_along(given) > read]
+  } else if (language) {
+    list()
+  } else {
+    valuesGiven(expr, env, path)
+  }
+}
+
+## Whether any of 'given', expressions with the frames they were written in, has
+## the treatment in it, which the call to bartc or bcf writes as 'treatment' and
+## a function may have been given in turn
+nameTheTreatment <- function(given, treatment, env, columns) {
+  ## the treatment as each function handed it on, the user's own last
+  treatments <- list(list(expr = treatment, env = env))
+  repeat {
+    last <- treatments[[length(treatments)]]
+    onward <- if (is.symbol(last$expr)) {
+      argumentGiven(as.character(last$expr), last$env)
+    }
+    if (is.null(onward) || identical(onward, last)) {
+      break
+    }
+    treatments[[length(treatments) + 1L]] <- onward
+  }
+  column <- intersect(all.vars(last$expr), columns)
+  hasTreatment <- function(given) {
+    if (!is.language(given$expr)) {
+      return(FALSE)
+    }
+    names <- variablesRead(given$expr)
+    isTreatment <- function(treatment) {
+      (identical(treatment, last) || identical(treatment$env, given$env)) &&
+        if (is.symbol(treatment$expr)) {
+          as.character(treatment$expr) %in% names
+        } else {
+          is.call(treatment$expr) && containsTerm(given$expr, treatment$expr)
+        }
+    }
+    any(column %in% names) || any(vapply(treatments, isTreatment, NA))
+  }
+  any(vapply(given, hasTreatment, NA))
+}
+
+## The variables an expression reads: the z of d$z is not one
+variablesRead <- function(expr) {
+  if (is.symbol(expr)) {
+    return(all.vars(expr))
+  }
+  if (!is.call(expr)) {
+    return(character())
+  }
+  head <- expr[[1L]]
+  read <- if (identical(head, quote(`$`)) || identical(head, quote(`@`))) {
+    list(expr[[2L]])
+  } else {
+    c(if (is.call(head)) list(head), as.list(expr)[-1L])
+  }
+  unique(unlist(lapply(read, variablesRead)))
 }
 
 ## 'expr', written in the frame 'env', and the expressions given for the

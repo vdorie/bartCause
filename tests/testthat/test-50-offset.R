@@ -48,6 +48,12 @@ offCall <- function(args) {
   eval(as.call(c(list(offFit), lapply(args, enquote))), parent.frame())
 }
 surfaces <- c("mu.hat.obs", "mu.hat.cf")
+## a fit computes these from its draws where $ asks for them, and `[` finds none
+surfacesOf <- function(fit, names = surfaces) {
+  values <- lapply(names, function(name) eval(call("$", fit, name)))
+  stopifnot(lengths(values) > 0L)
+  values
+}
 ## the routes that can be fit here: stan4bart, which fits a varying intercept or
 ## a parametric part, may not be installed
 offRoutes <- function(...) {
@@ -111,7 +117,7 @@ test_that("the propensity model reads its own offset only", {
     same <- c(surfaces, "p.score")
     for (offset in list(quote(off / 4), quote(offVector / 4))) {
       own <- offCall(c(route, list(offset.trt = offset)))
-      expect_equal(own[same], given[same])
+      expect_equal(surfacesOf(own, same), surfacesOf(given, same))
     }
   }
 })
@@ -139,8 +145,8 @@ test_that("a vector, a column and args.rsp's offset are one fit on every route",
     )
     for (i in 2:3) {
       expect_equal(
-        fits[[i]][surfaces],
-        fits[[1L]][surfaces],
+        surfacesOf(fits[[i]]),
+        surfacesOf(fits[[1L]]),
         info = names(route)
       )
       expect_equal(summary(fits[[i]])$estimates, summary(fits[[1L]])$estimates)
@@ -274,10 +280,10 @@ test_that("an offset that is not one number for each row is refused before any f
   none <- offFit()
   nothing <- NULL
   expect_warning(null <- offFit(offset.rsp = quote(nothing)), NA)
-  expect_identical(null[surfaces], none[surfaces])
+  expect_identical(surfacesOf(null), surfacesOf(none))
   shifted <- offFit(offset.rsp = 2)
   every <- offFit(offset.rsp = quote(rep(2, offN)))
-  expect_identical(shifted[surfaces], every[surfaces])
+  expect_identical(surfacesOf(shifted), surfacesOf(every))
 })
 
 test_that("a function that forwards its arguments forwards the offset", {
@@ -289,7 +295,7 @@ test_that("a function that forwards its arguments forwards the offset", {
     local <- offData$off
     do.call(forward, c(list(offset.rsp = local), offSmall))
   })()
-  expect_equal(within[surfaces], direct[surfaces])
+  expect_equal(surfacesOf(within), surfacesOf(direct))
   within <- forward(
     offset.rsp = off,
     n.samples = 6L,
@@ -300,7 +306,7 @@ test_that("a function that forwards its arguments forwards the offset", {
     seed = 1L,
     verbose = FALSE
   )
-  expect_equal(within[surfaces], direct[surfaces])
+  expect_equal(surfacesOf(within), surfacesOf(direct))
 })
 
 test_that("predict reads a column on new rows and asks for the offset a vector has none for", {
@@ -477,7 +483,7 @@ test_that("one number is every row's offset on the stan4bart routes", {
     every <- offCall(c(route, list(offset.rsp = quote(rep(5, offN)))))
     for (given in list(5, quote(five))) {
       one <- offCall(c(route, list(offset.rsp = given)))
-      expect_equal(one[surfaces], every[surfaces])
+      expect_equal(surfacesOf(one), surfacesOf(every))
       expect_equal(
         predict(one, offData[1:7, ], type = "mu.1"),
         predict(every, offData[1:7, ], type = "mu.1", offset = 5)
@@ -642,7 +648,7 @@ test_that("a prefix of 'offset' in an args list is the offset", {
   listed <- list(offs = offVector)
   for (given in list(quote(list(offs = off)), quote(listed))) {
     expect_warning(short <- offFit(args.rsp = given), NA)
-    expect_equal(short[surfaces], full[surfaces])
+    expect_equal(surfacesOf(short), surfacesOf(full))
   }
   for (method in c("bart", "glm")) {
     expect_identical(
@@ -750,7 +756,7 @@ test_that("an offset of the treatment forwarded through dots is fit as the direc
   }
   effect <- function(fit) mean(bartCause::extract(fit, "icate"))
 
-  inBCF <- "written, as the offset is, in the call to bcf itself"
+  inBCF <- "at both treatments; write both in the call to 'bcf' itself"
   heads <- list(
     formula = quote(bartCause::bcf(y ~ x1 + x2)),
     matrix = quote(bartCause::bcf(x, y)),
@@ -943,22 +949,28 @@ test_that("each offset is given once, by its argument or its args list", {
   for (none in list(NULL, quote(nothing))) {
     listed <- as.call(list(quote(list), offset = none))
     expect_identical(
-      offFit(
-        offset.rsp = quote(off),
-        args.rsp = listed,
-        offset.trt = quote(off / 4),
-        args.trt = listed
-      )[same],
-      both[same]
+      surfacesOf(
+        offFit(
+          offset.rsp = quote(off),
+          args.rsp = listed,
+          offset.trt = quote(off / 4),
+          args.trt = listed
+        ),
+        same
+      ),
+      surfacesOf(both, same)
     )
     expect_equal(
-      offCall(list(
-        offset.rsp = none,
-        args.rsp = quote(list(offset = off)),
-        offset.trt = none,
-        args.trt = quote(list(offset = off / 4))
-      ))[same],
-      both[same]
+      surfacesOf(
+        offCall(list(
+          offset.rsp = none,
+          args.rsp = quote(list(offset = off)),
+          offset.trt = none,
+          args.trt = quote(list(offset = off / 4))
+        )),
+        same
+      ),
+      surfacesOf(both, same)
     )
   }
 })
@@ -982,9 +994,12 @@ test_that("a function's own arguments are read for the offsets as for weights.rs
       )
     }
     byArgument <- function(value) fitWith(quote(value))
-    expect_equal(byArgument(abs(offData$off) + 1)[same], direct[[name]][same])
+    expect_equal(
+      surfacesOf(byArgument(abs(offData$off) + 1), same),
+      surfacesOf(direct[[name]], same)
+    )
     expect_error(byArgument(), "argument \"value\" is missing")
-    expect_equal(byArgument(NULL)[same], offFit()[same])
+    expect_equal(surfacesOf(byArgument(NULL), same), surfacesOf(offFit(), same))
     byDots <- function(...) {
       bartCause::bartc(y, z, x1 + x2, data = offData, ...)
     }
@@ -994,7 +1009,7 @@ test_that("a function's own arguments are read for the offsets as for weights.rs
       structure(list(quote(abs(off) + scale)), names = name),
       offSmall
     ))
-    expect_equal(eval(dots)[same], direct[[name]][same])
+    expect_equal(surfacesOf(eval(dots), same), surfacesOf(direct[[name]], same))
   }
 })
 
@@ -1091,7 +1106,7 @@ test_that("offset.trt is reported unused where no propensity model is fit", {
     "arguments not used: 'offset.trt' (method.trt = \"none\" fits no propensity model)",
     fixed = TRUE
   )
-  expect_identical(fit[surfaces], none[surfaces])
+  expect_identical(surfacesOf(fit), surfacesOf(none))
   scores <- pnorm(offData$x1 / 2)
   expect_warning(
     offFit(method.trt = quote(scores), offset.trt = quote(off)),
@@ -1285,13 +1300,22 @@ test_that("args.rsp's offset gives each part of a hurdle fit its own", {
     ))
   }
   ## a part left out, or NULL, has none
-  expect_identical(given(quote(list(positive = off / 4)))[same], one[same])
   expect_identical(
-    given(quote(list(zero = NULL, positive = off / 4)))[same],
-    one[same]
+    surfacesOf(given(quote(list(positive = off / 4))), same),
+    surfacesOf(one, same)
   )
-  expect_identical(given(quote(list()))[same], none[same])
-  expect_equal(given(quote(list(zero = 0)))[same], none[same])
+  expect_identical(
+    surfacesOf(given(quote(list(zero = NULL, positive = off / 4))), same),
+    surfacesOf(one, same)
+  )
+  expect_identical(
+    surfacesOf(given(quote(list())), same),
+    surfacesOf(none, same)
+  )
+  expect_equal(
+    surfacesOf(given(quote(list(zero = 0))), same),
+    surfacesOf(none, same)
+  )
 
   ## each way of giving the values is the same fit, as is dbarts's own
   both <- given(quote(list(zero = off / 2, positive = off / 4)))
@@ -1303,10 +1327,13 @@ test_that("args.rsp's offset gives each part of a hurdle fit its own", {
     quote(parts),
     quote(list(positive = off / 4, zero = offVector / 2))
   )) {
-    expect_equal(given(offset)[same], both[same])
+    expect_equal(surfacesOf(given(offset), same), surfacesOf(both, same))
   }
   args <- list(offset = parts)
-  expect_equal(offCall(hurdleArgs(args.rsp = quote(args)))[same], both[same])
+  expect_equal(
+    surfacesOf(offCall(hurdleArgs(args.rsp = quote(args))), same),
+    surfacesOf(both, same)
+  )
   forward <- function(...) {
     bartCause::bartc(amount, z, x1 + x2, data = hurdleData, ...)
   }
@@ -1315,7 +1342,7 @@ test_that("args.rsp's offset gives each part of a hurdle fit its own", {
     family = "hurdle.lognormal",
     offSmall
   )))
-  expect_equal(forwarded[same], both[same])
+  expect_equal(surfacesOf(forwarded, same), surfacesOf(both, same))
 
   frame <- hurdleData
   frame$ps <- both$p.score
@@ -1514,7 +1541,7 @@ test_that("looking for an offset() term evaluates no argument ahead of the fits"
       ## the fit that first reads the confounders has drawn its seed by then
       expect_length(seen, 1L)
       expect_identical(seen[[1L]], drawn)
-      fits <- c(fits, list(given$fit[surfaces]))
+      fits <- c(fits, list(surfacesOf(given$fit)))
     }
     expect_identical(fits[[2L]], fits[[1L]])
     expect_identical(fits[[3L]], fits[[1L]])
@@ -1841,4 +1868,146 @@ test_that("a misspelled offset in an args list stops, naming the argument", {
       fixed = TRUE
     )
   }
+})
+
+test_that("bcf stops where an offset written with the treatment arrives as values", {
+  full <- offData
+  full$y <- 100 * full$z + rnorm(offN, 0, 0.1)
+  y <- full$y
+  z <- full$z
+  x <- as.matrix(full[c("x1", "x2")])
+  small <- offSmall
+  small$n.trees <- NULL
+  own <- function(given, ...) {
+    bartCause::bcf(y ~ x1 + x2, full, treatment = z, offset = given, ...)
+  }
+  onVectors <- function(given, ...) {
+    bartCause::bcf(x, y, treatment = z, offset = given, ...)
+  }
+  asBoth <- function(trt, given, ...) {
+    bartCause::bcf(y ~ x1 + x2, full, treatment = trt, offset = given, ...)
+  }
+  scaled <- function(trt, by, ...) {
+    bartCause::bcf(y ~ x1 + x2, full, treatment = trt, offset = by * trt, ...)
+  }
+  forward <- function(...) own(...)
+  fitWith <- function(expr) {
+    eval(as.call(c(as.list(expr), small)), parent.frame())
+  }
+  for (expr in list(
+    quote(own(100 * z)),
+    quote(onVectors(100 * z)),
+    quote(asBoth(z, 100 * z)),
+    quote(asBoth(full$z, 100 * full$z)),
+    quote(forward(100 * z)),
+    quote(scaled(z, 100 * z))
+  )) {
+    expect_error(
+      fitWith(expr),
+      "'offset' uses the treatment, so its value is needed at both treatments; write both in the call to 'bcf' itself",
+      fixed = TRUE
+    )
+  }
+  ## a held vector and the z of full$z are plain vectors, the same at both
+  ## treatments, and a function's own name for the treatment is read at each
+  effect <- function(expr) mean(bartCause::extract(fitWith(expr), "icate"))
+  held <- 100 * z
+  for (expr in list(
+    quote(own(held)),
+    quote(own(100 * full$z)),
+    quote(bartCause::bcf(y ~ x1 + x2, full, treatment = z, offset = held))
+  )) {
+    expect_lt(abs(effect(expr)), 5)
+  }
+  expect_equal(effect(quote(scaled(z, 100))), 100, tolerance = 0.05)
+})
+
+test_that("the outcome's offset meets a treatment that a function was given", {
+  full <- offData
+  full$y <- 100 * full$z + rnorm(offN, 0, 0.1)
+  z <- full$z
+  fitWith <- function(expr) {
+    eval(
+      as.call(c(as.list(expr), method.trt = "none", offSmall)),
+      parent.frame()
+    )
+  }
+  effect <- function(expr) mean(extract(fitWith(expr), "icate"))
+  ownTreatment <- function(trt, ...) {
+    bartc(y, trt, x1 + x2, data = full, offset.rsp = 100 * trt, ...)
+  }
+  otherName <- function(trt, ...) {
+    bartc(y, trt, x1 + x2, data = full, offset.rsp = 100 * z, ...)
+  }
+  own <- function(given, ...) {
+    bartc(y, z, x1 + x2, data = full, offset.rsp = given, ...)
+  }
+  expect_equal(effect(quote(ownTreatment(z))), 100, tolerance = 0.05)
+  expect_error(
+    fitWith(quote(otherName(z))),
+    "'offset.rsp' uses the treatment, so its value is needed at both treatments",
+    fixed = TRUE
+  )
+  ## the z of full$z is not the treatment's name
+  expect_lt(abs(effect(quote(own(100 * full$z)))), 5)
+})
+
+test_that("offset_type reaches stan4bart where it fits the outcome, and stops elsewhere", {
+  refused <- "'offset_type' is not an argument of 'bartc'"
+  for (route in list(
+    list(),
+    list(group.by = quote(g), use.ranef = FALSE),
+    list(method.rsp = "bcf")
+  )) {
+    expect_error(
+      offCall(c(route, offset.rsp = quote(off), offset_type = "fixef")),
+      refused,
+      fixed = TRUE
+    )
+  }
+
+  skip_if_not_installed("stan4bart")
+  ## the names that begin with 'offset' are all known here: a new one would stop
+  fits <- list(dbarts::bart, dbarts::dbartsControl, stan4bart::stan4bart)
+  named <- unlist(lapply(fits, function(fit) names(formals(fit))))
+  expect_setequal(
+    grep("^offset", named, value = TRUE),
+    c("offset", "offset.test", "offset_test", "offset_type")
+  )
+  forward <- function(...) {
+    bartCause::bartc(y, z, x1 + x2, data = offData, group.by = g, ...)
+  }
+  as <- function(type) {
+    surfacesOf(
+      offFit(
+        group.by = quote(g),
+        offset.rsp = quote(off),
+        offset_type = type
+      ),
+      surfaces
+    )
+  }
+  fixef <- as("fixef")
+  expect_false(isTRUE(all.equal(fixef, as("default"))))
+  expect_equal(
+    surfacesOf(
+      offFit(
+        group.by = quote(g),
+        offset.rsp = quote(off),
+        args.rsp = quote(list(offset_type = "fixef"))
+      ),
+      surfaces
+    ),
+    fixef
+  )
+  expect_equal(
+    surfacesOf(
+      eval(as.call(c(
+        list(quote(forward), offset.rsp = quote(off), offset_type = "fixef"),
+        offSmall
+      ))),
+      surfaces
+    ),
+    fixef
+  )
 })

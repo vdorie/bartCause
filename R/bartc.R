@@ -28,7 +28,8 @@ bartc <- function(
 ) {
   matchedCall <- match.call()
   writtenEnv <- parent.frame(1L)
-  refuseUnnamedOffset(names(matchedCall))
+  ## stan4bart's are refused below where it does not fit the outcome
+  refuseUnnamedOffset(names(matchedCall), stan4bartOffsetArguments)
   for (argName in intersect(c("args.rsp", "args.trt"), names(matchedCall))) {
     args <- matchedCall[[argName]]
     if (is.call(args) && identical(args[[1L]], quote(list))) {
@@ -165,6 +166,9 @@ bartc <- function(
   stan4bartRoute <- method.rsp != "bcf" &&
     (!is.null(matchedCall[["parametric"]]) ||
       (!is.null(matchedCall[["group.by"]]) && isTRUE(use.ranef)))
+  if (!stan4bartRoute) {
+    refuseUnnamedOffset(names(matchedCall))
+  }
   category <- categoryResponseCall(
     matchedCall,
     args.rsp,

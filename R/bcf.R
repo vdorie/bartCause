@@ -818,19 +818,24 @@ bcf <- function(
     ) {
       refuseOffsetOfTreatment("given by its name, as in treatment = z")
     }
-    ## nor is one where either came through a caller's '...', whose names are
-    ## not in this call
-    written <- lapply(
-      list(offset = matchedCall$offset, treatment = matchedCall$treatment),
-      forwardedExpression,
-      callingEnv
+    ## nor is one where either came through the arguments or the '...' of a
+    ## function that calls this one, whose names are not in this call
+    columns <- if (!dataAreMissing && is.list(data)) names(data)
+    readsTreatment <- containsTerm(matchedCall$offset, matchedCall$treatment)
+    ## the treatment's own name is read at both of its values
+    given <- expressionsGiven(
+      matchedCall$offset,
+      callingEnv,
+      c(columns, if (readsTreatment) all.vars(matchedCall$treatment))
     )
-    if (
-      !containsTerm(matchedCall$offset, matchedCall$treatment) &&
-        containsTerm(written$offset, written$treatment)
-    ) {
-      refuseOffsetOfTreatment(
-        "written, as the offset is, in the call to bcf itself"
+    if (readsTreatment) {
+      given <- given[-1L]
+    }
+    if (nameTheTreatment(given, matchedCall$treatment, callingEnv, columns)) {
+      stop(
+        "'offset' uses the treatment, so its value is needed at both treatments; ",
+        "write both in the call to 'bcf' itself",
+        call. = FALSE
       )
     }
     dbartsDataCall$offset <- matchedCall$offset
