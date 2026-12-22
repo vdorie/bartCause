@@ -827,19 +827,18 @@ bcf <- function(
     ## nor is one where either came through the arguments or the '...' of a
     ## function that calls this one, whose names are not in this call. What
     ## those were given is known once the offset is evaluated, with the data.
+    recorded <- recordingReads(
+      list(matchedCall$offset),
+      callingEnv,
+      callingEnv,
+      into = fitEnv
+    )
     checkOffsetRead <- function(value, z) {
+      recorded$unbind()
       frame <- if (!dataAreMissing && is.list(data)) data
       readsTreatment <- containsTerm(matchedCall$offset, matchedCall$treatment)
-      recorded <- recordingReads(list(matchedCall$offset), fitEnv, callingEnv)
-      ## dbarts looks up every name in the offset, whether or not its value is
-      ## used, so which arguments are read is known from evaluating it here
-      if (is.call(matchedCall$offset) && length(recorded$names) > 0L) {
-        withSeedKept(suppressWarnings(eval(
-          matchedCall$offset,
-          if (is.list(dataValue)) dataValue,
-          recorded$env
-        )))
-      }
+      ## dbarts looks up every name in the offset, so an argument that its value
+      ## leaves out counts as read
       reads <- recorded$reads()
       ## the treatment's own name is read at both of its values
       given <- expressionsGiven(
@@ -855,12 +854,17 @@ bcf <- function(
       if (nameTheTreatment(given, matchedCall$treatment, callingEnv, frame)) {
         stop(
           "'offset' uses the treatment, so its value is needed at both treatments; ",
-          "write both in the call to 'bcf' itself",
+          "write both in the call to 'bcf' itself, the treatment by its name, ",
+          "as in treatment = z, offset = 2 * z",
           call. = FALSE
         )
       }
       if (!readsName(matchedCall$offset, as.name(name.trt))) {
-        warnOffsetHeld(list("'offset'" = value), z)
+        warnOffsetHeld(
+          list("'offset'" = value),
+          z,
+          "in the call to 'bcf' itself, as in treatment = z, offset = 2 * z"
+        )
       }
     }
     dbartsDataCall$offset <- matchedCall$offset

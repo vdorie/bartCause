@@ -312,7 +312,8 @@ namesTestOffset <- function(names) {
 ## offset of NULL is, else the expression ('expr'), a list( ) call where each
 ## part has its own, whether the argument gave it ('byArgument') and, for the
 ## outcome's, the values on the rows modeled of those that do not read the
-## treatment, named for a message ('held').
+## treatment, named for a message ('held'), and how to write one that does
+## ('write').
 resolveOffset <- function(
   model,
   matchedCall,
@@ -443,6 +444,19 @@ resolveOffset <- function(
     result$held <- lapply(values[held], function(value) {
       rep_len(value, n)[rows]
     })
+    result$write <- paste0(
+      "in the call to 'bartc' itself, as in treatment = z, ",
+      if (isParts) {
+        paste0(
+          "args.rsp = list(offset = list(",
+          paste(names(exprs)[held], "= 2 * z", collapse = ", "),
+          "))"
+        )
+      } else {
+        "offset.rsp = 2 * z"
+      },
+      ", where z is a 0/1 column of 'data'"
+    )
   }
   result
 }
@@ -459,8 +473,9 @@ readsName <- function(expr, name) {
 ## follow-up time set by the treatment and not for a known part of the effect,
 ## and the values do not say which. The warning has a class of its own so that it
 ## can be muted where it is right. 'offsets' are the values on the rows modeled,
-## named for the message, and 'z' the treatment there.
-warnOffsetHeld <- function(offsets, z) {
+## named for the message, 'z' the treatment there, and 'write' says where and how
+## one that is read at both treatments is written.
+warnOffsetHeld <- function(offsets, z, write) {
   byTreatment <- function(offset) {
     if (length(offset) != length(z)) {
       return(FALSE)
@@ -475,11 +490,13 @@ warnOffsetHeld <- function(offsets, z) {
   warning(warningCondition(
     paste0(
       paste(labels, collapse = " and "),
-      if (length(labels) == 1L) " has" else " each have",
-      " one value for the treated and another for the untreated, and each ",
-      "row keeps its own at both treatments, so the effect leaves out what the ",
-      "offset adds; to include it, write the offset with the treatment, as in ",
-      "2 * z"
+      if (length(labels) == 1L) " is" else " are each",
+      " one number for all treated rows and another for all untreated rows. ",
+      "Each row keeps its own number under both treatments, so the effect does ",
+      "not include the difference. If that is intended, ignore this warning. ",
+      "Otherwise write the offset with the treatment ",
+      write,
+      "."
     ),
     class = c("bartCauseHeldOffsetWarning", "bartCauseWarning")
   ))
@@ -826,11 +843,13 @@ expressionsGiven <- function(
       next
     }
     wasRead <- name %in% evaluated
-    value <- valueAt(name, env, wasRead)[[1L]]
-    if (
-      (is.object(value) && !is.atomic(value)) ||
-        makesDataFrame(given$expr, given$env)
-    ) {
+    value <- valueAt(name, env, wasRead)
+    isFrameOrFit <- if (is.null(value)) {
+      makesDataFrame(given$expr, given$env)
+    } else {
+      is.object(value[[1L]]) && !is.atomic(value[[1L]])
+    }
+    if (isFrameOrFit) {
       next
     }
     ## a function's '...' is read as if written in its call to bartc
@@ -846,8 +865,9 @@ expressionsGiven <- function(
   found
 }
 
-## Whether 'expr', written in the frame 'env' and not to be evaluated here, is
-## a call that makes a data frame or takes a part of one
+## Whether 'expr', written in the frame 'env' and whose value is not known, is by
+## its form a data frame: a call that makes one, or takes a part of one that is
+## not a single column written as a constant, as in d[, 1]
 makesDataFrame <- function(expr, env, depth = 0L) {
   if (is.symbol(expr)) {
     name <- as.character(expr)
@@ -866,10 +886,15 @@ makesDataFrame <- function(expr, env, depth = 0L) {
     return(FALSE)
   }
   head <- as.character(expr[[1L]])
+  takesColumn <- head == "[" &&
+    length(expr) == 4L &&
+    is.null(names(expr)) &&
+    is.atomic(expr[[4L]])
   head %in%
     c("data.frame", "as.data.frame") ||
     (head %in%
       c("transform", "subset", "within", "[") &&
+      !takesColumn &&
       makesDataFrame(expr[[2L]], env, depth))
 }
 
@@ -929,11 +954,16 @@ evaluatedNames <- function(expr, env) {
 }
 
 ## Records which arguments of the function with the frame 'frame' are read as
-## 'exprs' are evaluated in 'env', by 'names' bound in a frame of its own.
-## Returns the frame to evaluate them in, those names, and a function that gives
-## the names read and left unread once they are evaluated.
-recordingReads <- function(exprs, env, frame) {
-  into <- new.env(parent = env)
+## 'exprs' are evaluated in 'env', by names bound in 'into', a frame whose
+## parent leads to 'env'. Returns that frame and functions that give the names
+## read and left unread, once the expressions are evaluated, and that remove the
+## bindings.
+recordingReads <- function(
+  exprs,
+  env,
+  frame,
+  into = new.env(parent = env)
+) {
   seen <- character()
   read <- function(name) {
     seen <<- c(seen, name)
@@ -942,6 +972,7 @@ recordingReads <- function(exprs, env, frame) {
   recorded <- Filter(
     function(name) {
       !isDotsElement(as.name(name)) &&
+        !exists(name, envir = into, inherits = FALSE) &&
         !is.null(argumentGiven(name, frame))
     },
     unique(unlist(lapply(exprs, all.vars)))
@@ -951,11 +982,11 @@ recordingReads <- function(exprs, env, frame) {
   }
   list(
     env = into,
-    names = recorded,
     reads = function() {
       seen <- unique(c(seen, unlist(lapply(exprs, evaluatedNames, frame))))
       list(seen = seen, unread = setdiff(recorded, seen))
-    }
+    },
+    unbind = function() rm(list = recorded, envir = into)
   )
 }
 
