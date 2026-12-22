@@ -398,10 +398,16 @@
       \item An \code{offset} given to \code{bartc} is the outcome's and now
             reaches the response model, at both treatments, on every route. A
             BART response model in 1.0-10 left it out, with a warning that it
-            was ignored. The propensity model does not read it, and takes one
+            was ignored, and the propensity model was given it, which changed
+            its scores. The propensity model no longer reads it, and takes one
             of its own by \code{args.trt = list(offset = )}. \code{predict}
             gains \code{offset}, the new rows' offset, which it asks for when
             the fit's was a plain vector; \code{type = "p.score"} needs none.
+      \item \code{predict} reads the offset \code{args.trt} gives a
+            \code{"glm"} propensity model on the new rows, and stops where it
+            was a plain vector, which has no values for them. The vector had
+            been reused, giving the wrong number of scores, and a model with
+            varying intercepts had left any offset out of its scores.
       \item A \code{parametric} equation that reads the treatment, such as
             \code{z + (1 | g)}, \code{(1 + z | g)} or \code{x2 + z:x2},
             stopped with \dQuote{model frame and formula mismatch in

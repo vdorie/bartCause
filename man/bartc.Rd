@@ -560,14 +560,19 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   mean: it is added to the response model's fit, on the scale of its linear
   predictor (the probit, logit or log scale where the family has one), and is
   not estimated. With \code{family = "hurdle.lognormal"} it is in the model of
-  the positive values only. It is one number or a vector with one value for each row of
+  the positive values only; the \code{list(zero = , positive = )} that
+  \code{\link[dbarts]{bart}} takes is refused. It is one number or a vector with one value for each row of
   the data, is read within \code{data} first, and is cut to \code{subset}. A
   missing value among the rows fit is refused. The two outcomes of a row have
   the same offset, that row's own, so \code{offset.test} is refused; an
   \code{offset} that names the treatment, as in \code{offset = 2 * z}, is
-  read at each of the two treatments and adds to the effect. The propensity
-  score model does not read it: \code{args.trt = list(offset = )} gives that
-  model one of its own. For the outcomes of new rows, see the \code{offset}
+  read at each of the two treatments and adds to the effect. One that reaches
+  the treatment another way, as \code{100 * d$z} does with
+  \code{data = d, treatment = z}, is a plain vector, the same at both
+  treatments. The propensity score model does not read \code{offset}:
+  \code{args.trt = list(offset = )} gives that model one of its own. Give that
+  one as a column of \code{data}, or an expression of the columns, for
+  \code{predict} to read it on new rows. For the outcomes of new rows, see the \code{offset}
   argument of \code{predict} in \code{\link{bartc-generics}}.
 
   \strong{Missing Data}

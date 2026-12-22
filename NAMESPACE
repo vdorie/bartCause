@@ -29,7 +29,7 @@ importFrom(stats, plogis, pnorm, qlogis, qnorm, qchisq)
 importFrom(stats, runif, rbinom, rnbinom, rnorm, rgamma)
 importFrom(stats, dt, pt, qt, qcauchy, filter, splinefunH, uniroot)
 importFrom(stats, quantile, setNames, coef, getCall)
-importFrom(stats, formula, model.response, terms)
+importFrom(stats, family, formula, model.response, terms)
 
 importFrom(graphics, abline, hist, lines, plot)
 importFrom(graphics, legend, mtext, par, points, polygon)

@@ -25,6 +25,21 @@ bartc <- function(
   keepCall = TRUE
 ) {
   matchedCall <- match.call()
+  names(matchedCall) <- offsetNameInFull(names(matchedCall))
+  for (argName in intersect(c("args.rsp", "args.trt"), names(matchedCall))) {
+    args <- matchedCall[[argName]]
+    if (is.call(args) && identical(args[[1L]], quote(list))) {
+      if (!is.null(names(args))) {
+        names(matchedCall[[argName]]) <- offsetNameInFull(names(args))
+      }
+    } else {
+      args <- get(argName)
+      if (!is.null(names(args))) {
+        names(args) <- offsetNameInFull(names(args))
+        assign(argName, args)
+      }
+    }
+  }
   sysCall <- sys.call()
   callingEnv <- writtenEnv <- parent.frame(1L)
   forwarded <- resolveForwardedDots(matchedCall, callingEnv)
@@ -223,15 +238,20 @@ bartc <- function(
     matchedCall[["weights.rsp"]] <- NULL
   }
   ## the counterfactual rows are the fit's own, whose offsets they take
-  if (
-    "offset.test" %in%
-      names(matchedCall) ||
-      (hasArgsList(matchedCall[["args.rsp"]], args.rsp) &&
-        "offset.test" %in% argsListNames(matchedCall[["args.rsp"]], args.rsp))
-  ) {
+  testOffset <- Filter(
+    namesTestOffset,
+    c(
+      names(matchedCall),
+      if (hasArgsList(matchedCall[["args.rsp"]], args.rsp)) {
+        argsListNames(matchedCall[["args.rsp"]], args.rsp)
+      }
+    )
+  )
+  if (length(testOffset) > 0L) {
     stop(
-      "'offset.test' is not an argument of 'bartc', which gives each row's two outcomes the row's own ",
-      "'offset': leave it out",
+      "'",
+      testOffset[1L],
+      "' is not an argument of 'bartc': each row's two outcomes have the row's own 'offset'",
       call. = FALSE
     )
   }
@@ -374,6 +394,7 @@ bartc <- function(
   }
 
   fit.trt <- p.score <- samples.p.score <- groupColumns.trt <- NULL
+  offset.trt <- NULL
   ## an args.trt entry reaches no fit where there is no propensity model to fit
   ## an entry of NULL gives nothing, and is not among the names
   argsTrtGiven <- function() {
@@ -518,7 +539,13 @@ bartc <- function(
         cat("fitting treatment model via method '", method.trt, "'\n", sep = "")
       }
 
-      massign[fit.trt, p.score, samples.p.score, groupColumns.trt] <-
+      massign[
+        fit.trt,
+        p.score,
+        samples.p.score,
+        groupColumns.trt,
+        offset.trt
+      ] <-
         withBartcCall(eval(treatmentCall, envir = trtEnv), sysCall)
     }
   } else {
@@ -821,6 +848,10 @@ bartc <- function(
   ## and a response, made once and kept (newGroupDraws)
   if (!is.null(newGroup)) {
     result[["newGroup.rsp"]] <- newGroup
+  }
+  ## what predict reads of a glm propensity model's own offset
+  if (!is.null(offset.trt)) {
+    result$offset.trt <- offset.trt
   }
   ## the copies of the grouping variables that the stan4bart fits' groups read,
   ## holding a group of its own for each row missing one (withOwnGroups)

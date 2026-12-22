@@ -190,7 +190,12 @@ getGLMTreatmentFit <- function(
     fit = glmFit,
     p.score = fitted(glmFit),
     samples = NULL,
-    groupColumns = NULL
+    groupColumns = NULL,
+    offset = glmOffsetRecord(
+      glmCall[["offset"]],
+      eval(glmCall[["data"]], evalEnv),
+      environment(formula(glmFit))
+    )
   )
 }
 
@@ -735,7 +740,8 @@ getBartTreatmentFit <- function(
       fit = bartFit,
       p.score = apply(samples, length(dim(samples)), mean),
       samples = samples,
-      groupColumns = groupColumns
+      groupColumns = groupColumns,
+      offset = NULL
     )
 
   if (crossvalidate) {

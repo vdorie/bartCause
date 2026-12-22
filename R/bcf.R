@@ -525,15 +525,13 @@ fitBCF <- function(
   mu.hat.obs <- samples$train
   mu.hat.cf <- mu.hat.obs +
     response.scale * outer(1 - 2 * trt, b.1 - b.0) * tau.internal
-  offset.effect <- if (usesFormula) {
-    offsetTreatmentEffect(
-      dbartsDataCall[["offset"]],
-      dataValue,
-      treatmentName,
-      length(z),
-      evalEnv
-    )[subset]
-  }
+  offset.effect <- offsetTreatmentEffect(
+    dbartsDataCall[["offset"]],
+    if (usesFormula) dataValue,
+    treatmentName,
+    length(z),
+    evalEnv
+  )[subset]
   if (!is.null(offset.effect)) {
     mu.hat.cf <- mu.hat.cf + (1 - 2 * trt) * offset.effect
   }
@@ -799,6 +797,14 @@ bcf <- function(
     dbartsDataCall$weights <- matchedCall$weights
   }
   if (!offsetIsMissing) {
+    ## one that names the treatment by an expression is not read at its other
+    ## value, which is set by name
+    if (
+      !is.symbol(matchedCall$treatment) &&
+        containsTerm(matchedCall$offset, matchedCall$treatment)
+    ) {
+      refuseOffsetOfTreatment("given by its name, as in treatment = z")
+    }
     dbartsDataCall$offset <- matchedCall$offset
   }
 

@@ -447,7 +447,10 @@ predict.bartcFit <-
         })
       )
       mu <- responseDraws(
-        withBartcOffsetMessage(do.call("predict", predictArgs))
+        withBartcOffsetMessage(
+          do.call("predict", predictArgs),
+          written = object$call$offset
+        )
       )
       blocks <- lapply(seq_along(values) - 1L, function(i) {
         rows <- i * nrow(x) + seq_len(nrow(x))
@@ -490,15 +493,30 @@ predict.bartcFit <-
               )
             }
             x.new.g[[names(object$fit.trt@flist)]] <- group.by
-            p.score <- predict(object$fit.trt, x.new.g, type = "response", ...)
+            p.score <- predictGLMScores(
+              object$fit.trt,
+              x.new.g,
+              object$offset.trt,
+              ...
+            )
           } else {
             # uses lm
             varNames <- attr(object$fit.trt$terms, "term.labels")
             x.new.g[[groupTerm(varNames)]] <- group.by
-            p.score <- predict(object$fit.trt, x.new.g, type = "response", ...)
+            p.score <- predictGLMScores(
+              object$fit.trt,
+              x.new.g,
+              object$offset.trt,
+              ...
+            )
           }
         } else {
-          p.score <- predict(object$fit.trt, x.new, type = "response", ...)
+          p.score <- predictGLMScores(
+            object$fit.trt,
+            x.new,
+            object$offset.trt,
+            ...
+          )
         }
       } else {
         if (
@@ -632,7 +650,10 @@ predict.bartcFit <-
       }
 
       mu <- responseDraws(
-        withBartcOffsetMessage(do.call("predict", predictArgs))
+        withBartcOffsetMessage(
+          do.call("predict", predictArgs),
+          written = object$call$offset
+        )
       )
 
       if (type == "y") {

@@ -208,6 +208,15 @@ getStan4BartResponseFit <- function(
     evalEnv <- asColumn$env
     treatmentName <- asColumn$name
   }
+  ## stan4bart takes one number for every row only where it is written out for
+  ## each, here on whatever rows the treatment's column has
+  if (!offsetIsMissing && length(offset) == 1L) {
+    stan4bartCall$offset <- call(
+      "rep_len",
+      stan4bartCall$offset,
+      call("length", str2lang(treatmentName))
+    )
+  }
   ## a row missing its group is at a group of its own
   own <- withOwnGroups(stan4bartCall, evalEnv)
   stan4bartCall <- own$call
@@ -243,7 +252,7 @@ getStan4BartResponseFit <- function(
       rows,
       missingRows
     )
-    if (!is.null(offset.test) && is.null(matchedCall[["offset_test"]])) {
+    if (!is.null(offset.test)) {
       offsetName <- "offset_test"
       while (offsetName %in% c(testName, all.vars(stan4bartCall))) {
         offsetName <- paste0(offsetName, "_")
