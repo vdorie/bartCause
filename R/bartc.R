@@ -28,6 +28,7 @@ bartc <- function(
 ) {
   matchedCall <- match.call()
   writtenEnv <- parent.frame(1L)
+  matchedCall <- withoutNullOffsets(matchedCall, writtenEnv)
   ## stan4bart's are refused below where it does not fit the outcome
   refuseUnnamedOffset(names(matchedCall), stan4bartOffsetArguments)
   for (argName in intersect(c("args.rsp", "args.trt"), names(matchedCall))) {

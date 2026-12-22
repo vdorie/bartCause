@@ -43,6 +43,27 @@ refuseUnnamedOffset <- function(names, taken = character()) {
   }
 }
 
+## The call to bartc without an 'offset' or 'offset.test' that is NULL: neither
+## is an argument of its own, but none is none for both models. The value is
+## read as an offset is, within data first; one that cannot be read stays, to be
+## refused by its name.
+withoutNullOffsets <- function(call, env) {
+  for (name in intersect(c("offset", "offset.test"), names(call))) {
+    expr <- call[[name]]
+    if (is.language(expr)) {
+      data <- tryCatch(eval(call[["data"]], env), error = function(e) NULL)
+      expr <- tryCatch(
+        eval(expr, if (is.list(data)) data, env),
+        error = identity
+      )
+    }
+    if (is.null(expr)) {
+      call[[name]] <- NULL
+    }
+  }
+  call
+}
+
 ## Stops where an args list has a name like 'offset' that its fit does not take,
 ## which the fit would leave out with a warning
 refuseOffsetNameInList <- function(names, listName) {

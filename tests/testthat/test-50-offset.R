@@ -903,7 +903,9 @@ test_that("'offset' and a part of either argument's name stop, naming both", {
       "' is not an argument of 'bartc': give the outcome's offset as 'offset.rsp', ",
       "or the treatment model's as 'offset.trt'"
     )
-    for (value in list(quote(off), quote(list(zero = off)), NULL)) {
+    values <- list(quote(off), quote(list(zero = off)), NULL)
+    ## one that is NULL is no offset
+    for (value in if (name == "offset") values[-3L] else values) {
       given <- structure(list(value), names = name)
       expect_error(offCall(given), message, fixed = TRUE)
     }
@@ -918,6 +920,59 @@ test_that("'offset' and a part of either argument's name stop, naming both", {
   expect_true(all(
     match(c("offset.rsp", "offset.trt"), arguments) > match("...", arguments)
   ))
+})
+
+test_that("an 'offset' or 'offset.test' that is NULL is no offset", {
+  effect <- function(fit) extract(fit, "icate")
+  plain <- effect(offFit())
+  for (name in c("offset", "offset.test")) {
+    own <- eval(call(
+      "function",
+      as.pairlist(structure(alist(NULL, ... = ), names = c(name, "..."))),
+      as.call(c(
+        alist(bartCause::bartc, y, z, x1 + x2, data = offData),
+        structure(list(as.name(name)), names = name),
+        list(quote(...))
+      ))
+    ))
+    dots <- function(...) bartCause::bartc(y, z, x1 + x2, data = offData, ...)
+    null <- structure(list(NULL), names = name)
+    unset <- structure(list(quote(if (FALSE) off)), names = name)
+    expect_warning(fit <- offCall(null), NA)
+    expect_equal(effect(fit), plain)
+    expect_false(name %in% names(fit$call))
+    expect_equal(effect(offCall(unset)), plain)
+    expect_equal(effect(do.call(own, offSmall)), plain)
+    expect_equal(effect(do.call(dots, c(null, offSmall))), plain)
+    ## the offset of either model is still read
+    expect_equal(
+      effect(offCall(c(null, list(offset.rsp = quote(off))))),
+      effect(offFit(offset.rsp = quote(off)))
+    )
+    ## any other value stops, also where it cannot be read
+    refused <- paste0("'", name, "' is not an argument of 'bartc'")
+    given <- structure(list(offVector), names = name)
+    expect_error(do.call(own, c(given, offSmall)), refused, fixed = TRUE)
+    for (value in list(0, quote(off), quote(notAVariable))) {
+      given <- structure(list(value), names = name)
+      expect_error(offCall(given), refused, fixed = TRUE)
+    }
+    ## a column of data is read first, as the fits read it
+    off <- NULL
+    given <- structure(list(quote(off)), names = name)
+    expect_error(offCall(given), refused, fixed = TRUE)
+    rm(off)
+  }
+  ## a function's own argument is evaluated once
+  count <- 0L
+  own <- function(offset) {
+    offFit(offset = quote(offset))
+  }
+  own({
+    count <- count + 1L
+    NULL
+  })
+  expect_identical(count, 1L)
 })
 
 test_that("each offset is given once, by its argument or its args list", {

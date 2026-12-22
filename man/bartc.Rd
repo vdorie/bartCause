@@ -574,7 +574,8 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   it has two such arguments: \code{offset.rsp} is the outcome's and
   \code{offset.trt} the treatment model's. Neither model reads the other's.
   Write both names in full; \code{offset} alone or any other name that begins
-  with it stops, and so does an
+  with it stops (an \code{offset} that is \code{NULL} is no offset for either
+  model), and so does an
   \code{offset()} term in \code{confounders} or \code{parametric}, which would
   put the same numbers in both models. \code{args.rsp = list(offset = )} and
   \code{args.trt = list(offset = )} give the same two offsets; giving one both
@@ -583,7 +584,8 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   Each is one number or a vector with one value for each row of the data, is
   read within \code{data} first, and is cut to \code{subset}. A missing value
   among the rows fit is refused. The two outcomes of a row have the same
-  offset, that row's own, so \code{offset.test} is refused; an
+  offset, that row's own, so \code{offset.test} is refused unless it is
+  \code{NULL}; an
   \code{offset.rsp} that names the treatment, as in
   \code{offset.rsp = 2 * z}, is read at each of the two treatments and adds to
   the effect. One that reaches the treatment another way, as \code{100 * d$z}
