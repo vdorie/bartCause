@@ -2154,6 +2154,9 @@ treatedFits <- list(
       bartc(y, z, x1 + x2, data = treatedData, offset.rsp = o, ...)
     },
     onVectors = function(z, t, ...) bartc(y, t, x, offset.rsp = z, ...),
+    chosenZ = function(a, z, t, ...) {
+      bartc(y, t, x, offset.rsp = if (length(a) > 1L) a else z, ...)
+    },
     asBoth = function(trt, o, ...) {
       bartc(y, trt, x1 + x2, data = treatedData, offset.rsp = o, ...)
     },
@@ -2188,6 +2191,9 @@ treatedFits <- list(
       bcf(y ~ x1 + x2, treatedData, treatment = z, offset = o, ...)
     },
     onVectors = function(z, t, ...) bcf(x, y, treatment = t, offset = z, ...),
+    chosenZ = function(a, z, t, ...) {
+      bcf(x, y, treatment = t, offset = if (length(a) > 1L) a else z, ...)
+    },
     asBoth = function(trt, o, ...) {
       bcf(y ~ x1 + x2, treatedData, treatment = trt, offset = o, ...)
     },
@@ -2241,6 +2247,10 @@ test_that("an offset taken from a data frame or a model made with the treatment 
     inList <- function(dat, ...) {
       bartc(y, z, x1 + x2, data = dat, args.rsp = list(offset = dat$off), ...)
     }
+    ofFormula <- function(dat, ...) {
+      given(fitted(lm(off ~ copy, transform(dat, copy = off))), ...)
+    }
+    formulaDeep <- function(d, ...) ofFormula(d, ...)
   })
   calls <- alist(
     ofData(full),
@@ -2255,7 +2265,14 @@ test_that("an offset taken from a data frame or a model made with the treatment 
     ## another variable of the treatment's name
     otherZ(),
     onVectors(off, z),
-    onVectors(off, trt)
+    onVectors(off, trt),
+    ofFormula(data.frame(y, z, x1, x2, off)),
+    ofFormula(as.data.frame(cbind(y, z, x1, x2, off))),
+    ofFormula(transform(full, z = as.integer(z))),
+    ofFormula(within(data.frame(off, z), rm(z))),
+    ofFormula(subset(full, z < 2)),
+    ofFormula(full[full$z == z, ]),
+    formulaDeep(subset(data.frame(z, off), z < 2))
   )
   for (which in names(treatedFits)) {
     env <- treatedFrame(which)
@@ -2263,7 +2280,7 @@ test_that("an offset taken from a data frame or a model made with the treatment 
     if (which == "bartc") {
       calls <- c(calls, quote(inList(data.frame(y, z, x1, x2, off))))
     } else {
-      calls <- calls[seq_len(12L)]
+      calls <- calls[-length(calls)]
     }
     for (expr in calls) {
       expect_equal(
@@ -2305,6 +2322,9 @@ test_that("an offset of the treatment's values under its name stops through any 
     called(),
     localName(),
     chosen(TRUE, 100 * z, off),
+    chosen(FALSE, off, 100 * z),
+    given(subset(100 * z, x1 < Inf)),
+    given((100 * z)[seq_along(z)]),
     scaled(z, 100 * z)
   )
   for (which in names(treatedFits)) {
@@ -2391,14 +2411,33 @@ test_that("looking for the treatment in an offset evaluates no argument that the
       )
     }
   }
-  ## an argument the offset leaves unread stays so
-  env <- treatedFrame("bartc")
-  eval(define, env)
-  try(
-    fitTreated(quote(unread(off, make("b", 100 * z))), "bartc", env),
-    silent = TRUE
-  )
-  expect_identical(env$made, character())
+  ## an argument the offset leaves unread is not evaluated to look for the
+  ## treatment, and is no part of the offset
+  for (which in names(treatedFits)) {
+    env <- treatedFrame(which)
+    eval(define, env)
+    if (which == "bartc") {
+      expect_error(
+        fitTreated(quote(unread(100 * z, make("b", off))), which, env),
+        "uses the treatment",
+        fixed = TRUE
+      )
+      expect_identical(env$made, character())
+    }
+    for (expr in alist(
+      unread(off, 100 * z),
+      chosen(TRUE, off, 100 * z),
+      chosen(FALSE, 100 * z, off),
+      chosenZ(off, 100 * trt, z)
+    )) {
+      expect_equal(
+        mean(extract(fitTreated(expr, which, env), "icate")),
+        100,
+        tolerance = 0.05,
+        info = paste(which, deparse(expr))
+      )
+    }
+  }
 })
 
 test_that("offset_type reaches stan4bart where it fits the outcome, and stops elsewhere", {

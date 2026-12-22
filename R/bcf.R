@@ -827,22 +827,27 @@ bcf <- function(
     ## nor is one where either came through the arguments or the '...' of a
     ## function that calls this one, whose names are not in this call. What
     ## those were given is known once the offset is evaluated, with the data.
-    recorded <- recordingReads(
-      list(matchedCall$offset),
-      callingEnv,
-      callingEnv,
-      into = fitEnv
-    )
     checkOffsetRead <- function(value, z) {
-      recorded$unbind()
       frame <- if (!dataAreMissing && is.list(data)) data
       readsTreatment <- containsTerm(matchedCall$offset, matchedCall$treatment)
+      recorded <- recordingReads(list(matchedCall$offset), fitEnv, callingEnv)
+      ## dbarts looks up every name in the offset, whether or not its value is
+      ## used, so which arguments are read is known from evaluating it here
+      if (is.call(matchedCall$offset) && length(recorded$names) > 0L) {
+        withSeedKept(suppressWarnings(eval(
+          matchedCall$offset,
+          if (is.list(dataValue)) dataValue,
+          recorded$env
+        )))
+      }
+      reads <- recorded$reads()
       ## the treatment's own name is read at both of its values
       given <- expressionsGiven(
         matchedCall$offset,
         callingEnv,
         c(names(frame), if (readsTreatment) all.vars(matchedCall$treatment)),
-        evaluated = recorded$seen()
+        evaluated = reads$seen,
+        unread = reads$unread
       )
       if (readsTreatment) {
         given <- given[-1L]

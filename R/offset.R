@@ -431,7 +431,7 @@ resolveOffset <- function(
         written,
         byArgument,
         if (isParts) names(exprs)[i],
-        recorded$seen()
+        recorded$reads()
       )
     }
     held <- !vapply(exprs, readsName, NA, treatment)
@@ -565,7 +565,8 @@ checkOffset <- function(value, label, n, rows) {
 ## One that a user wrote with the treatment, but that reaches the fit as values,
 ## would be the same at both, and the effect off by all it adds. 'expr' is what
 ## the fit reads and 'written' the call as matched and its frame; 'part' is the
-## part of a hurdle fit it is for, and 'seen' the names its evaluation read.
+## part of a hurdle fit it is for, and 'reads' the names its evaluation read
+## ('seen') and did not ('unread').
 checkOffsetOfTreatment <- function(
   expr,
   label,
@@ -575,7 +576,7 @@ checkOffsetOfTreatment <- function(
   written,
   byArgument,
   part = NULL,
-  seen = character()
+  reads = NULL
 ) {
   columns <- intersect(all.vars(treatment), names(data))
   readsTreatment <- containsTerm(expr, treatment) ||
@@ -588,7 +589,7 @@ checkOffsetOfTreatment <- function(
     part,
     is.language(expr),
     readsTreatment,
-    seen
+    reads
   )
   ## a treatment coded from a factor is not the values its name has elsewhere
   inValues <- nameTheTreatment(
@@ -626,7 +627,7 @@ checkOffsetOfTreatment <- function(
 ## vector, whatever they were made from. 'columns' are those of 'data',
 ## 'language' whether the fit reads an expression, and 'readsTreatment' whether
 ## it finds the treatment in that, whose own name is read at both of its values.
-## 'seen' are the names that evaluating the offset read.
+## 'reads' are the names that evaluating the offset read, and did not.
 offsetInValues <- function(
   written,
   columns,
@@ -634,7 +635,7 @@ offsetInValues <- function(
   part,
   language,
   readsTreatment,
-  seen
+  reads
 ) {
   env <- written$env
   if (byArgument) {
@@ -663,7 +664,8 @@ offsetInValues <- function(
       expr,
       env,
       c(columns, if (readsTreatment) all.vars(written$call[["treatment"]])),
-      evaluated = seen
+      evaluated = reads$seen,
+      unread = reads$unread
     )
     given[seq_along(given) > read]
   } else if (language) {
@@ -714,7 +716,7 @@ nameTheTreatment <- function(given, treatment, env, data, known = TRUE) {
     if (!is.language(given$expr)) {
       return(FALSE)
     }
-    names <- variablesRead(given$expr)
+    names <- setdiff(variablesRead(given$expr), given$unread)
     here <- function(name) {
       valueOf(
         name,
@@ -788,33 +790,39 @@ variablesRead <- function(expr) {
 ## arguments of functions that it names, and those that they name, each with its
 ## frame. The names in 'columns' are read from 'data'. An argument whose value
 ## is a data frame or a fitted model is not followed: what it was made from is
-## not what an offset takes from it. 'evaluated' are the names in 'expr' that
-## have been read; the others' values are not known.
+## not what an offset takes from it. Nor is one of 'unread', the names in 'expr'
+## that its evaluation left unread. 'evaluated' are those that have been read;
+## the others' values are not known.
 expressionsGiven <- function(
   expr,
   env,
   columns = character(),
   evaluated = character(),
+  unread = character(),
   depth = 0L
 ) {
   found <- list(list(
     expr = expr,
     env = env,
     columns = columns,
-    evaluated = evaluated
+    evaluated = evaluated,
+    unread = unread
   ))
   ## a default that names itself would be followed without end
   if (!is.language(expr) || depth > 10L) {
     return(found)
   }
-  for (name in setdiff(all.vars(expr), columns)) {
+  for (name in setdiff(all.vars(expr), c(columns, unread))) {
     given <- argumentGiven(name, env)
     if (is.null(given)) {
       next
     }
     wasRead <- name %in% evaluated
     value <- valueAt(name, env, wasRead)[[1L]]
-    if (is.object(value) && !is.atomic(value)) {
+    if (
+      (is.object(value) && !is.atomic(value)) ||
+        makesDataFrame(given$expr, given$env)
+    ) {
       next
     }
     ## a function's '...' is read as if written in its call to bartc
@@ -823,11 +831,38 @@ expressionsGiven <- function(
       given$env,
       if (isDotsElement(as.name(name))) columns else character(),
       if (wasRead) evaluatedNames(given$expr, given$env) else character(),
-      depth + 1L
+      depth = depth + 1L
     )
     found <- c(found, given)
   }
   found
+}
+
+## Whether 'expr', written in the frame 'env' and not to be evaluated here, is
+## a call that makes a data frame or takes a part of one
+makesDataFrame <- function(expr, env, depth = 0L) {
+  if (is.symbol(expr)) {
+    name <- as.character(expr)
+    value <- valueAt(name, env, FALSE)
+    if (!is.null(value)) {
+      return(is.data.frame(value[[1L]]))
+    }
+    given <- argumentGiven(name, env)
+    return(
+      !is.null(given) &&
+        depth <= 10L &&
+        makesDataFrame(given$expr, given$env, depth + 1L)
+    )
+  }
+  if (!is.call(expr) || !is.symbol(expr[[1L]]) || length(expr) < 2L) {
+    return(FALSE)
+  }
+  head <- as.character(expr[[1L]])
+  head %in%
+    c("data.frame", "as.data.frame") ||
+    (head %in%
+      c("transform", "subset", "within", "[") &&
+      makesDataFrame(expr[[2L]], env, depth))
 }
 
 ## The value of 'name' as read from the frame 'env', in a list, or NULL where
@@ -886,15 +921,11 @@ evaluatedNames <- function(expr, env) {
 }
 
 ## Records which arguments of the function with the frame 'frame' are read as
-## 'exprs' are evaluated in 'env', by names bound in 'into', a frame whose
-## parent leads to 'env'. Returns that frame and functions that give the names
-## read, once the expressions are evaluated, and that remove the bindings.
-recordingReads <- function(
-  exprs,
-  env,
-  frame,
-  into = new.env(parent = env)
-) {
+## 'exprs' are evaluated in 'env', by 'names' bound in a frame of its own.
+## Returns the frame to evaluate them in, those names, and a function that gives
+## the names read and left unread once they are evaluated.
+recordingReads <- function(exprs, env, frame) {
+  into <- new.env(parent = env)
   seen <- character()
   read <- function(name) {
     seen <<- c(seen, name)
@@ -903,7 +934,6 @@ recordingReads <- function(
   recorded <- Filter(
     function(name) {
       !isDotsElement(as.name(name)) &&
-        !exists(name, envir = into, inherits = FALSE) &&
         !is.null(argumentGiven(name, frame))
     },
     unique(unlist(lapply(exprs, all.vars)))
@@ -913,10 +943,11 @@ recordingReads <- function(
   }
   list(
     env = into,
-    seen = function() {
-      unique(c(seen, unlist(lapply(exprs, evaluatedNames, frame))))
-    },
-    unbind = function() rm(list = recorded, envir = into)
+    names = recorded,
+    reads = function() {
+      seen <- unique(c(seen, unlist(lapply(exprs, evaluatedNames, frame))))
+      list(seen = seen, unread = setdiff(recorded, seen))
+    }
   )
 }
 
