@@ -48,6 +48,21 @@ offCall <- function(args) {
   eval(as.call(c(list(offFit), lapply(args, enquote))), parent.frame())
 }
 surfaces <- c("mu.hat.obs", "mu.hat.cf")
+## the routes that can be fit here: stan4bart, which fits a varying intercept or
+## a parametric part, may not be installed
+offRoutes <- function(...) {
+  routes <- list(...)
+  if (requireNamespace("stan4bart", quietly = TRUE)) {
+    return(routes)
+  }
+  Filter(
+    function(route) {
+      is.null(route$parametric) &&
+        (is.null(route$group.by) || identical(route$use.ranef, FALSE))
+    },
+    routes
+  )
+}
 
 test_that("the response model reads the offset at both outcomes, as dbarts does", {
   direct <- offData
@@ -81,7 +96,7 @@ test_that("the response model reads the offset at both outcomes, as dbarts does"
 })
 
 test_that("the propensity model reads no offset but args.trt's", {
-  for (route in list(
+  for (route in offRoutes(
     list(),
     list(method.trt = "glm"),
     list(group.by = quote(g)),
@@ -97,7 +112,7 @@ test_that("the propensity model reads no offset but args.trt's", {
 })
 
 test_that("a vector, a column and args.rsp's offset are one fit on every route", {
-  for (route in list(
+  for (route in offRoutes(
     list(),
     list(group.by = quote(g)),
     list(group.by = quote(g), use.ranef = FALSE),
@@ -128,7 +143,7 @@ test_that("a vector, a column and args.rsp's offset are one fit on every route",
   }
   ## arguments that are bare vectors take the offset as one
   x <- as.matrix(offData[c("x1", "x2")])
-  for (route in list(list(), list(group.by = quote(offData$g)))) {
+  for (route in offRoutes(list(), list(group.by = quote(offData$g)))) {
     bare <- offCall(c(
       route,
       list(
@@ -150,7 +165,7 @@ test_that("rows with a missing response keep their own offset", {
   offMissing$y[missing] <- NA
   offMissing$off[missing] <- 100
   offOf <- offMissing$off
-  for (route in list(list(), list(group.by = quote(g)))) {
+  for (route in offRoutes(list(), list(group.by = quote(g)))) {
     for (given in list(quote(off), quote(offOf))) {
       fit <- offCall(c(route, list(data = quote(offMissing), offset = given)))
       for (type in c("mu.obs", "mu.cf")) {
@@ -165,7 +180,7 @@ test_that("rows with a missing response keep their own offset", {
 test_that("an offset that reads the treatment is read at each outcome", {
   flat <- offData
   flat$y <- 100 * flat$z + rnorm(offN, 0, 0.1)
-  for (route in list(
+  for (route in offRoutes(
     list(offset = quote(100 * z)),
     list(offset = quote(100 * zl), treatment = quote(zl)),
     list(offset = quote(100 * z), group.by = quote(g)),
@@ -283,7 +298,7 @@ test_that("a function that forwards its arguments forwards the offset", {
 test_that("predict reads a column on new rows and asks for the offset a vector has none for", {
   same <- offData
   fewer <- offData[1:7, ]
-  for (route in list(list(), list(group.by = quote(g)))) {
+  for (route in offRoutes(list(), list(group.by = quote(g)))) {
     byVector <- offCall(c(
       route,
       list(offset = quote(offVector), keepTrees = TRUE)
@@ -368,7 +383,7 @@ test_that("a hurdle fit's offset is its positive part's, and predict asks for it
 })
 
 test_that("predict says a propensity model's own vector offset has no value for new rows", {
-  for (route in list(list(), list(group.by = quote(g)))) {
+  for (route in offRoutes(list(), list(group.by = quote(g)))) {
     fit <- offCall(c(
       route,
       list(args.trt = quote(list(offset = offVector)), keepTrees = TRUE)
@@ -433,6 +448,7 @@ test_that("each row's two outcomes have its own offset under subset and with mis
 })
 
 test_that("one number is every row's offset on the stan4bart routes", {
+  skip_if_not_installed("stan4bart")
   whole <- offData
   whole$y[c(3L, 9L)] <- NA
   five <- 5
@@ -534,7 +550,7 @@ test_that("predict reads a glm propensity model's own offset on the new rows", {
   scale <- 4
   offData$row <- seq_len(offN)
   byGroup <- list(g = c(a = 0, b = 0.1, c = 0.2, d = 0.3))
-  for (route in list(
+  for (route in offRoutes(
     list(),
     list(group.by = quote(g), use.ranef = FALSE),
     list(group.by = quote(g))
@@ -661,7 +677,10 @@ test_that("a forwarded offset is shown as it was written", {
       }
     )
   }
-  for (group in c(FALSE, TRUE)) {
+  for (group in c(
+    FALSE,
+    if (requireNamespace("stan4bart", quietly = TRUE)) TRUE
+  )) {
     for (keepCall in c(TRUE, FALSE)) {
       fits <- outer(keepCall, group)
       shown <- c(
