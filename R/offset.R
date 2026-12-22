@@ -314,8 +314,9 @@ resolveOffset <- function(
     }
     ## what the response model's reads is evaluated here and then by the fit
     read <- if (model == "rsp") eval else evalAhead
+    recorded <- recordingReads(given, env, written$env)
     values <- withCallingHandlers(
-      lapply(given, read, data, env),
+      lapply(given, read, data, recorded$env),
       error = function(e) {
         if ("list" %in% names(given)) {
           explainColumnInList(e, source$list, written)
@@ -406,7 +407,8 @@ resolveOffset <- function(
         recoded,
         written,
         byArgument,
-        if (isParts) names(exprs)[i]
+        if (isParts) names(exprs)[i],
+        recorded$seen()
       )
     }
   }
@@ -498,7 +500,7 @@ checkOffset <- function(value, label, n, rows) {
 ## One that a user wrote with the treatment, but that reaches the fit as values,
 ## would be the same at both, and the effect off by all it adds. 'expr' is what
 ## the fit reads and 'written' the call as matched and its frame; 'part' is the
-## part of a hurdle fit it is for.
+## part of a hurdle fit it is for, and 'seen' the names its evaluation read.
 checkOffsetOfTreatment <- function(
   expr,
   label,
@@ -507,7 +509,8 @@ checkOffsetOfTreatment <- function(
   recoded,
   written,
   byArgument,
-  part = NULL
+  part = NULL,
+  seen = character()
 ) {
   columns <- intersect(all.vars(treatment), names(data))
   readsTreatment <- containsTerm(expr, treatment) ||
@@ -519,13 +522,16 @@ checkOffsetOfTreatment <- function(
     byArgument,
     part,
     is.language(expr),
-    readsTreatment
+    readsTreatment,
+    seen
   )
+  ## a treatment coded from a factor is not the values its name has elsewhere
   inValues <- nameTheTreatment(
     values,
     written$call[["treatment"]],
     written$env,
-    names(data)
+    data,
+    known = !recoded
   )
   if (inValues && (!byArgument || (canBeRead && length(columns) > 0L))) {
     stop(
@@ -555,13 +561,15 @@ checkOffsetOfTreatment <- function(
 ## vector, whatever they were made from. 'columns' are those of 'data',
 ## 'language' whether the fit reads an expression, and 'readsTreatment' whether
 ## it finds the treatment in that, whose own name is read at both of its values.
+## 'seen' are the names that evaluating the offset read.
 offsetInValues <- function(
   written,
   columns,
   byArgument,
   part,
   language,
-  readsTreatment
+  readsTreatment,
+  seen
 ) {
   env <- written$env
   if (byArgument) {
@@ -589,7 +597,8 @@ offsetInValues <- function(
     given <- expressionsGiven(
       expr,
       env,
-      c(columns, if (readsTreatment) all.vars(written$call[["treatment"]]))
+      c(columns, if (readsTreatment) all.vars(written$call[["treatment"]])),
+      evaluated = seen
     )
     given[seq_along(given) > read]
   } else if (language) {
@@ -599,10 +608,15 @@ offsetInValues <- function(
   }
 }
 
-## Whether any of 'given', expressions with the frames they were written in, has
-## the treatment in it, which the call to bartc or bcf writes as 'treatment' and
-## a function may have been given in turn
-nameTheTreatment <- function(given, treatment, env, columns) {
+## Whether any of 'given', expressions as expressionsGiven lists them, has the
+## treatment in it, which the call to bartc or bcf writes as 'treatment' and a
+## function may have been given in turn. A name is the treatment only where it
+## has the treatment's values, since another function's z may be anything; one
+## whose value cannot be read is taken for it. The fit has evaluated the
+## treatment, and 'known' says that 'data' holds it as it was given.
+nameTheTreatment <- function(given, treatment, env, data, known = TRUE) {
+  columns <- names(data)
+  column <- function(name) if (known) list(data[[name]])
   ## the treatment as each function handed it on, the user's own last
   treatments <- list(list(expr = treatment, env = env))
   repeat {
@@ -615,23 +629,77 @@ nameTheTreatment <- function(given, treatment, env, columns) {
     }
     treatments[[length(treatments) + 1L]] <- onward
   }
-  column <- intersect(all.vars(last$expr), columns)
+  ## a name's value; an element of '...' is read as what it was given
+  valueOf <- function(name, env, columns, evaluated) {
+    while (isDotsElement(as.name(name))) {
+      onward <- argumentGiven(name, env)
+      if (is.null(onward) || !is.symbol(onward$expr)) {
+        return(NULL)
+      }
+      name <- as.character(onward$expr)
+      env <- onward$env
+    }
+    if (name %in% columns) column(name) else valueAt(name, env, evaluated)
+  }
+  value <- if (is.symbol(treatment)) {
+    valueOf(as.character(treatment), env, columns, TRUE)
+  }
+  lastEvaluated <- evaluatedNames(last$expr, last$env)
   hasTreatment <- function(given) {
     if (!is.language(given$expr)) {
       return(FALSE)
     }
     names <- variablesRead(given$expr)
-    isTreatment <- function(treatment) {
-      (identical(treatment, last) || identical(treatment$env, given$env)) &&
-        if (is.symbol(treatment$expr)) {
-          as.character(treatment$expr) %in% names
-        } else {
-          is.call(treatment$expr) && containsTerm(given$expr, treatment$expr)
-        }
+    here <- function(name) {
+      valueOf(
+        name,
+        given$env,
+        intersect(columns, given$columns),
+        name %in% given$evaluated
+      )
     }
-    any(column %in% names) || any(vapply(treatments, isTreatment, NA))
+    isColumn <- function(name) sameValues(here(name), column(name))
+    isTreatment <- function(treatment) {
+      ## a function's own name for the treatment means it there alone
+      if (!identical(treatment, last) && !identical(treatment$env, given$env)) {
+        return(FALSE)
+      }
+      if (is.symbol(treatment$expr)) {
+        name <- as.character(treatment$expr)
+        return(name %in% names && sameValues(here(name), value))
+      }
+      isVariable <- function(name) {
+        sameValues(
+          here(name),
+          valueOf(name, treatment$env, columns, name %in% lastEvaluated)
+        )
+      }
+      is.call(treatment$expr) &&
+        containsTerm(given$expr, treatment$expr) &&
+        all(vapply(variablesRead(treatment$expr), isVariable, NA))
+    }
+    used <- intersect(names, intersect(all.vars(last$expr), columns))
+    any(vapply(used, isColumn, NA)) || any(vapply(treatments, isTreatment, NA))
   }
   any(vapply(given, hasTreatment, NA))
+}
+
+## Whether two values, each in a list, or NULL where it is not known, may be the
+## same variable's: 0/1 can be integer, double or logical
+sameValues <- function(x, y) {
+  if (is.null(x) || is.null(y)) {
+    return(TRUE)
+  }
+  plain <- function(value) {
+    if (is.factor(value)) {
+      as.character(value)
+    } else if (is.numeric(value) || is.logical(value)) {
+      as.double(value)
+    } else {
+      as.vector(value)
+    }
+  }
+  identical(plain(x[[1L]]), plain(y[[1L]]))
 }
 
 ## The variables an expression reads: the z of d$z is not one
@@ -652,49 +720,168 @@ variablesRead <- function(expr) {
 }
 
 ## 'expr', written in the frame 'env', and the expressions given for the
-## arguments of functions that it names, and those that they name. The names in
-## 'columns' are read from 'data'.
-expressionsGiven <- function(expr, env, columns = character(), depth = 0L) {
-  found <- list(list(expr = expr, env = env))
+## arguments of functions that it names, and those that they name, each with its
+## frame. The names in 'columns' are read from 'data'. An argument whose value
+## is a data frame or a fitted model is not followed: what it was made from is
+## not what an offset takes from it. 'evaluated' are the names in 'expr' that
+## have been read; the others' values are not known.
+expressionsGiven <- function(
+  expr,
+  env,
+  columns = character(),
+  evaluated = character(),
+  depth = 0L
+) {
+  found <- list(list(
+    expr = expr,
+    env = env,
+    columns = columns,
+    evaluated = evaluated
+  ))
   ## a default that names itself would be followed without end
   if (!is.language(expr) || depth > 10L) {
     return(found)
   }
   for (name in setdiff(all.vars(expr), columns)) {
     given <- argumentGiven(name, env)
-    if (!is.null(given)) {
-      ## a function's '...' is read as if written in its call to bartc
-      given <- expressionsGiven(
-        given$expr,
-        given$env,
-        if (isDotsElement(as.name(name))) columns else character(),
-        depth + 1L
-      )
-      found <- c(found, given)
+    if (is.null(given)) {
+      next
     }
+    wasRead <- name %in% evaluated
+    value <- valueAt(name, env, wasRead)[[1L]]
+    if (is.object(value) && !is.atomic(value)) {
+      next
+    }
+    ## a function's '...' is read as if written in its call to bartc
+    given <- expressionsGiven(
+      given$expr,
+      given$env,
+      if (isDotsElement(as.name(name))) columns else character(),
+      if (wasRead) evaluatedNames(given$expr, given$env) else character(),
+      depth + 1L
+    )
+    found <- c(found, given)
   }
   found
+}
+
+## The value of 'name' as read from the frame 'env', in a list, or NULL where
+## reading it might evaluate something: an argument is evaluated when it is
+## first read, with its warnings and random numbers, so its value is taken only
+## where it was 'evaluated' or is another variable's
+valueAt <- function(name, env, evaluated, depth = 0L) {
+  ## the fit may have read the expression an element of '...' was given
+  if (isDotsElement(as.name(name))) {
+    return(NULL)
+  }
+  while (!exists(name, envir = env, inherits = FALSE)) {
+    if (identical(env, emptyenv()) || identical(env, baseenv())) {
+      return(NULL)
+    }
+    env <- parent.env(env)
+  }
+  if (bindingIsActive(as.name(name), env)) {
+    return(NULL)
+  }
+  if (evaluated || identical(env, globalenv())) {
+    return(list(get(name, envir = env, inherits = FALSE)))
+  }
+  ## substitute gives an argument's expression and any other variable's value
+  written <- eval(call("substitute", as.name(name)), env)
+  if (!is.language(written)) {
+    return(list(written))
+  }
+  given <- argumentGiven(name, env)
+  if (is.null(given) || !is.symbol(given$expr) || depth > 10L) {
+    return(NULL)
+  }
+  valueAt(as.character(given$expr), given$env, FALSE, depth + 1L)
+}
+
+## The names that evaluating 'expr' in 'env' reads for certain: a function that
+## is not a primitive may leave an argument unread
+evaluatedNames <- function(expr, env) {
+  if (is.symbol(expr)) {
+    return(all.vars(expr))
+  }
+  if (!is.call(expr) || !is.symbol(expr[[1L]])) {
+    return(character())
+  }
+  head <- as.character(expr[[1L]])
+  type <- if (exists(head, envir = env, mode = "function")) {
+    typeof(get(head, envir = env, mode = "function"))
+  }
+  readsFirst <- c("$", "@", "[", "[[", "if", "&&", "||")
+  args <- if (identical(type, "builtin")) {
+    as.list(expr)[-1L]
+  } else if (identical(type, "special") && head %in% readsFirst) {
+    as.list(expr)[2L]
+  }
+  unique(unlist(lapply(args, evaluatedNames, env)))
+}
+
+## Records which arguments of the function with the frame 'frame' are read as
+## 'exprs' are evaluated in 'env', by names bound in 'into', a frame whose
+## parent leads to 'env'. Returns that frame and functions that give the names
+## read, once the expressions are evaluated, and that remove the bindings.
+recordingReads <- function(
+  exprs,
+  env,
+  frame,
+  into = new.env(parent = env)
+) {
+  seen <- character()
+  read <- function(name) {
+    seen <<- c(seen, name)
+    get(name, envir = env)
+  }
+  recorded <- Filter(
+    function(name) {
+      !isDotsElement(as.name(name)) &&
+        !exists(name, envir = into, inherits = FALSE) &&
+        !is.null(argumentGiven(name, frame))
+    },
+    unique(unlist(lapply(exprs, all.vars)))
+  )
+  for (name in recorded) {
+    bindLazily(name, read, name, into)
+  }
+  list(
+    env = into,
+    seen = function() {
+      unique(c(seen, unlist(lapply(exprs, evaluatedNames, frame))))
+    },
+    unbind = function() rm(list = recorded, envir = into)
+  )
 }
 
 ## The expressions that made the element 'path' of the list that 'expr'
 ## evaluates to, where they are written with its names, each a step further in;
 ## else all of 'expr', or none without 'others'. None where it is a variable.
-valuesGiven <- function(expr, env, path, others = TRUE) {
+## 'evaluated' says whether the list was made, not stopped by an error.
+valuesGiven <- function(expr, env, path, others = TRUE, evaluated = TRUE) {
+  whole <- function() {
+    expressionsGiven(
+      expr,
+      env,
+      evaluated = if (evaluated) evaluatedNames(expr, env) else character()
+    )
+  }
   if (length(path) == 0L) {
-    return(expressionsGiven(expr, env))
+    return(whole())
   }
   if (is.symbol(expr)) {
     given <- argumentGiven(as.character(expr), env)
     if (is.null(given) || identical(given, list(expr = expr, env = env))) {
       return(list())
     }
-    return(valuesGiven(given$expr, given$env, path, others))
+    return(valuesGiven(given$expr, given$env, path, others, evaluated))
   }
   elements <- argumentsNamed(expr, path[1L])
   if (length(elements) == 0L) {
-    return(if (others) expressionsGiven(expr, env) else list())
+    return(if (others) whole() else list())
   }
-  found <- lapply(elements, valuesGiven, env, path[-1L], others)
+  found <- lapply(elements, valuesGiven, env, path[-1L], others, evaluated)
   unlist(found, recursive = FALSE)
 }
 
@@ -729,7 +916,13 @@ explainColumnInList <- function(error, listName, written) {
     error = function(e) NULL
   ))
   exprs <- lapply(
-    valuesGiven(written$call[[listName]], env, "offset", others = FALSE),
+    valuesGiven(
+      written$call[[listName]],
+      env,
+      "offset",
+      others = FALSE,
+      evaluated = FALSE
+    ),
     `[[`,
     "expr"
   )

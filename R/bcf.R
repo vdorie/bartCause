@@ -151,7 +151,8 @@ fitBCF <- function(
   seed = NULL,
   call = NULL,
   ...,
-  keepSampler = FALSE
+  keepSampler = FALSE,
+  checkData = NULL
 ) {
   n.samples <- coerceOrError(n.samples, "integer")[1L]
   n.burn <- coerceOrError(n.burn, "integer")[1L]
@@ -252,6 +253,10 @@ fitBCF <- function(
   }
 
   responseData <- eval(dbartsDataCall, envir = fitEnv)
+  ## a check of the caller's that waits until the data has been evaluated
+  if (!is.null(checkData)) {
+    checkData()
+  }
   n.obs <- nrow(responseData@x)
 
   ## the moderator exclusion. The treatment reaches the model through the
@@ -819,24 +824,35 @@ bcf <- function(
       refuseOffsetOfTreatment("given by its name, as in treatment = z")
     }
     ## nor is one where either came through the arguments or the '...' of a
-    ## function that calls this one, whose names are not in this call
-    columns <- if (!dataAreMissing && is.list(data)) names(data)
-    readsTreatment <- containsTerm(matchedCall$offset, matchedCall$treatment)
-    ## the treatment's own name is read at both of its values
-    given <- expressionsGiven(
-      matchedCall$offset,
+    ## function that calls this one, whose names are not in this call. What
+    ## those were given is known once the offset is evaluated, with the data.
+    recorded <- recordingReads(
+      list(matchedCall$offset),
       callingEnv,
-      c(columns, if (readsTreatment) all.vars(matchedCall$treatment))
+      callingEnv,
+      into = fitEnv
     )
-    if (readsTreatment) {
-      given <- given[-1L]
-    }
-    if (nameTheTreatment(given, matchedCall$treatment, callingEnv, columns)) {
-      stop(
-        "'offset' uses the treatment, so its value is needed at both treatments; ",
-        "write both in the call to 'bcf' itself",
-        call. = FALSE
+    checkOffsetRead <- function() {
+      recorded$unbind()
+      frame <- if (!dataAreMissing && is.list(data)) data
+      readsTreatment <- containsTerm(matchedCall$offset, matchedCall$treatment)
+      ## the treatment's own name is read at both of its values
+      given <- expressionsGiven(
+        matchedCall$offset,
+        callingEnv,
+        c(names(frame), if (readsTreatment) all.vars(matchedCall$treatment)),
+        evaluated = recorded$seen()
       )
+      if (readsTreatment) {
+        given <- given[-1L]
+      }
+      if (nameTheTreatment(given, matchedCall$treatment, callingEnv, frame)) {
+        stop(
+          "'offset' uses the treatment, so its value is needed at both treatments; ",
+          "write both in the call to 'bcf' itself",
+          call. = FALSE
+        )
+      }
     }
     dbartsDataCall$offset <- matchedCall$offset
   }
@@ -869,7 +885,8 @@ bcf <- function(
     keepSampler = keepSampler,
     verbose = verbose,
     seed = seed,
-    call = matchedCall
+    call = matchedCall,
+    checkData = if (!offsetIsMissing) checkOffsetRead
   )
 
   ## quote = TRUE: the data call and the matched call are language objects, and

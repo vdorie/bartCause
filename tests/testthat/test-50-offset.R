@@ -1952,6 +1952,277 @@ test_that("the outcome's offset meets a treatment that a function was given", {
   expect_lt(abs(effect(quote(own(100 * full$z)))), 5)
 })
 
+## 'fits' for bartc and bcf: the outcome is 100 times the treatment and 'off',
+## and each function of the same name gives both fits the same offset
+treatedData <- offData
+treatedData$off <- 5 * treatedData$off
+treatedData$y <- 100 * treatedData$z + treatedData$off + rnorm(offN, 0, 0.1)
+treatedFits <- list(
+  bartc = list(
+    ofData = function(dat, ...) {
+      bartc(y, z, x1 + x2, data = dat, offset.rsp = dat$off, ...)
+    },
+    ofModel = function(dat, m, ...) {
+      bartc(
+        y,
+        z,
+        x1 + x2,
+        data = dat,
+        offset.rsp = predict(m, dat) + dat$off,
+        ...
+      )
+    },
+    given = function(o, ...) {
+      bartc(y, z, x1 + x2, data = treatedData, offset.rsp = o, ...)
+    },
+    onVectors = function(z, t, ...) bartc(y, t, x, offset.rsp = z, ...),
+    asBoth = function(trt, o, ...) {
+      bartc(y, trt, x1 + x2, data = treatedData, offset.rsp = o, ...)
+    },
+    scaled = function(trt, by, ...) {
+      bartc(y, trt, x1 + x2, data = treatedData, offset.rsp = by * trt, ...)
+    },
+    chosen = function(flag, a, b, ...) {
+      bartc(
+        y,
+        z,
+        x1 + x2,
+        data = treatedData,
+        offset.rsp = if (flag) a else b,
+        ...
+      )
+    }
+  ),
+  bcf = list(
+    ofData = function(dat, ...) {
+      bcf(y ~ x1 + x2, dat, treatment = z, offset = dat$off, ...)
+    },
+    ofModel = function(dat, m, ...) {
+      bcf(
+        y ~ x1 + x2,
+        dat,
+        treatment = z,
+        offset = predict(m, dat) + dat$off,
+        ...
+      )
+    },
+    given = function(o, ...) {
+      bcf(y ~ x1 + x2, treatedData, treatment = z, offset = o, ...)
+    },
+    onVectors = function(z, t, ...) bcf(x, y, treatment = t, offset = z, ...),
+    asBoth = function(trt, o, ...) {
+      bcf(y ~ x1 + x2, treatedData, treatment = trt, offset = o, ...)
+    },
+    scaled = function(trt, by, ...) {
+      bcf(y ~ x1 + x2, treatedData, treatment = trt, offset = by * trt, ...)
+    },
+    chosen = function(flag, a, b, ...) {
+      bcf(
+        y ~ x1 + x2,
+        treatedData,
+        treatment = z,
+        offset = if (flag) a else b,
+        ...
+      )
+    }
+  )
+)
+## a frame with the variables of 'treatedData', where the functions of 'which'
+## are defined and take their settings from fitTreated
+treatedFrame <- function(which) {
+  env <- list2env(as.list(treatedData), parent = environment(treatedFrame))
+  env$x <- as.matrix(treatedData[c("x1", "x2")])
+  env$trt <- env$z
+  env$full <- treatedData
+  for (name in names(treatedFits[[which]])) {
+    fn <- treatedFits[[which]][[name]]
+    environment(fn) <- env
+    env[[name]] <- fn
+  }
+  env
+}
+fitTreated <- function(expr, which, env = treatedFrame(which)) {
+  small <- c(offSmall, method.trt = "none")
+  if (which == "bcf") {
+    small <- offSmall[names(offSmall) != "n.trees"]
+  }
+  eval(as.call(c(as.list(expr), small)), env)
+}
+
+test_that("an offset taken from a data frame or a model made with the treatment is fit", {
+  define <- quote({
+    twoDeep <- function(dat, ...) given(dat$off, ...)
+    applied <- function(dats, ...) lapply(dats, ofData, ...)[[1L]]
+    called <- function(...) {
+      do.call(ofData, list(quote(data.frame(y, z, x1, x2, off)), ...))
+    }
+    otherZ <- function(...) {
+      z <- off
+      given(1 * z, ...)
+    }
+    inList <- function(dat, ...) {
+      bartc(y, z, x1 + x2, data = dat, args.rsp = list(offset = dat$off), ...)
+    }
+  })
+  calls <- alist(
+    ofData(full),
+    ofData(data.frame(y, z, x1, x2, off)),
+    ofData(subset(full, z < 2)),
+    ofData(transform(full, z = as.integer(z))),
+    ofData(full[full$z < 2, ]),
+    twoDeep(data.frame(y, z, x1, x2, off)),
+    applied(list(data.frame(y, z, x1, x2, off))),
+    called(),
+    ofModel(full, lm(0 * off ~ x1 + x2, full, subset = z == 0)),
+    ## another variable of the treatment's name
+    otherZ(),
+    onVectors(off, z),
+    onVectors(off, trt)
+  )
+  for (which in names(treatedFits)) {
+    env <- treatedFrame(which)
+    eval(define, env)
+    if (which == "bartc") {
+      calls <- c(calls, quote(inList(data.frame(y, z, x1, x2, off))))
+    } else {
+      calls <- calls[seq_len(12L)]
+    }
+    for (expr in calls) {
+      expect_equal(
+        mean(extract(fitTreated(expr, which, env), "icate")),
+        100,
+        tolerance = 0.05,
+        info = paste(which, deparse(expr)[1L])
+      )
+    }
+  }
+})
+
+test_that("an offset of the treatment's values under its name stops through any function", {
+  define <- quote({
+    twoDeep <- function(o, ...) given(o, ...)
+    threeDeep <- function(...) twoDeep(...)
+    bothDeep <- function(tt, o, ...) asBoth(tt, o, ...)
+    applied <- function(values, ...) lapply(values, given, ...)[[1L]]
+    times <- function(a, ...) given(a * z, ...)
+    called <- function(...) do.call(given, list(quote(100 * z), ...))
+    localName <- function(...) {
+      zz <- z
+      asBoth(zz, 100 * zz, ...)
+    }
+  })
+  calls <- alist(
+    given(100 * z),
+    given(I(100 * z)),
+    given(ifelse(z == 1, 100, 0)),
+    given(100 * (z == 1) + off),
+    twoDeep(100 * z),
+    threeDeep(100 * z),
+    asBoth(z, 100 * z),
+    asBoth(trt, 100 * trt),
+    asBoth(full$z, 100 * full$z),
+    bothDeep(z, 100 * z),
+    applied(list(100 * z)),
+    times(100),
+    called(),
+    localName(),
+    chosen(TRUE, 100 * z, off),
+    scaled(z, 100 * z)
+  )
+  for (which in names(treatedFits)) {
+    env <- treatedFrame(which)
+    eval(define, env)
+    for (expr in calls) {
+      expect_error(
+        fitTreated(expr, which, env),
+        "uses the treatment, so its value is needed at both treatments",
+        fixed = TRUE,
+        info = paste(which, deparse(expr)[1L])
+      )
+    }
+  }
+})
+
+test_that("an offset is compared with a treatment given through '...'", {
+  ## the treatment is a column alone here, or a variable alone
+  full <- treatedData
+  names(full)[names(full) == "z"] <- "zc"
+  onDots <- function(...) bartc(...)
+  onValues <- function(o, ...) bartc(..., offset.rsp = o)
+  z <- treatedData$z
+  x <- as.matrix(treatedData[c("x1", "x2")])
+  y <- treatedData$y
+  effect <- function(expr) {
+    expr <- as.call(c(as.list(expr), offSmall, method.trt = "none"))
+    mean(extract(eval(expr, parent.frame()), "icate"))
+  }
+  for (expr in expression(
+    onDots(y, zc, x1 + x2, data = full, offset.rsp = off),
+    onDots(y, zc, x1 + x2, data = full, offset.rsp = full$off),
+    onValues(full$off, y, zc, x1 + x2, data = full),
+    onValues(full$off, y, z, x)
+  )) {
+    expect_equal(effect(expr), 100, tolerance = 0.05, info = deparse(expr))
+  }
+  for (expr in expression(
+    onValues(100 * z, y, z, x),
+    onValues(100 * z, y, z, x1 + x2, data = treatedData)
+  )) {
+    expect_error(effect(expr), "uses the treatment", fixed = TRUE)
+  }
+})
+
+test_that("looking for the treatment in an offset evaluates no argument that the fit does not", {
+  define <- quote({
+    made <- character()
+    make <- function(name, value) {
+      made <<- c(made, name)
+      warning("made ", name)
+      runif(1L)
+      value
+    }
+    unread <- function(a, b, ...) chosen(TRUE, a, b, ...)
+  })
+  for (which in names(treatedFits)) {
+    env <- treatedFrame(which)
+    eval(define, env)
+    ## the arguments the fit reads, each once, and the warnings they give
+    for (case in list(
+      list(quote(given(make("o", off))), "o"),
+      list(quote(given(make("o", 0 * z + off))), "o"),
+      list(quote(ofData(make("dat", data.frame(y, z, x1, x2, off)))), "dat"),
+      list(quote(asBoth(make("trt", z), off)), "trt"),
+      list(quote(onVectors(make("o", off), make("t", trt))), c("t", "o"))
+    )) {
+      info <- paste(which, deparse(case[[1L]])[1L])
+      env$made <- character()
+      warned <- character()
+      result <- withCallingHandlers(
+        tryCatch(fitTreated(case[[1L]], which, env), error = conditionMessage),
+        warning = function(w) {
+          warned <<- c(warned, conditionMessage(w))
+          invokeRestart("muffleWarning")
+        }
+      )
+      expect_true(setequal(env$made, case[[2L]]), info = info)
+      expect_identical(anyDuplicated(env$made), 0L, info = info)
+      expect_identical(
+        grep("^made", warned, value = TRUE),
+        paste("made", env$made),
+        info = info
+      )
+    }
+  }
+  ## an argument the offset leaves unread stays so
+  env <- treatedFrame("bartc")
+  eval(define, env)
+  try(
+    fitTreated(quote(unread(off, make("b", 100 * z))), "bartc", env),
+    silent = TRUE
+  )
+  expect_identical(env$made, character())
+})
+
 test_that("offset_type reaches stan4bart where it fits the outcome, and stops elsewhere", {
   refused <- "'offset_type' is not an argument of 'bartc'"
   for (route in list(
