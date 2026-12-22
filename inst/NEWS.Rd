@@ -67,11 +67,12 @@
   }
   \subsection{USER-VISIBLE CHANGES}{
     \itemize{
-      \item \code{bartc} stops where it is given \code{offset}, and names the
-            two arguments that take its place: \code{offset.rsp}, the
-            outcome's, and \code{offset.trt}, the treatment model's. In 1.0-10
-            \code{offset} went to the propensity model, whose scores it
-            changed, and a BART response model left it out with a warning.
+      \item \code{bartc} stops where it is given \code{offset}, or another
+            name that begins with it, and names the two arguments that take
+            its place: \code{offset.rsp}, the outcome's, and
+            \code{offset.trt}, the treatment model's. In 1.0-10 \code{offset}
+            went to the propensity model, whose scores it changed, and a BART
+            response model left it out with a warning.
       \item An \code{offset()} term in \code{confounders} or
             \code{parametric} stops, naming the same two arguments. In 1.0-10
             BART models left the term out without a message, and a

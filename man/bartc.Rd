@@ -573,7 +573,8 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   the family has one), and is not estimated. \code{bartc} fits two models, so
   it has two such arguments: \code{offset.rsp} is the outcome's and
   \code{offset.trt} the treatment model's. Neither model reads the other's.
-  Write both names in full; \code{offset} alone stops, and so does an
+  Write both names in full; \code{offset} alone or any other name that begins
+  with it stops, and so does an
   \code{offset()} term in \code{confounders} or \code{parametric}, which would
   put the same numbers in both models. \code{args.rsp = list(offset = )} and
   \code{args.trt = list(offset = )} give the same two offsets; giving one both
@@ -587,11 +588,18 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   \code{offset.rsp = 2 * z}, is read at each of the two treatments and adds to
   the effect. One that reaches the treatment another way, as \code{100 * d$z}
   does with \code{data = d, treatment = z}, is a plain vector, the same at both
-  treatments. With \code{family = "hurdle.lognormal"}, \code{offset.rsp} is in
+  treatments, and so is a vector or a list held in a variable, whatever it was
+  computed from. With \code{family = "hurdle.lognormal"}, \code{offset.rsp} is in
   the model of the positive values only. To give each part its own, use
   \code{args.rsp = list(offset = list(zero = , positive = ))}, where
   \code{zero} is in the model of which values are positive; either can be left
   out, and each is read as \code{offset.rsp} is.
+
+  An offset in \code{args.rsp} or \code{args.trt}, each part of a hurdle's
+  list included, can name the columns of \code{data} or the treatment only
+  where the \code{list()} is written in the call to \code{bartc} itself.
+  Through a function that calls \code{bartc} with its \code{\dots}, use
+  \code{offset.rsp} or \code{offset.trt}, or give plain vectors.
 
   \code{predict} reads an offset on new rows where it is a column of
   \code{data} or an expression of the columns. For the outcomes of new rows,

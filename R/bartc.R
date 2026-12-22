@@ -27,23 +27,33 @@ bartc <- function(
   keepCall = TRUE
 ) {
   matchedCall <- match.call()
+  writtenEnv <- parent.frame(1L)
   refuseUnnamedOffset(names(matchedCall))
   for (argName in intersect(c("args.rsp", "args.trt"), names(matchedCall))) {
     args <- matchedCall[[argName]]
     if (is.call(args) && identical(args[[1L]], quote(list))) {
       if (!is.null(names(args))) {
+        refuseOffsetNameInList(names(args), argName)
         names(matchedCall[[argName]]) <- offsetNameInFull(names(args))
       }
     } else {
-      args <- get(argName)
+      args <- withCallingHandlers(get(argName), error = function(e) {
+        explainColumnInList(
+          e,
+          argName,
+          list(call = matchedCall, env = writtenEnv)
+        )
+      })
       if (!is.null(names(args))) {
+        refuseOffsetNameInList(names(args), argName)
         names(args) <- offsetNameInFull(names(args))
         assign(argName, args)
       }
     }
   }
   sysCall <- sys.call()
-  callingEnv <- writtenEnv <- parent.frame(1L)
+  callingEnv <- writtenEnv
+  writtenCall <- matchedCall
   forwarded <- resolveForwardedDots(matchedCall, callingEnv)
   matchedCall <- forwarded$call
   callingEnv <- forwarded$env
@@ -81,7 +91,7 @@ bartc <- function(
   ## the fourth argument is 'parametric', so data given by position lands
   ## there, and the formulas it was meant for then fail on their variables
   refuseDataGivenByPosition(matchedCall, callingEnv)
-  refuseOffsetTerm(matchedCall, callingEnv, writtenEnv)
+  refuseOffsetTermWritten(writtenCall, writtenEnv)
   if ("tree.prior" %in% names(matchedCall)) {
     refuseRetiredTreePrior(forwardedExpression(
       matchedCall[["tree.prior"]],
@@ -265,23 +275,11 @@ bartc <- function(
     callingEnv,
     treatmentWritten,
     !is.null(codedTreatment),
-    c(
-      forwarded$written,
-      list(
-        args.rsp = forwardedExpression(matchedCall[["args.rsp"]], writtenEnv)
-      )
-    ),
+    list(call = writtenCall, env = writtenEnv),
     hurdle = identical(
       offRouteFamily(givenResponseFamily(matchedCall, args.rsp), callingEnv),
       "hurdle.lognormal"
     )
-  )
-  treatmentOffset <- resolveOffset(
-    "trt",
-    matchedCall,
-    args.trt,
-    callingEnv,
-    fit = is.character(method.trt) && !identical(method.trt[1L], "none")
   )
   ## an estimand that the weights and the treatment leave no weight is refused
   ## before anything is fit; a common support rule that leaves none, after
@@ -411,7 +409,9 @@ bartc <- function(
   stopIfTreatmentNotBinary(matchedCall, callingEnv)
   ## bcf refuses a parametric equation itself
   if (method.rsp != "bcf") {
-    stopIfParametricMissing(matchedCall, callingEnv, use.ranef)
+    withOffsetTermsRefused(
+      stopIfParametricMissing(matchedCall, callingEnv, use.ranef)
+    )
   }
 
   fit.trt <- p.score <- samples.p.score <- groupColumns.trt <- NULL
@@ -431,8 +431,15 @@ bartc <- function(
     ]
   }
   reportUnusedArgsTrt <- function(reason) {
+    offset <- resolveOffset(
+      "trt",
+      matchedCall,
+      args.trt,
+      callingEnv,
+      fit = FALSE
+    )
     unread <- c(
-      if (isTRUE(treatmentOffset$byArgument)) "offset.trt",
+      if (isTRUE(offset$byArgument)) "offset.trt",
       if (hasArgsList(matchedCall[["args.trt"]], args.trt)) argsTrtGiven()
     )
     overridden <<- c(
@@ -539,8 +546,6 @@ bartc <- function(
           )
         }
       }
-      ## whichever way it was given; one that is NULL is none
-      treatmentCall <- withOffset(treatmentCall, treatmentOffset)
       treatmentCall <- dropRngSeed(treatmentCall)
 
       if (!is.null(treatmentCall[["crossvalidate"]])) {
@@ -554,6 +559,18 @@ bartc <- function(
       if (!is.null(seed) && method.trt == "bart") {
         treatmentCall$seed <- sample.int(.Machine$integer.max, 1L)
       }
+      ## the offset, whichever way it was given; one that is NULL is none. Read
+      ## once the fit's seed is drawn, as the fit reads it
+      treatmentCall <- withOffset(
+        treatmentCall,
+        resolveOffset(
+          "trt",
+          matchedCall,
+          args.trt,
+          callingEnv,
+          written = list(call = writtenCall, env = writtenEnv)
+        )
+      )
 
       if (verbose) {
         cat("fitting treatment model via method '", method.trt, "'\n", sep = "")
@@ -566,7 +583,12 @@ bartc <- function(
         groupColumns.trt,
         glmOffset
       ] <-
-        withBartcCall(eval(treatmentCall, envir = trtEnv), sysCall)
+        withOffsetTermsRefused(
+          withBartcCall(eval(treatmentCall, envir = trtEnv), sysCall),
+          if (hasArgsList(matchedCall[["args.trt"]], args.trt)) {
+            argsListNames(matchedCall[["args.trt"]], args.trt)
+          }
+        )
     }
   } else {
     stop(
@@ -799,7 +821,10 @@ bartc <- function(
 
   fit <- data <- mu.hat.obs <- name.trt <- name.p.score <- trt <- sd.obs <-
     sd.cf <- commonSup.sub <- missingRows <- newGroup <- groupColumns <- est <- fitPars <- NULL
-  assignAll(withBartcCall(eval(responseCall, envir = evalEnv), sysCall))
+  assignAll(withOffsetTermsRefused(
+    withBartcCall(eval(responseCall, envir = evalEnv), sysCall),
+    argsRspNames
+  ))
   ## each argument is named once for each reason, though both fits dropped it
   reports <- c(
     overridden[!duplicated(paste(names(overridden), overridden))],
@@ -869,6 +894,10 @@ bartc <- function(
   }
   ## what predict reads of a glm propensity model's own offset
   if (!is.null(glmOffset)) {
+    ## one that new rows cannot use is named in a message as it was written
+    if (glmOffset$trainingRows) {
+      glmOffset$expr <- forwardedExpression(glmOffset$expr, writtenEnv)
+    }
     result$glmOffset <- glmOffset
   }
   ## the copies of the grouping variables that the stan4bart fits' groups read,

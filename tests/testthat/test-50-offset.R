@@ -879,7 +879,18 @@ test_that("bartc without arguments asks for the treatment", {
 })
 
 test_that("'offset' and a part of either argument's name stop, naming both", {
-  for (name in c("offset", "off", "o", "offset.", "offset.r", "offset.tr")) {
+  for (name in c(
+    "offset",
+    "off",
+    "o",
+    "offset.",
+    "offset.r",
+    "offset.tr",
+    "offset.treat",
+    "offset.rps",
+    "offset_rsp",
+    "offsets"
+  )) {
     message <- paste0(
       "'",
       name,
@@ -1127,7 +1138,10 @@ test_that("an offset() term stops before any fit, however the equation is given"
   ## a fit would say so, by its message or by an argument it does not take
   refused <- function(expr, name) {
     expect_error(
-      eval(as.call(c(as.list(expr), n.trees = "none")), parent.frame()),
+      eval(
+        as.call(c(as.list(expr), n.trees = "none", verbose = FALSE)),
+        parent.frame()
+      ),
       message(name),
       fixed = TRUE
     )
@@ -1163,7 +1177,9 @@ test_that("an offset() term stops before any fit, however the equation is given"
     quote(twice(y, z, held, data = offData)),
     quote(own(x1 + offset(off))),
     quote(own(held, data = offData)),
-    quote(ownTwice(x1 + offset(off)))
+    quote(ownTwice(x1 + offset(off))),
+    quote(own(paste("x1 +", "offset(off)"), data = offData)),
+    quote(bartc(y, z, stats::reformulate("offset(off)"), data = offData))
   )) {
     refused(expr, "confounders")
   }
@@ -1182,7 +1198,7 @@ test_that("an offset() term stops before any fit, however the equation is given"
     refused(expr, "parametric")
   }
   ## neither a column nor a variable of the name is a term, nor is a term that
-  ## calls it, and looking leaves the random numbers as they were
+  ## calls it
   offset <- x1
   named <- offData
   named$offset <- off
@@ -1192,15 +1208,6 @@ test_that("an offset() term stops before any fit, however the equation is given"
   )) {
     expect_s3_class(eval(expr), "bartcFit")
   }
-  set.seed(3L)
-  bartCause:::refuseOffsetTerm(
-    quote(bartc(y, z, matrix(rnorm(120L), 60L))),
-    environment(),
-    environment()
-  )
-  after <- runif(1L)
-  set.seed(3L)
-  expect_identical(after, runif(1L))
 })
 
 test_that("predict reads a forwarded offset of the propensity model as a direct one", {
@@ -1459,4 +1466,379 @@ test_that("a hurdle part's offset is checked before any fit", {
     "an offset for each part of a family = \"hurdle.lognormal\" fit",
     fixed = TRUE
   )
+})
+
+test_that("looking for an offset() term evaluates no argument ahead of the fits", {
+  y <- offData$y
+  z <- offData$z
+  x <- as.matrix(offData[c("x1", "x2")])
+  seen <- list()
+  ## the random numbers as they were where each evaluation began
+  noisy <- function(value) {
+    seen[[length(seen) + 1L]] <<- .Random.seed
+    stats::runif(1L)
+    warning("one value was not a number")
+    value
+  }
+  dots <- function(...) bartCause::bartc(y, z, ...)
+  own <- function(rhs, ...) bartCause::bartc(y, z, rhs, ...)
+  nested <- function(rhs, ...) own(rhs, ...)
+  here <- environment()
+  run <- function(expr, method.trt) {
+    seen <<- list()
+    warned <- character()
+    fit <- withCallingHandlers(
+      eval(
+        as.call(c(as.list(expr), method.trt = method.trt, offSmall)),
+        here
+      ),
+      warning = function(w) {
+        warned <<- c(warned, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      }
+    )
+    list(fit = fit, warned = warned)
+  }
+  set.seed(offSmall$seed)
+  sample.int(.Machine$integer.max, 1L)
+  drawn <- .Random.seed
+  for (method.trt in c("bart", "none")) {
+    fits <- list()
+    for (expr in list(
+      quote(dots(noisy(x))),
+      quote(own(noisy(x))),
+      quote(nested(noisy(x)))
+    )) {
+      given <- run(expr, method.trt)
+      expect_identical(given$warned, "one value was not a number")
+      ## the fit that first reads the confounders has drawn its seed by then
+      expect_length(seen, 1L)
+      expect_identical(seen[[1L]], drawn)
+      fits <- c(fits, list(given$fit[surfaces]))
+    }
+    expect_identical(fits[[2L]], fits[[1L]])
+    expect_identical(fits[[3L]], fits[[1L]])
+  }
+  ## each of the two fits reads what is written in the call itself
+  run(quote(bartCause::bartc(y, z, noisy(x))), "bart")
+  expect_length(seen, 2L)
+})
+
+test_that("a function's argument given as offset.trt is evaluated once, as the propensity fit reads it", {
+  evaluated <- 0L
+  noisy <- function(value) {
+    evaluated <<- evaluated + 1L
+    warning("one value was not a number")
+    value
+  }
+  own <- function(given, ...) {
+    bartCause::bartc(y, z, x1 + x2, data = offData, offset.trt = given, ...)
+  }
+  fitOwn <- function(expr, method.trt) {
+    eval(
+      as.call(c(list(quote(own), expr), method.trt = method.trt, offSmall)),
+      parent.frame()
+    )
+  }
+  for (method.trt in c("bart", "glm")) {
+    evaluated <- 0L
+    expect_warning(
+      fit <- fitOwn(quote(noisy(offVector / 4)), method.trt),
+      "one value was not a number"
+    )
+    expect_identical(evaluated, 1L)
+    expect_equal(
+      fit$p.score,
+      offFit(offset.trt = quote(off / 4), method.trt = method.trt)$p.score
+    )
+  }
+  evaluated <- 0L
+  expect_warning(fitOwn(quote(noisy(offVector)), "none"), "offset.trt")
+  expect_identical(evaluated, 0L)
+})
+
+test_that("an offset.trt beside bare vectors is read where it is written", {
+  y <- offData$y
+  z <- offData$z
+  x <- as.matrix(offData[c("x1", "x2")])
+  onVectors <- function(...) bartCause::bartc(y, z, x, ...)
+  own <- function(given, ...) bartCause::bartc(y, z, x, offset.trt = given, ...)
+  held <- function(...) {
+    mine <- offVector / 4
+    bartCause::bartc(y, z, x, offset.trt = mine, ...)
+  }
+  for (route in offRoutes(
+    list(method.trt = "bart"),
+    list(method.trt = "glm"),
+    list(method.trt = "bart", group.by = quote(offData$g)),
+    list(method.trt = "glm", group.by = quote(offData$g))
+  )) {
+    run <- function(expr) {
+      eval(as.call(c(as.list(expr), route, offSmall)), parent.frame())$p.score
+    }
+    direct <- run(quote(bartCause::bartc(y, z, x, offset.trt = offVector / 4)))
+    expect_equal(run(quote(onVectors(offset.trt = offVector / 4))), direct)
+    expect_equal(run(quote(own(offVector / 4))), direct)
+    expect_equal(run(quote(held())), direct)
+  }
+  fit <- eval(as.call(c(
+    list(quote(onVectors), offset.trt = quote(offVector)),
+    method.trt = "glm",
+    keepTrees = TRUE,
+    offSmall
+  )))
+  expect_error(
+    predict(fit, x[1:3, ], type = "p.score"),
+    "was given as 'offVector'",
+    fixed = TRUE
+  )
+})
+
+test_that("an offset written with the treatment that arrives as values stops, saying how to write it", {
+  z <- offData$z
+  viaList <- function(given, ...) {
+    bartCause::bartc(
+      y,
+      z,
+      x1 + x2,
+      data = offData,
+      method.trt = "none",
+      args.rsp = given,
+      ...
+    )
+  }
+  viaOffset <- function(given, ...) {
+    bartCause::bartc(
+      y,
+      z,
+      x1 + x2,
+      data = offData,
+      method.trt = "none",
+      offset.rsp = given,
+      ...
+    )
+  }
+  asDefault <- function(trt, given = 2 * trt, ...) viaOffset(given, ...)
+  forward <- function(...) bartCause::bartc(...)
+  makeList <- function(value) list(offset = value)
+  fitWith <- function(expr) {
+    eval(as.call(c(as.list(expr), offSmall)), parent.frame())
+  }
+  needed <- "uses the treatment, so its value is needed at both treatments; "
+  for (args in list(
+    quote(c(list(offset = 2 * z))),
+    quote((list(offset = 2 * z))),
+    quote(I(list(offset = 2 * z))),
+    quote(utils::modifyList(list(k = 2), list(off = 2 * z))),
+    quote(makeList(2 * z))
+  )) {
+    direct <- as.call(list(
+      quote(bartCause::bartc),
+      quote(y),
+      quote(z),
+      quote(x1 + x2),
+      data = quote(offData),
+      method.trt = "none",
+      args.rsp = args
+    ))
+    forwarded <- direct
+    forwarded[[1L]] <- quote(forward)
+    for (expr in list(direct, forwarded, call("viaList", args))) {
+      expect_error(
+        fitWith(expr),
+        paste0(
+          "'offset' in 'args.rsp' ",
+          needed,
+          "give it as 'offset.rsp' instead"
+        ),
+        fixed = TRUE
+      )
+    }
+  }
+  expect_error(
+    fitWith(quote(viaList(list(offset = 2 * z)))),
+    "give it as 'offset.rsp' instead",
+    fixed = TRUE
+  )
+  for (expr in list(quote(viaOffset(2 * z)), quote(asDefault(z)))) {
+    expect_error(
+      fitWith(expr),
+      paste0(
+        "'offset.rsp' ",
+        needed,
+        "write it in the call to 'bartc' itself"
+      ),
+      fixed = TRUE
+    )
+  }
+
+  ## a variable holding values, and an expression without the treatment, are
+  ## plain vectors
+  effect <- function(fit) extract(fit, "icate")
+  heldVector <- 2 * z
+  heldList <- list(offset = heldVector)
+  plain <- effect(fitWith(quote(viaOffset(heldVector))))
+  expect_equal(effect(fitWith(quote(viaList(heldList)))), plain)
+  expect_equal(
+    effect(fitWith(quote(viaList(list(offset = heldVector))))),
+    plain
+  )
+  expect_equal(
+    effect(offFit(args.rsp = quote(heldList), method.trt = "none")),
+    plain
+  )
+  ## and a quoted element is still an expression
+  expect_equal(
+    effect(fitWith(quote(viaList(alist(offset = 2 * z))))),
+    effect(offFit(offset.rsp = quote(2 * z), method.trt = "none"))
+  )
+})
+
+test_that("a hurdle part written with the treatment that arrives as values stops", {
+  z <- hurdleData$z
+  forward <- function(...) {
+    bartCause::bartc(amount, z, x1 + x2, data = hurdleData, ...)
+  }
+  viaPart <- function(given, ...) {
+    forward(args.rsp = list(offset = list(zero = 0, positive = given)), ...)
+  }
+  hurdleFit <- function(expr) {
+    eval(
+      as.call(c(
+        as.list(expr),
+        method.trt = "none",
+        family = "hurdle.lognormal",
+        offSmall
+      )),
+      parent.frame()
+    )
+  }
+  for (expr in list(
+    quote(forward(args.rsp = list(offset = list(positive = 2 * z)))),
+    quote(forward(args.rsp = c(list(offset = list(positive = 2 * z))))),
+    quote(viaPart(2 * z)),
+    quote(bartCause::bartc(
+      amount,
+      z,
+      x1 + x2,
+      data = hurdleData,
+      args.rsp = list(offset = c(list(positive = 2 * z)))
+    ))
+  )) {
+    expect_error(
+      hurdleFit(expr),
+      paste0(
+        "the positive part's 'offset' in 'args.rsp' uses the treatment, so its value is needed at both treatments; ",
+        "write args.rsp = list(offset = list( )) in the call to 'bartc' itself"
+      ),
+      fixed = TRUE
+    )
+  }
+  heldParts <- list(positive = 2 * z)
+  expect_s3_class(
+    hurdleFit(quote(forward(args.rsp = list(offset = heldParts)))),
+    "bartcFit"
+  )
+})
+
+test_that("an args list that cannot use a column says how to give the offset", {
+  forward <- function(...) {
+    bartCause::bartc(y, z, x1 + x2, data = offData, ...)
+  }
+  viaList <- function(given, ...) forward(args.rsp = given, ...)
+  fitWith <- function(expr) {
+    eval(as.call(c(as.list(expr), offSmall)), parent.frame())
+  }
+  message <- function(list, instead) {
+    paste0(
+      "'",
+      list,
+      "' can use 'off', a column of 'data', only where its list() is written in the call to 'bartc' itself; ",
+      instead
+    )
+  }
+  for (expr in list(
+    quote(forward(args.rsp = list(offset = off))),
+    quote(viaList(list(offset = off / 2))),
+    quote(forward(args.rsp = c(list(offset = off))))
+  )) {
+    expect_error(
+      fitWith(expr),
+      message("args.rsp", "give the offset as 'offset.rsp'"),
+      fixed = TRUE
+    )
+  }
+  expect_error(
+    fitWith(quote(forward(args.trt = list(offset = off)))),
+    message("args.trt", "give the offset as 'offset.trt'"),
+    fixed = TRUE
+  )
+  onHurdle <- function(...) {
+    bartCause::bartc(
+      amount,
+      z,
+      x1 + x2,
+      data = hurdleData,
+      family = "hurdle.lognormal",
+      ...
+    )
+  }
+  viaParts <- function(parts, ...) {
+    onHurdle(args.rsp = list(offset = parts), ...)
+  }
+  for (expr in list(
+    quote(onHurdle(args.rsp = list(offset = list(zero = off)))),
+    quote(viaParts(list(zero = off)))
+  )) {
+    expect_error(
+      fitWith(expr),
+      message("args.rsp", "give each part's offset as a vector"),
+      fixed = TRUE
+    )
+  }
+  ## another variable that is not found is R's to report, as is another argument
+  expect_error(
+    fitWith(quote(forward(args.rsp = list(offset = nowhere)))),
+    "object 'nowhere' not found",
+    fixed = TRUE
+  )
+  expect_error(
+    fitWith(quote(forward(args.rsp = list(k = off)))),
+    "object 'off' not found",
+    fixed = TRUE
+  )
+})
+
+test_that("a misspelled offset in an args list stops, naming the argument", {
+  whose <- c(rsp = "outcome's", trt = "treatment model's")
+  given <- list(offset.rsp = quote(off), offset.trt = quote(off), offsets = 1)
+  held <- list(offset.rsp = offVector)
+  for (model in names(whose)) {
+    argName <- paste0("args.", model)
+    for (name in names(given)) {
+      written <- as.call(c(list(quote(list)), given[name]))
+      expect_error(
+        offCall(structure(list(written), names = argName)),
+        paste0(
+          "'",
+          name,
+          "' is not an argument in '",
+          argName,
+          "': give the ",
+          whose[[model]],
+          " offset as 'offset.",
+          model,
+          "', or as 'offset' in '",
+          argName,
+          "'"
+        ),
+        fixed = TRUE
+      )
+    }
+    expect_error(
+      offCall(structure(list(quote(held)), names = argName)),
+      paste0("'offset.rsp' is not an argument in '", argName, "'"),
+      fixed = TRUE
+    )
+  }
 })

@@ -170,6 +170,7 @@ getTreatmentDataCall <- function(
       matchedCall$confounders <- str2lang(confounders.literal)
     }
   }
+  refuseOffsetTermRead("confounders", matchedCall$confounders)
   if (!is.null(matchedCall[["parametric"]])) {
     tryResult <- tryCatch(
       parametric.literal <- parametric,
@@ -183,6 +184,7 @@ getTreatmentDataCall <- function(
         matchedCall$parametric <- str2lang(parametric.literal)
       }
     }
+    refuseOffsetTermRead("parametric", matchedCall$parametric)
   }
 
   groupIsPresent <- !is.null(matchedCall[["group.by"]])
@@ -257,6 +259,7 @@ getResponseDataCall <- function(
       matchedCall$confounders <- str2lang(confounders.literal)
     }
   }
+  refuseOffsetTermRead("confounders", matchedCall$confounders)
   if (!is.null(matchedCall[["parametric"]])) {
     tryResult <- tryCatch(
       parametric.literal <- parametric,
@@ -270,6 +273,7 @@ getResponseDataCall <- function(
         matchedCall$parametric <- str2lang(parametric.literal)
       }
     }
+    refuseOffsetTermRead("parametric", matchedCall$parametric)
   }
 
   if (is.null(matchedCall$p.score)) {
@@ -450,6 +454,7 @@ getTreatmentLiteralCall <- function(
   treatmentName <- "z"
 
   if (is.null(matchedCall[["parametric"]])) {
+    refuseOffsetTermRead("confounders", confounders)
     confounderNames <- colnames(confounders)
 
     if (is.null(confounderNames)) {
@@ -482,6 +487,8 @@ getTreatmentLiteralCall <- function(
       formula[[3L]][[2L]] <- str2lang(paste0(confounderNames, collapse = " + "))
     }
   } else {
+    refuseOffsetTermRead("confounders", confounders)
+    refuseOffsetTermRead("parametric", parametric)
     confounderNames <- colnames(confounders)
     parametricNames <- colnames(parametric)
 
@@ -608,6 +615,7 @@ getResponseLiteralCall <- function(
   }
 
   if (is.null(matchedCall[["parametric"]])) {
+    refuseOffsetTermRead("confounders", confounders)
     confounderNames <- colnames(confounders)
 
     if (is.null(confounderNames)) {
@@ -661,6 +669,8 @@ getResponseLiteralCall <- function(
       formula[[3L]][[2L]] <- str2lang(paste0(modelNames, collapse = " + "))
     }
   } else {
+    refuseOffsetTermRead("confounders", confounders)
+    refuseOffsetTermRead("parametric", parametric)
     confounderNames <- colnames(confounders)
     parametricNames <- colnames(parametric)
 

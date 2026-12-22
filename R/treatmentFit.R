@@ -144,6 +144,10 @@ getGLMTreatmentFit <- function(
 
     evalEnv <- new.env(parent = callingEnv)
     evalEnv[["df"]] <- df
+    if (!is.null(matchedCall[["offset"]])) {
+      ## the fit reads its offset where its formula was written
+      environment(glmCall[[2L]]) <- evalEnv
+    }
   }
 
   extraArgs <- matchedCall[
@@ -614,6 +618,10 @@ getBartTreatmentFit <- function(
 
     evalEnv <- new.env(parent = callingEnv)
     evalEnv[["df"]] <- df
+    if (!is.null(matchedCall[["offset"]])) {
+      ## the fit reads its offset where its formula was written
+      environment(bartCall[[2L]]) <- evalEnv
+    }
   }
   extraArgs <- matchedCall[
     names(matchedCall) %not_in% names(bartCall) | names(matchedCall) == ""

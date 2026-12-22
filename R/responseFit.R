@@ -538,8 +538,8 @@ getBartResponseFit <- function(
   offsetEnv <- environment(dbartsDataCall[[2L]])
   ## dbarts reads an offset for each part of a hurdle fit from a formula and its
   ## data, and holds the positive part's alone in a data object
-  offsetParts <- if (!is.null(dbartsDataCall[["offset"]])) {
-    hurdleOffsetParts(dbartsDataCall[["offset"]], dataValue, offsetEnv)
+  offsetParts <- if (isListCall(dbartsDataCall[["offset"]])) {
+    as.list(dbartsDataCall[["offset"]])[-1L]
   }
   if (!is.null(offsetParts)) {
     dbartsDataCall$offset <- NULL

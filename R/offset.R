@@ -14,16 +14,18 @@ offsetArguments <- list(
 )
 offsetAdvice <- "give the outcome's offset as 'offset.rsp', or the treatment model's as 'offset.trt'"
 
-## Stops where an argument is 'offset', which does not say whose it is, or is
-## cut short: the two follow '...', so that neither is matched by a part of its
-## name. 'names' are those of the call as matched.
+## Stops where an argument is 'offset', which does not say whose it is, is cut
+## short, or is a name like theirs that no fit takes: the two follow '...', so
+## that neither is matched by a part of its name. 'names' are those of the call
+## as matched.
 refuseUnnamedOffset <- function(names) {
   arguments <- vapply(offsetArguments, `[[`, "", "argument")
   unnamed <- Filter(
     function(name) {
       nzchar(name) &&
         name %not_in% arguments &&
-        any(startsWith(arguments, name))
+        (any(startsWith(arguments, name)) ||
+          (startsWith(name, "offset") && !namesTestOffset(name)))
     },
     names
   )
@@ -33,6 +35,36 @@ refuseUnnamedOffset <- function(names) {
       unnamed[1L],
       "' is not an argument of 'bartc': ",
       offsetAdvice,
+      call. = FALSE
+    )
+  }
+}
+
+## Stops where an args list has a name like 'offset' that its fit does not take,
+## which the fit would leave out with a warning. 'offset_type' is stan4bart's.
+refuseOffsetNameInList <- function(names, listName) {
+  model <- offsetArguments[[sub("args.", "", listName, fixed = TRUE)]]
+  other <- Filter(
+    function(name) {
+      startsWith(name, "offset") &&
+        name %not_in% c("offset", "offset_type") &&
+        !namesTestOffset(name)
+    },
+    names
+  )
+  if (length(other) > 0L) {
+    stop(
+      "'",
+      other[1L],
+      "' is not an argument in '",
+      listName,
+      "': give the ",
+      model$whose,
+      " offset as '",
+      model$argument,
+      "', or as 'offset' in '",
+      listName,
+      "'",
       call. = FALSE
     )
   }
@@ -53,74 +85,152 @@ hasOffsetTerm <- function(expr) {
     any(vapply(as.list(expr)[-1L], hasOffsetTerm, NA))
 }
 
-## Stops where 'confounders' or 'parametric' has an offset() term: both models
-## would read it, on different scales. The equation is looked for as the fits
-## read it, written in the call, held in a variable or a string, or forwarded by
-## a function, through its '...' or an argument of its own; and in the column
-## names of a matrix or data frame, which are the terms of a fit without
-## 'data'. 'writtenEnv' is where bartc was called, and 'env' where the call is
-## read.
-refuseOffsetTerm <- function(matchedCall, env, writtenEnv) {
-  data <- if (!is.null(matchedCall[["data"]])) {
-    eval(matchedCall[["data"]], env)
-  }
+refuseOffsetTerm <- function(argName) {
+  stop(
+    "'",
+    argName,
+    "' has an offset() term, which does not say which model it is for: ",
+    offsetAdvice,
+    call. = FALSE
+  )
+}
+
+## Stops where 'confounders' or 'parametric' is written with an offset() term:
+## both models would read it, on different scales. The equation is that of the
+## call, or what a user gave a function that handed it on. Nothing is evaluated
+## here: a function's argument is evaluated once, and a value read ahead of the
+## fits would take its random numbers and its warnings from them.
+refuseOffsetTermWritten <- function(call, env) {
   for (argName in c("confounders", "parametric")) {
-    expr <- matchedCall[[argName]]
-    if (is.null(expr)) {
-      next
-    }
-    found <- hasOffsetTerm(expressionGiven(expr, writtenEnv)) ||
-      withSeedKept({
-        equation <- parametricEquation(expr, env)
-        hasOffsetTerm(equation) ||
-          (!is.data.frame(data) &&
-            any(startsWith(columnNamesOf(expr, env), "offset(")))
-      })
-    if (found) {
-      stop(
-        "'",
-        argName,
-        "' has an offset() term, which does not say which model it is for: ",
-        offsetAdvice,
-        call. = FALSE
-      )
+    if (hasOffsetTerm(equationWritten(expressionGiven(call[[argName]], env)))) {
+      refuseOffsetTerm(argName)
     }
   }
 }
 
-## The column names of what an expression evaluates to, none where it cannot be
-columnNamesOf <- function(expr, env) {
-  value <- tryCatch(
-    eval(expr, env),
-    error = function(e) NULL,
-    warning = function(w) NULL
-  )
-  as.character(colnames(value))
+## An equation written as a string is the expression in it
+equationWritten <- function(equation) {
+  if (is.character(equation) && length(equation) == 1L) {
+    equation <- tryCatch(str2lang(equation), error = function(e) equation)
+  }
+  equation
+}
+
+## The arguments of bartc's own that a fit is reading: one that args.rsp or
+## args.trt gives instead is that model's alone, and says so
+offsetTerms <- new.env(parent = emptyenv())
+offsetTerms$refused <- character()
+
+## Evaluates 'expr', which reads the call's 'confounders' and 'parametric',
+## with an offset() term refused in those that 'given', the names in the
+## model's args list, leaves to bartc's own arguments
+withOffsetTermsRefused <- function(expr, given = character()) {
+  previous <- offsetTerms$refused
+  on.exit(offsetTerms$refused <- previous)
+  offsetTerms$refused <- setdiff(c("confounders", "parametric"), given)
+  expr
+}
+
+## Stops where the value of 'confounders' or 'parametric', read here for the
+## first time and before the fit, has an offset() term: an equation, or the
+## columns of a model frame or its matrix
+refuseOffsetTermRead <- function(argName, value) {
+  if (
+    argName %in%
+      offsetTerms$refused &&
+      (hasOffsetTerm(equationWritten(value)) ||
+        any(grepl("^(stats::)?offset\\(", colnames(value))))
+  ) {
+    refuseOffsetTerm(argName)
+  }
+}
+
+## What a function was given for its argument 'name' (or for ..1, ..2 and so on
+## of its '...'), as a list of the expression and the frame it was written in.
+## NULL where 'env' is not the frame of a function with that argument. Nothing
+## is evaluated.
+argumentGiven <- function(name, env) {
+  if (isDotsElement(as.name(name))) {
+    given <- forwardedExpression(as.name(name), env)
+    if (identical(given, as.name(name))) {
+      return(NULL)
+    }
+    return(list(expr = given, env = forwardingWriter(env, given)))
+  }
+  frames <- sys.frames()
+  at <- which(vapply(frames, identical, NA, env))[1L]
+  if (is.na(at)) {
+    return(NULL)
+  }
+  arguments <- formals(sys.function(at))
+  if (name %not_in% names(arguments)) {
+    return(NULL)
+  }
+  given <- list(expr = eval(call("substitute", as.name(name)), env))
+  if (identical(given$expr, quote(expr = ))) {
+    return(NULL)
+  }
+  byDefault <- identical(given$expr, arguments[[name]]) &&
+    eval(call("missing", as.name(name)), env)
+  parent <- sys.parents()[at]
+  given$env <- if (byDefault) {
+    env
+  } else if (parent == 0L) {
+    globalenv()
+  } else {
+    frames[[parent]]
+  }
+  given
 }
 
 ## The expression a user gave for an argument that functions handed on, by their
 ## '...' or as an argument of their own; a value where it was one
 expressionGiven <- function(expr, env) {
-  frames <- sys.frames()
   while (is.symbol(expr)) {
-    given <- forwardedExpression(expr, env)
-    if (identical(given, expr)) {
-      given <- list(eval(call("substitute", expr), env))
-      ## an argument of the function that was not given
-      if (identical(given, list(quote(expr = )))) {
-        return(expr)
-      }
-      given <- given[[1L]]
+    given <- argumentGiven(as.character(expr), env)
+    if (is.null(given) || identical(given, list(expr = expr, env = env))) {
+      break
     }
-    at <- which(vapply(frames, identical, NA, env))[1L]
-    if (identical(given, expr) || is.na(at)) {
-      return(given)
-    }
-    expr <- given
-    parent <- sys.parents()[at]
-    env <- if (parent == 0L) globalenv() else frames[[parent]]
+    expr <- given$expr
+    env <- given$env
   }
   expr
+}
+
+## An expression that a fit evaluates itself, evaluated ahead of it: the fit's
+## own evaluation gives the random numbers and the warnings it would have
+## given. Where the expression is an argument that a function was given, which
+## is evaluated once, those of this evaluation are what the fit would have had.
+evalAhead <- function(expr, data, env) {
+  warnings <- list()
+  read <- function() {
+    warnings <<- list()
+    withCallingHandlers(eval(expr, data, env), warning = function(w) {
+      warnings[[length(warnings) + 1L]] <<- w
+      invokeRestart("muffleWarning")
+    })
+  }
+  seed <- .GlobalEnv[[".Random.seed"]]
+  value <- read()
+  seedAfter <- .GlobalEnv[[".Random.seed"]]
+  if (length(warnings) == 0L && identical(seed, seedAfter)) {
+    return(value)
+  }
+  given <- warnings
+  read()
+  if (
+    length(warnings) == 0L &&
+      identical(seedAfter, .GlobalEnv[[".Random.seed"]])
+  ) {
+    for (w in given) {
+      warning(w)
+    }
+  } else if (is.null(seed)) {
+    suppressWarnings(rm(list = ".Random.seed", envir = .GlobalEnv))
+  } else {
+    .GlobalEnv[[".Random.seed"]] <- seed
+  }
+  value
 }
 
 ## Evaluates 'expr' with R's random numbers left as they were
@@ -163,15 +273,15 @@ namesTestOffset <- function(names) {
 }
 
 ## The offset of one of bartc's models ('model', "rsp" or "trt"), given by its
-## argument or in its args list ('args'), checked before anything is fit. It is
+## argument or in its args list ('args'), checked before the model is fit. It is
 ## read within data first and is one number or one per row, and none is missing
 ## on the rows modeled, whose outcomes are all predicted; a hurdle fit's list can
-## give one for each part. 'treatment' is the treatment as the caller wrote it
-## and 'recoded' whether the fits read it coded from a factor. 'forwarded' has
-## the arguments that came through a caller's '...', and args.rsp, as they were
-## written. Where the model is not 'fit' nothing reads the offset, and it is not
-## checked. Returns NULL without one, which an offset of NULL is, else the
-## expression ('expr') and whether the argument gave it ('byArgument').
+## give one for each part. 'treatment' is the treatment as the fits read it,
+## 'recoded' whether they read it coded from a factor, and 'written' the call as
+## matched and its frame. Where the model is not 'fit' nothing reads the offset,
+## and it is neither evaluated nor checked. Returns NULL without one, which an
+## offset of NULL is, else the expression ('expr'), a list( ) call where each
+## part has its own, and whether the argument gave it ('byArgument').
 resolveOffset <- function(
   model,
   matchedCall,
@@ -179,26 +289,38 @@ resolveOffset <- function(
   env,
   treatment = NULL,
   recoded = FALSE,
-  forwarded = NULL,
+  written = NULL,
   hurdle = FALSE,
   fit = TRUE
 ) {
   source <- offsetArguments[[model]]
-  data <- if (!is.null(matchedCall[["data"]])) {
-    eval(matchedCall[["data"]], env)
-  }
   given <- list(argument = matchedCall[[source$argument]])
   argsExpr <- matchedCall[[source$list]]
   if (hasArgsList(argsExpr, args)) {
-    written <- is.call(argsExpr) && identical(argsExpr[[1L]], quote(list))
     ## one that is no list is refused where it is read into the fit's call
-    given$list <- if (written) {
+    given$list <- if (isListCall(argsExpr)) {
       argsExpr[["offset"]]
     } else {
       as.list(args)[["offset"]]
     }
   }
-  given <- Filter(function(expr) !is.null(eval(expr, data, env)), given)
+  given <- Filter(Negate(is.null), given)
+  if (fit && length(given) > 0L) {
+    data <- if (!is.null(matchedCall[["data"]])) {
+      eval(matchedCall[["data"]], env)
+    }
+    ## what the response model's reads is evaluated here and then by the fit
+    read <- if (model == "rsp") eval else evalAhead
+    values <- withCallingHandlers(
+      lapply(given, read, data, env),
+      error = function(e) {
+        if ("list" %in% names(given)) {
+          explainColumnInList(e, source$list, written)
+        }
+      }
+    )
+    given <- given[!vapply(values, is.null, NA)]
+  }
   if (length(given) == 0L) {
     return(NULL)
   }
@@ -225,9 +347,11 @@ resolveOffset <- function(
   } else {
     paste0("'offset' in '", source$list, "'")
   }
-  exprs <- structure(list(result$expr), names = label)
-  parts <- hurdleOffsetParts(result$expr, data, env)
-  if (!is.null(parts)) {
+  values <- values[names(given)]
+  exprs <- list(result$expr)
+  names(values) <- names(exprs) <- label
+  isParts <- is.list(values[[1L]]) && !is.data.frame(values[[1L]])
+  if (isParts) {
     if (model != "rsp" || byArgument || !hurdle) {
       stop(
         label,
@@ -241,71 +365,57 @@ resolveOffset <- function(
         call. = FALSE
       )
     }
-    if (length(parts) == 0L) {
+    values <- hurdleOffsetParts(values[[1L]])
+    if (length(values) == 0L) {
       return(NULL)
     }
-    exprs <- structure(
-      parts,
-      names = paste0("the ", names(parts), " part's ", label)
-    )
+    exprs <- if (isListCall(result$expr)) {
+      as.list(result$expr)[names(values)]
+    } else {
+      values
+    }
+    result$expr <- as.call(c(list(quote(list)), exprs))
+    names(values) <- paste0("the ", names(exprs), " part's ", label)
   }
   n <- if (is.data.frame(data)) {
     nrow(data)
   } else {
-    NROW(eval(matchedCall[["response"]], data, env))
+    NROW(read(matchedCall[["response"]], data, env))
   }
   rows <- seq_len(n)
   if (!is.null(matchedCall[["subset"]])) {
     rows <- normalizeBCFSubset(
-      eval(matchedCall[["subset"]], data, env),
+      read(matchedCall[["subset"]], data, env),
       n,
       if (is.data.frame(data)) rownames(data) else NULL
     )
   }
-  for (label in names(exprs)) {
-    checkOffset(eval(exprs[[label]], data, env), label, n, rows)
+  for (label in names(values)) {
+    checkOffset(values[[label]], label, n, rows)
   }
-  if (model == "trt") {
-    return(result)
-  }
-
-  ## what was written for what a function forwarded
-  if (!byArgument) {
-    argsGiven <- forwarded[["args.rsp"]]
-    exprsWritten <- list(NULL)
-    if (is.call(argsGiven)) {
-      names(argsGiven) <- offsetNameInFull(names(argsGiven))
-      exprsWritten <- list(argsGiven[["offset"]])
+  if (model == "rsp") {
+    for (i in seq_along(exprs)) {
+      checkOffsetOfTreatment(
+        exprs[[i]],
+        names(values)[i],
+        treatment,
+        data,
+        recoded,
+        written,
+        byArgument,
+        if (isParts) names(exprs)[i]
+      )
     }
-    if (!is.null(parts)) {
-      exprsWritten <- as.list(exprsWritten[[1L]])[names(parts)]
-    }
-  } else {
-    exprsWritten <- forwarded[source$argument]
-  }
-  for (i in seq_along(exprs)) {
-    checkOffsetOfTreatment(
-      exprs[[i]],
-      if (is.null(exprsWritten[[i]])) exprs[[i]] else exprsWritten[[i]],
-      names(exprs)[i],
-      treatment,
-      if (is.null(forwarded[["treatment"]])) {
-        treatment
-      } else {
-        forwarded[["treatment"]]
-      },
-      data,
-      recoded,
-      if (byArgument) {
-        NULL
-      } else if (is.null(parts)) {
-        "give it as 'offset.rsp' instead"
-      } else {
-        "write 'args.rsp' in the call to 'bartc' itself"
-      }
-    )
   }
   result
+}
+
+isDotsElement <- function(expr) {
+  is.symbol(expr) && grepl("^\\.\\.[1-9][0-9]*$", as.character(expr))
+}
+
+isListCall <- function(expr) {
+  is.call(expr) && identical(expr[[1L]], quote(list))
 }
 
 ## A fit's call with the offset resolveOffset returned, or none
@@ -319,15 +429,9 @@ withOffset <- function(call, offset) {
 }
 
 ## The offsets of a hurdle fit's parts, list(zero = , positive = ), either left
-## out, as dbarts takes them: expressions where the list is written out, and
-## values where an expression evaluates to one. A part that is NULL has none.
-## NULL where the offset is not a list.
-hurdleOffsetParts <- function(expr, data, env) {
-  parts <- if (is.call(expr) && identical(expr[[1L]], quote(list))) {
-    as.list(expr)[-1L]
-  } else {
-    eval(expr, data, env)
-  }
+## out, as dbarts takes them. A part that is NULL has none. NULL where the
+## offset is not a list.
+hurdleOffsetParts <- function(parts) {
   if (!is.list(parts) || is.data.frame(parts)) {
     return(NULL)
   }
@@ -342,7 +446,7 @@ hurdleOffsetParts <- function(expr, data, env) {
       call. = FALSE
     )
   }
-  Filter(function(part) !is.null(eval(part, data, env)), parts)
+  Filter(Negate(is.null), parts)
 }
 
 ## An offset's value over the 'n' rows of data, of which 'rows' are modeled
@@ -388,42 +492,241 @@ checkOffset <- function(value, label, n, rows) {
 
 ## An offset that reads the treatment differs between a row's two outcomes, and
 ## is read at each by setting the treatment's column: stops where it cannot be.
-## 'exprWritten' and 'treatmentWritten' are the two as they were written, where
-## a function forwarded them: an offset forwarded as a value is the same at both
-## treatments, though it was written with the treatment. 'instead' says what to
-## do about one in a forwarded list.
+## One that a user wrote with the treatment, but that reaches the fit as values,
+## would be the same at both, and the effect off by all it adds. 'expr' is what
+## the fit reads and 'written' the call as matched and its frame; 'part' is the
+## part of a hurdle fit it is for.
 checkOffsetOfTreatment <- function(
   expr,
-  exprWritten,
   label,
   treatment,
-  treatmentWritten,
   data,
   recoded,
-  instead
+  written,
+  byArgument,
+  part = NULL
 ) {
   columns <- intersect(all.vars(treatment), names(data))
   readsTreatment <- containsTerm(expr, treatment) ||
     any(columns %in% all.vars(expr))
-  hidden <- !readsTreatment && containsTerm(exprWritten, treatmentWritten)
-  if (hidden && !is.null(instead)) {
+  canBeRead <- !recoded && is.symbol(treatment) && is.data.frame(data)
+  inValues <- treatmentInValues(
+    written,
+    names(data),
+    byArgument,
+    part,
+    is.language(expr),
+    readsTreatment
+  )
+  if (inValues && (!byArgument || (canBeRead && length(columns) > 0L))) {
     stop(
       label,
       " uses the treatment, so its value is needed at both treatments; ",
-      instead,
+      if (byArgument) {
+        "write it in the call to 'bartc' itself"
+      } else if (is.null(part)) {
+        "give it as 'offset.rsp' instead"
+      } else {
+        "write args.rsp = list(offset = list( )) in the call to 'bartc' itself"
+      },
       call. = FALSE
     )
   }
-  if (
-    hidden ||
-      (readsTreatment &&
-        (recoded || !is.symbol(treatment) || !is.data.frame(data)))
-  ) {
+  if (inValues || (readsTreatment && !canBeRead)) {
     refuseOffsetOfTreatment(
       "a 0/1 or logical column of the data frame given as 'data'",
       label
     )
   }
+}
+
+## Whether an offset that a user wrote with the treatment reaches the fit as
+## values: written in what a function was given for its argument or its '...',
+## or in an args list that is not a list( ) call. A variable holding values is a
+## plain vector, whatever they were made from. 'columns' are those of 'data',
+## 'language' whether the fit reads an expression, and 'readsTreatment' whether
+## that has the treatment in it.
+treatmentInValues <- function(
+  written,
+  columns,
+  byArgument,
+  part,
+  language,
+  readsTreatment
+) {
+  env <- written$env
+  ## the treatment as each function handed it on, the user's own last
+  treatments <- list(list(expr = written$call[["treatment"]], env = env))
+  repeat {
+    last <- treatments[[length(treatments)]]
+    given <- if (is.symbol(last$expr)) {
+      argumentGiven(as.character(last$expr), last$env)
+    }
+    if (is.null(given) || identical(given, last)) {
+      break
+    }
+    treatments[[length(treatments) + 1L]] <- given
+  }
+  namesTreatment <- function(given) {
+    is.language(given$expr) &&
+      (any(intersect(all.vars(last$expr), columns) %in% all.vars(given$expr)) ||
+        any(vapply(
+          treatments,
+          function(treatment) {
+            is.language(treatment$expr) &&
+              (identical(treatment, last) ||
+                identical(treatment$env, given$env)) &&
+              containsTerm(given$expr, treatment$expr)
+          },
+          NA
+        )))
+  }
+
+  ## the first 'read' of 'given' are what the fit reads as an expression
+  read <- 1L
+  if (byArgument) {
+    expr <- written$call[["offset.rsp"]]
+    given <- expressionsGiven(expr, env, columns)
+    if (readsTreatment && isDotsElement(expr)) {
+      read <- 2L
+    }
+  } else {
+    expr <- written$call[["args.rsp"]]
+    path <- c("offset", part)
+    inCall <- isListCall(expr)
+    while (inCall && length(path) > 0L) {
+      expr <- expr[[path[1L]]]
+      path <- path[-1L]
+      inCall <- length(path) == 0L || isListCall(expr)
+    }
+    if (inCall) {
+      given <- expressionsGiven(expr, env, columns)
+    } else if (language) {
+      return(FALSE)
+    } else {
+      read <- 0L
+      given <- valuesGiven(expr, env, path)
+    }
+  }
+  any(vapply(given[seq_along(given) > read], namesTreatment, NA))
+}
+
+## 'expr', written in the frame 'env', and the expressions given for the
+## arguments of functions that it names, and those that they name. The names in
+## 'columns' are read from 'data'.
+expressionsGiven <- function(expr, env, columns = character(), depth = 0L) {
+  found <- list(list(expr = expr, env = env))
+  ## a default that names itself would be followed without end
+  if (!is.language(expr) || depth > 10L) {
+    return(found)
+  }
+  for (name in setdiff(all.vars(expr), columns)) {
+    given <- argumentGiven(name, env)
+    if (!is.null(given)) {
+      ## a function's '...' is read as if written in its call to bartc
+      given <- expressionsGiven(
+        given$expr,
+        given$env,
+        if (isDotsElement(as.name(name))) columns else character(),
+        depth + 1L
+      )
+      found <- c(found, given)
+    }
+  }
+  found
+}
+
+## The expressions that made the element 'path' of the list that 'expr'
+## evaluates to, where they are written with its names, each a step further in;
+## else all of 'expr', or none without 'others'. None where it is a variable.
+valuesGiven <- function(expr, env, path, others = TRUE) {
+  if (length(path) == 0L) {
+    return(expressionsGiven(expr, env))
+  }
+  if (is.symbol(expr)) {
+    given <- argumentGiven(as.character(expr), env)
+    if (is.null(given) || identical(given, list(expr = expr, env = env))) {
+      return(list())
+    }
+    return(valuesGiven(given$expr, given$env, path, others))
+  }
+  elements <- argumentsNamed(expr, path[1L])
+  if (length(elements) == 0L) {
+    return(if (others) expressionsGiven(expr, env) else list())
+  }
+  found <- lapply(elements, valuesGiven, env, path[-1L], others)
+  unlist(found, recursive = FALSE)
+}
+
+## The arguments named 'name' of the calls in 'expr', the outermost of each. A
+## prefix of 'offset' is that name in an args list.
+argumentsNamed <- function(expr, name) {
+  if (!is.call(expr)) {
+    return(list())
+  }
+  expr <- as.list(expr)
+  given <- names(expr)
+  if (is.null(given)) {
+    given <- character(length(expr))
+  }
+  if (name == "offset") {
+    short <- nzchar(given) & startsWith(rep_len(name, length(given)), given)
+    given[short] <- name
+  }
+  nested <- lapply(unname(expr[given != name]), argumentsNamed, name)
+  c(unname(expr[given == name]), unlist(nested, recursive = FALSE))
+}
+
+## Called with the 'error' that evaluating an args list, or the offset in it,
+## gave. Its elements are read as columns of 'data' only where its list( ) call,
+## or that of a hurdle fit's parts, is written in the call to bartc: says so
+## where its offset names a column that was not found. 'written' is the call as
+## matched and its frame.
+explainColumnInList <- function(error, listName, written) {
+  env <- written$env
+  columns <- names(tryCatch(
+    eval(written$call[["data"]], env),
+    error = function(e) NULL
+  ))
+  exprs <- lapply(
+    valuesGiven(written$call[[listName]], env, "offset", others = FALSE),
+    `[[`,
+    "expr"
+  )
+  missing <- Filter(
+    function(name) {
+      grepl(paste0("'", name, "'"), conditionMessage(error), fixed = TRUE)
+    },
+    intersect(unlist(lapply(exprs, all.vars)), columns)
+  )
+  if (length(missing) == 0L) {
+    return(invisible(NULL))
+  }
+  inParts <- any(vapply(
+    exprs,
+    function(expr) {
+      length(argumentsNamed(expr, "zero")) > 0L ||
+        length(argumentsNamed(expr, "positive")) > 0L
+    },
+    NA
+  ))
+  if (!inParts && isListCall(written$call[[listName]])) {
+    return(invisible(NULL))
+  }
+  model <- offsetArguments[[sub("args.", "", listName, fixed = TRUE)]]
+  stop(
+    "'",
+    listName,
+    "' can use '",
+    missing[1L],
+    "', a column of 'data', only where its list() is written in the call to 'bartc' itself; ",
+    if (inParts) {
+      "give each part's offset as a vector"
+    } else {
+      paste0("give the offset as '", model$argument, "'")
+    },
+    call. = FALSE
+  )
 }
 
 ## Stops where an offset uses a treatment that cannot be set to its other value
@@ -444,8 +747,11 @@ refuseOffsetOfTreatment <- function(form, label = "'offset'") {
 withOffsetForEachRow <- function(call, env) {
   expr <- call[["offset"]]
   formula <- call[[2L]]
+  if (is.null(expr)) {
+    return(call)
+  }
   data <- eval(call[["data"]], env)
-  if (is.null(expr) || length(eval(expr, data, environment(formula))) != 1L) {
+  if (length(evalAhead(expr, data, environment(formula))) != 1L) {
     return(call)
   }
   read <- setdiff(names(data), all.vars(formula[[2L]]))
@@ -474,9 +780,9 @@ otherTreatment <- function(z) {
 }
 
 ## The offset of the test rows of a response fit, for its offset 'expr', read in
-## data and then 'env': those of the rows modeled ('rows', positions in 'data') at the treatment
-## they did not get, then those of the rows with a missing response at the one
-## they got. They are the same rows as the fit's, so each has its own offset, a
+## data and then 'env': those of the rows modeled ('rows', positions in 'data')
+## at the treatment they did not get, then those of the rows with a missing
+## response at the one they got. They are the same rows as the fit's, so each has its own offset, a
 ## vector's value as it is and an expression read on data with the treatment
 ## set. NULL without an offset.
 offsetOfTestRows <- function(
@@ -526,7 +832,7 @@ checkNewRowsOffset <- function(
   label = "'offset'"
 ) {
   if (hurdle) {
-    parts <- hurdleOffsetParts(offset, NULL, baseenv())
+    parts <- hurdleOffsetParts(offset)
     if (!is.null(parts)) {
       labels <- paste0("the ", names(parts), " part's 'offset'")
       return(

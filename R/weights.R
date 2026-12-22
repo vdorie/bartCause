@@ -859,6 +859,7 @@ parametricEquation <- function(expr, env) {
     error = function(e) NULL,
     warning = function(w) NULL
   )
+  refuseOffsetTermRead("parametric", value)
   if (is.language(value)) {
     return(value)
   }
