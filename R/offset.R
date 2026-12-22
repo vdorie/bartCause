@@ -444,19 +444,21 @@ resolveOffset <- function(
     result$held <- lapply(values[held], function(value) {
       rep_len(value, n)[rows]
     })
-    result$write <- paste0(
-      "in the call to 'bartc' itself, as in treatment = z, ",
-      if (isParts) {
-        paste0(
-          "args.rsp = list(offset = list(",
-          paste(names(exprs)[held], "= 2 * z", collapse = ", "),
-          "))"
-        )
-      } else {
-        "offset.rsp = 2 * z"
-      },
-      ", where z is a 0/1 column of 'data'"
-    )
+    result$write <- function(warned) {
+      paste0(
+        "in the call to 'bartc' itself, as in treatment = z, ",
+        if (isParts) {
+          paste0(
+            "args.rsp = list(offset = list(",
+            paste(names(exprs)[held][warned], "= 2 * z", collapse = ", "),
+            "))"
+          )
+        } else {
+          "offset.rsp = 2 * z"
+        },
+        ", where z is a 0/1 column of 'data'"
+      )
+    }
   }
   result
 }
@@ -473,8 +475,8 @@ readsName <- function(expr, name) {
 ## follow-up time set by the treatment and not for a known part of the effect,
 ## and the values do not say which. The warning has a class of its own so that it
 ## can be muted where it is right. 'offsets' are the values on the rows modeled,
-## named for the message, 'z' the treatment there, and 'write' says where and how
-## one that is read at both treatments is written.
+## named for the message, 'z' the treatment there, and 'write' a function that
+## says, for those of them that warn, where and how to write them instead.
 warnOffsetHeld <- function(offsets, z, write) {
   byTreatment <- function(offset) {
     if (length(offset) != length(z)) {
@@ -483,7 +485,8 @@ warnOffsetHeld <- function(offsets, z, write) {
     values <- lapply(split(as.vector(offset), as.vector(z)), unique)
     length(values) == 2L && all(lengths(values) == 1L) && !anyDuplicated(values)
   }
-  labels <- names(offsets)[vapply(offsets, byTreatment, NA)]
+  warned <- vapply(offsets, byTreatment, NA)
+  labels <- names(offsets)[warned]
   if (length(labels) == 0L) {
     return(invisible(NULL))
   }
@@ -495,7 +498,7 @@ warnOffsetHeld <- function(offsets, z, write) {
       "Each row keeps its own number under both treatments, so the effect does ",
       "not include the difference. If that is intended, ignore this warning. ",
       "Otherwise write the offset with the treatment ",
-      write,
+      write(warned),
       "."
     ),
     class = c("bartCauseHeldOffsetWarning", "bartCauseWarning")
@@ -866,8 +869,7 @@ expressionsGiven <- function(
 }
 
 ## Whether 'expr', written in the frame 'env' and whose value is not known, is by
-## its form a data frame: a call that makes one, or takes a part of one that is
-## not a single column written as a constant, as in d[, 1]
+## its form a data frame: a call that makes one or takes its rows, as d[rows, ]
 makesDataFrame <- function(expr, env, depth = 0L) {
   if (is.symbol(expr)) {
     name <- as.character(expr)
@@ -886,15 +888,13 @@ makesDataFrame <- function(expr, env, depth = 0L) {
     return(FALSE)
   }
   head <- as.character(expr[[1L]])
-  takesColumn <- head == "[" &&
+  takesRows <- head == "[" &&
     length(expr) == 4L &&
     is.null(names(expr)) &&
-    is.atomic(expr[[4L]])
+    identical(expr[[4L]], quote(expr = ))
   head %in%
     c("data.frame", "as.data.frame") ||
-    (head %in%
-      c("transform", "subset", "within", "[") &&
-      !takesColumn &&
+    ((takesRows || head %in% c("transform", "subset", "within")) &&
       makesDataFrame(expr[[2L]], env, depth))
 }
 

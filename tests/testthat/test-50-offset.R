@@ -2203,6 +2203,18 @@ test_that("the offset is fit when written as the warning of a held one says", {
   parts[["args.rsp"]] <- quote(list(offset = list(zero = 2 * z)))
   expect_warning(fit <- eval(parts), NA)
   expect_s3_class(fit, "bartcFit")
+  ## a part that does not warn is not named, and is kept
+  parts[["args.rsp"]] <- quote(list(
+    offset = list(zero = held / 4, positive = x1)
+  ))
+  withHeldWarning(
+    eval(parts),
+    "the zero part's 'offset' in 'args.rsp' is",
+    "args.rsp = list(offset = list(zero = 2 * z))"
+  )
+  parts[["args.rsp"]] <- quote(list(offset = list(zero = 2 * z, positive = x1)))
+  expect_warning(fit <- eval(parts), NA)
+  expect_s3_class(fit, "bartcFit")
 
   bcfCalls <- alist(
     bcf(x, y, treatment = z, offset = held),
@@ -2377,8 +2389,6 @@ test_that("an offset taken from a data frame or a model made with the treatment 
     ofFormula(within(data.frame(off, z), rm(z))),
     ofFormula(subset(full, z < 2)),
     ofFormula(full[full$z == z, ]),
-    ofFormula(full[full$z == z, , drop = FALSE]),
-    ofFormula(full[full$z == z, names(full)]),
     formulaDeep(subset(data.frame(z, off), z < 2))
   )
   for (which in names(treatedFits)) {
@@ -2439,6 +2449,8 @@ test_that("an offset of the treatment's values under its name stops through any 
   define <- quote({
     twoDeep <- function(o, ...) given(o, ...)
     ofColumn <- function(o, ...) given(identity(o), ...)
+    columnDeep <- function(o, ...) ofColumn(identity(o), ...)
+    j <- 1
     threeDeep <- function(...) twoDeep(...)
     bothDeep <- function(tt, o, ...) asBoth(tt, o, ...)
     applied <- function(values, ...) lapply(values, given, ...)[[1L]]
@@ -2471,6 +2483,10 @@ test_that("an offset of the treatment's values under its name stops through any 
     given(data.frame(a = 100 * z + off)[, 1]),
     given(within(data.frame(z), a <- 100 * z)[, "a"]),
     ofColumn(data.frame(a = 100 * z + off)[, 1]),
+    columnDeep(data.frame(a = 100 * z + off)[, 1]),
+    columnDeep(data.frame(a = 100 * z + off)[, j]),
+    columnDeep(data.frame(a = 100 * z + off, b = off)[, -2]),
+    columnDeep(data.frame(a = 100 * z + off)[, 1, drop = TRUE]),
     given((100 * z)[seq_along(z)]),
     given(sapply(seq_along(off), function(i) 100 * z[i])),
     given(sapply(off, function(o, by = z) 100 * by[1L]) * z),

@@ -863,7 +863,9 @@ bcf <- function(
         warnOffsetHeld(
           list("'offset'" = value),
           z,
-          "in the call to 'bcf' itself, as in treatment = z, offset = 2 * z"
+          function(warned) {
+            "in the call to 'bcf' itself, as in treatment = z, offset = 2 * z"
+          }
         )
       }
     }
