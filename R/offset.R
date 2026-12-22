@@ -8,6 +8,9 @@
 ## it is the fits' argument of that name, which partial matching would find past
 ## what is checked and reported by the full name
 offsetNameInFull <- function(names) {
+  if (is.null(names)) {
+    return(NULL)
+  }
   short <- nzchar(names) & startsWith(rep_len("offset", length(names)), names)
   names[short] <- "offset"
   if (sum(short) > 1L) {
@@ -31,9 +34,17 @@ namesTestOffset <- function(names) {
 ## governs there, or the call's. It is one number or one per row of data, read
 ## within data first, and none is missing on the rows modeled, whose outcomes
 ## are all predicted. 'treatment' is the treatment as the caller wrote it and
-## 'recoded' whether the fits read it coded from a factor. Returns whether there
-## is an offset; one that is NULL is none.
-outcomeHasOffset <- function(matchedCall, args.rsp, env, treatment, recoded) {
+## 'recoded' whether the fits read it coded from a factor. 'forwarded' has the
+## arguments that came through a caller's '...', and args.rsp, as they were
+## written. Returns whether there is an offset; one that is NULL is none.
+outcomeHasOffset <- function(
+  matchedCall,
+  args.rsp,
+  env,
+  treatment,
+  recoded,
+  forwarded = NULL
+) {
   argsExpr <- matchedCall[["args.rsp"]]
   inArgs <- hasArgsList(argsExpr, args.rsp) &&
     "offset" %in% argsListNames(argsExpr, args.rsp)
@@ -108,9 +119,30 @@ outcomeHasOffset <- function(matchedCall, args.rsp, env, treatment, recoded) {
   columns <- intersect(all.vars(treatment), names(data))
   readsTreatment <- containsTerm(expr, treatment) ||
     any(columns %in% all.vars(expr))
+  ## a forwarded one can be read as a value, the same at both treatments, where
+  ## it was written with the treatment
+  given <- list(offset = expr, treatment = treatment)
+  if (inArgs) {
+    argsGiven <- forwarded[["args.rsp"]]
+    forwarded[["offset"]] <- if (is.call(argsGiven)) {
+      names(argsGiven) <- offsetNameInFull(names(argsGiven))
+      argsGiven[["offset"]]
+    }
+  }
+  known <- intersect(names(given), names(forwarded))
+  given[known] <- forwarded[known]
+  hidden <- !readsTreatment && containsTerm(given$offset, given$treatment)
+  if (hidden && inArgs) {
+    stop(
+      "'offset' in 'args.rsp' uses the treatment, so its value is needed at both treatments; ",
+      "give it as the 'offset' argument of 'bartc' instead",
+      call. = FALSE
+    )
+  }
   if (
-    readsTreatment &&
-      (recoded || !is.symbol(treatment) || !is.data.frame(data))
+    hidden ||
+      (readsTreatment &&
+        (recoded || !is.symbol(treatment) || !is.data.frame(data)))
   ) {
     refuseOffsetOfTreatment(
       "a 0/1 or logical column of the data frame given as 'data'"

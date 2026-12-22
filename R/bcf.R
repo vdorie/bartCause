@@ -818,6 +818,21 @@ bcf <- function(
     ) {
       refuseOffsetOfTreatment("given by its name, as in treatment = z")
     }
+    ## nor is one where either came through a caller's '...', whose names are
+    ## not in this call
+    written <- lapply(
+      list(offset = matchedCall$offset, treatment = matchedCall$treatment),
+      forwardedExpression,
+      callingEnv
+    )
+    if (
+      !containsTerm(matchedCall$offset, matchedCall$treatment) &&
+        containsTerm(written$offset, written$treatment)
+    ) {
+      refuseOffsetOfTreatment(
+        "written, as the offset is, in the call to bcf itself"
+      )
+    }
     dbartsDataCall$offset <- matchedCall$offset
   }
 

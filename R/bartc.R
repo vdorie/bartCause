@@ -260,7 +260,13 @@ bartc <- function(
     args.rsp,
     callingEnv,
     treatmentWritten,
-    !is.null(codedTreatment)
+    !is.null(codedTreatment),
+    c(
+      forwarded$written,
+      list(
+        args.rsp = forwardedExpression(matchedCall[["args.rsp"]], writtenEnv)
+      )
+    )
   )
   ## an estimand that the weights and the treatment leave no weight is refused
   ## before anything is fit; a common support rule that leaves none, after

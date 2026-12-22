@@ -705,3 +705,147 @@ test_that("bcf says so where the response less its offset does not vary", {
     expect_error(eval(cl), "check 'offset', or give 'sd.control'", fixed = TRUE)
   }
 })
+
+test_that("an offset of the treatment forwarded through dots is fit as the direct call is, or refused", {
+  full <- offData
+  full$y <- 100 * full$z + rnorm(offN, 0, 0.1)
+  part <- full[c("x1", "x2", "y")]
+  env <- list2env(as.list(full[c("x1", "x2", "y", "z")]))
+  env$x <- as.matrix(full[c("x1", "x2")])
+  env$full <- full
+  env$part <- part
+  small <- offSmall
+  small$n.trees <- NULL
+  fitWith <- function(expr, more = small) {
+    eval(as.call(c(as.list(expr), more)), env)
+  }
+  wrap <- function(name, body) {
+    assign(name, eval(call("function", as.pairlist(alist(... = )), body)), env)
+    environment(env[[name]]) <- env
+  }
+  effect <- function(fit) mean(bartCause::extract(fit, "icate"))
+
+  inBCF <- "written, as the offset is, in the call to bcf itself"
+  heads <- list(
+    formula = quote(bartCause::bcf(y ~ x1 + x2)),
+    matrix = quote(bartCause::bcf(x, y)),
+    data = quote(bartCause::bcf(y ~ x1 + x2, full)),
+    outside = quote(bartCause::bcf(y ~ x1 + x2, part))
+  )
+  for (head in heads) {
+    both <- as.call(c(
+      as.list(head),
+      alist(treatment = z, offset = 100 * z)
+    ))
+    expect_equal(effect(fitWith(both)), 100, tolerance = 0.01)
+
+    wrap("both", as.call(c(as.list(head), quote(...))))
+    wrap("twice", quote(both(...)))
+    for (forwarded in list(
+      quote(both(treatment = z, offset = 100 * z)),
+      quote(both(treatment = full$z, offset = 100 * full$z)),
+      quote(twice(treatment = z, offset = 100 * z))
+    )) {
+      expect_error(fitWith(forwarded), inBCF, fixed = TRUE)
+    }
+    ## one of the two forwarded, the other in the function's own call
+    wrap(
+      "treatmentOnly",
+      as.call(c(as.list(head), list(offset = quote(100 * z), quote(...))))
+    )
+    wrap(
+      "offsetOnly",
+      as.call(c(as.list(head), list(treatment = quote(z), quote(...))))
+    )
+    expect_error(
+      fitWith(quote(treatmentOnly(treatment = z))),
+      inBCF,
+      fixed = TRUE
+    )
+    expect_error(
+      fitWith(quote(offsetOnly(offset = 100 * z))),
+      inBCF,
+      fixed = TRUE
+    )
+
+    ## one that does not name the treatment is fit as the direct call fits it
+    direct <- as.call(c(as.list(head), alist(treatment = z, offset = 2 * x1)))
+    expect_identical(
+      bartCause::extract(
+        fitWith(quote(both(treatment = z, offset = 2 * x1))),
+        "icate"
+      ),
+      bartCause::extract(fitWith(direct), "icate")
+    )
+  }
+})
+
+test_that("bartc fits a forwarded offset of the treatment as the direct call does, or refuses it", {
+  full <- offData
+  full$y <- 100 * full$z + rnorm(offN, 0, 0.1)
+  part <- full[c("x1", "x2", "y")]
+  y <- full$y
+  z <- full$z
+  x <- as.matrix(full[c("x1", "x2")])
+  inData <- function(...) {
+    bartc(y, confounders = x1 + x2, data = full, method.trt = "none", ...)
+  }
+  outside <- function(...) {
+    bartc(y, confounders = x1 + x2, data = part, method.trt = "none", ...)
+  }
+  noData <- function(...) bartc(y, confounders = x, method.trt = "none", ...)
+  fitWith <- function(expr) {
+    eval(as.call(c(as.list(expr), offSmall)), parent.frame())
+  }
+  expect_identical(
+    extract(fitWith(quote(inData(treatment = z, offset = 100 * z))), "icate"),
+    extract(
+      fitWith(quote(bartc(
+        y,
+        z,
+        x1 + x2,
+        data = full,
+        method.trt = "none",
+        offset = 100 * z
+      ))),
+      "icate"
+    )
+  )
+  message <- "a 0/1 or logical column of the data frame given as 'data'"
+  for (forwarded in list(
+    quote(outside(treatment = z, offset = 100 * z)),
+    quote(noData(treatment = z, offset = 100 * z))
+  )) {
+    expect_error(fitWith(forwarded), message, fixed = TRUE)
+  }
+  for (forwarded in list(
+    quote(inData(treatment = z, args.rsp = list(offset = 100 * z))),
+    quote(outside(treatment = z, args.rsp = list(off = 100 * z))),
+    quote(noData(treatment = z, args.rsp = list(offset = 100 * z)))
+  )) {
+    expect_error(
+      fitWith(forwarded),
+      "give it as the 'offset' argument of 'bartc' instead",
+      fixed = TRUE
+    )
+  }
+  expect_s3_class(
+    fitWith(quote(inData(
+      treatment = z,
+      args.rsp = list(offset = 2 * full$x1)
+    ))),
+    "bartcFit"
+  )
+  expect_s3_class(
+    fitWith(quote(outside(treatment = z, offset = 2 * x1))),
+    "bartcFit"
+  )
+  expect_s3_class(
+    fitWith(quote(noData(treatment = z, offset = 2 * full$x1))),
+    "bartcFit"
+  )
+})
+
+test_that("bartc without arguments asks for the treatment", {
+  expect_error(bartc(), "'treatment' variable must be specified", fixed = TRUE)
+})
