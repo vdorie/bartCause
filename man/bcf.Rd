@@ -98,9 +98,10 @@ bcf(formula, data, subset, weights, offset,
   \item{sd.control}{
     Size of the prognostic forest, in the response's units; \code{NULL} is
     \code{bcf}'s own convention, stated whether the amplitude is drawn or held:
-    twice the standard deviation of the response over the observations with a
-    positive weight under a continuous response, and one unit of the link
-    under probit (1) and logistic (\eqn{\pi/\sqrt{3}}{pi / sqrt(3)}). The
+    twice the standard deviation of the response, less its \code{offset} where
+    one is given, over the observations with a positive weight under a
+    continuous response, and one unit of the link under probit (1) and
+    logistic (\eqn{\pi/\sqrt{3}}{pi / sqrt(3)}). The
     size is the scale of the forest's trees; a drawn amplitude multiplies them
     under a Cauchy prior whose median size is 1 (\code{amplitude = student(1)}
     on the forest), so the forest is that size at an amplitude of 1.

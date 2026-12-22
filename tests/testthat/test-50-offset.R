@@ -397,7 +397,8 @@ test_that("each row's two outcomes have its own offset under subset and with mis
         for (route in list(
           list(),
           list(method.trt = "glm"),
-          list(method.rsp = "bcf", args.rsp = quote(list(sd.control = 4)))
+          ## its default sd.control is taken from the outcome less the offset
+          list(method.rsp = "bcf")
         )) {
           if (identical(route$method.rsp, "bcf") && anyNA(d$y)) {
             next
@@ -689,5 +690,18 @@ test_that("a forwarded offset is shown as it was written", {
         )
       }
     }
+  }
+})
+
+test_that("bcf says so where the response less its offset does not vary", {
+  small <- offSmall
+  small$n.trees <- NULL
+  for (given in list(quote(y), quote(1e200 * x1))) {
+    cl <- as.call(c(
+      list(quote(bartCause::bcf), quote(y ~ x1 + x2), quote(offData)),
+      list(treatment = quote(z), offset = given),
+      small
+    ))
+    expect_error(eval(cl), "check 'offset', or give 'sd.control'", fixed = TRUE)
   }
 })

@@ -412,9 +412,10 @@ fitBCF <- function(
   ## bcf states the prior of its prognostic forest, since dbarts's default for
   ## a forest with no basis, held at the fitting function's leaf prior, is not
   ## it: drawn (update.a), sd on the trees and amplitude student(1), a
-  ## multiplier with median size 1; held, the same size. That size is bcf's, 2 sd(y) over the rows handed to dbarts with
-  ## a positive weight under gaussian and one unit of the link under a binary
-  ## family
+  ## multiplier with median size 1; held, the same size. That size is bcf's: one
+  ## unit of the link under a binary family, and under gaussian 2 sd(y), y less
+  ## its offset, as dbarts takes its own scale, over the rows handed to dbarts
+  ## with a positive weight
   if (is.null(sd.control)) {
     if (binaryResponse) {
       sd.control <- linkUnit
@@ -424,7 +425,19 @@ fitBCF <- function(
       } else {
         TRUE
       }
-      sd.control <- 2 * stats::sd(responseData@y[rowsIn])
+      y <- responseData@y
+      hasOffset <- length(responseData@offset) > 0L
+      if (hasOffset) {
+        y <- y - responseData@offset
+      }
+      sd.control <- 2 * stats::sd(y[rowsIn])
+      if (hasOffset && !(is.finite(sd.control) && sd.control > 0)) {
+        stop(
+          "the response less its 'offset' has no finite, positive standard deviation to set 'sd.control' from; ",
+          "check 'offset', or give 'sd.control'",
+          call. = FALSE
+        )
+      }
     }
   }
   muForestCall <- call(

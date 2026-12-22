@@ -39,6 +39,7 @@ test_that("bcf raises the error for a sweep that left a value not finite with it
       data = formData,
       treatment = z,
       offset = rep(1e200, n),
+      sd.control = 1,
       n.samples = 10L,
       n.burn = 10L,
       n.chains = 1L,
