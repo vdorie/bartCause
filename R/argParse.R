@@ -71,27 +71,112 @@ namesRead <- function(call, env, except = character()) {
   unique(c(all.vars(call), unlist(equations)))
 }
 
-## 'call' with '.' in its equations written out as the columns of its data that
-## the treatment does not read, nor are among 'without', where it has a '.' and
-## a data frame.
-withDotWrittenOut <- function(call, env, without = character()) {
-  data <- if (!is.null(call[["data"]])) eval(call[["data"]], env)
-  if (!is.data.frame(data)) {
-    return(call)
+## The sum of 'terms', a list of expressions, in their order. It is halved at
+## each level, so that a sum of thousands of columns is a few calls deep: R
+## and the fits read a formula by recursion, and run out of stack in a deep one.
+sumOf <- function(terms) {
+  n <- length(terms)
+  if (n == 1L) {
+    return(terms[[1L]])
   }
-  columns <- setdiff(names(data), c(without, all.vars(call[["treatment"]])))
-  columns <- if (length(columns) > 0L) {
-    Reduce(function(a, b) call("+", a, b), lapply(columns, as.name))
-  } else {
-    1
+  half <- seq_len((n + 1L) %/% 2L)
+  call("+", sumOf(terms[half]), sumOf(terms[-half]))
+}
+
+## The arguments of the call 'e' but those left empty, as in d[, "z"]
+givenArguments <- function(e) {
+  e <- as.list(e)[-1L]
+  empty <- vapply(
+    seq_along(e),
+    function(i) {
+      identical(e[[i]], quote(expr = ))
+    },
+    NA
+  )
+  e[!empty]
+}
+
+## The columns of 'data' that 'expr' is made of: those it names, and those it
+## takes out of the data under another name, as in d$z or d["z"], which are
+## told from another object's by their values.
+columnsMadeOf <- function(expr, data, env) {
+  found <- character()
+  look <- function(e) {
+    if (is.symbol(e)) {
+      found <<- c(found, as.character(e))
+    }
+    if (!is.call(e)) {
+      return(invisible(NULL))
+    }
+    head <- if (is.symbol(e[[1L]])) as.character(e[[1L]]) else ""
+    given <- givenArguments(e)
+    if (head %in% c("$", "@", "[[", "[")) {
+      byName <- if (head %in% c("$", "@")) {
+        as.character(given[[2L]])
+      } else {
+        unlist(Filter(is.character, given[-1L]))
+      }
+      byName <- intersect(byName, names(data))
+      if (length(byName) > 0L) {
+        value <- tryCatch(eval(e, data, env), error = function(e) NULL)
+        for (name in byName) {
+          one <- if (is.list(value)) value[[name]] else oneColumn(value)
+          if (identical(as.vector(one), as.vector(data[[name]]))) {
+            found <<- c(found, name)
+          }
+        }
+      }
+      if (head %in% c("$", "@")) {
+        given <- given[1L]
+      }
+    } else if (head == "") {
+      look(e[[1L]])
+    }
+    for (one in given) {
+      look(one)
+    }
   }
+  look(expr)
+  intersect(found, names(data))
+}
+
+## An equation with its '.' written out as the columns 'columns' of the data
+## but those of 'madeOf', what the response and the treatment are made of. This
+## is the one reading of '.', for every equation of bartc and bcf: a formula's
+## own leaves out a response, and a treatment, only where each is a column by
+## itself. One of them the equation names beside the '.' stays. 'treatment' is
+## a column that the response model's formula has as its treatment: a '.' that
+## is only added to other terms keeps it, where it adds nothing, in its place
+## among the columns.
+dotWrittenOut <- function(expr, columns, madeOf, treatment = character()) {
+  if (!is.language(expr) || "." %not_in% all.vars(expr)) {
+    return(expr)
+  }
+  isAdded <- function(e) {
+    if (!is.call(e) || "." %not_in% all.vars(e)) {
+      return(TRUE)
+    }
+    deparse1(e[[1L]]) %in%
+      c("+", "-", "(", "~") &&
+      all(vapply(as.list(e)[-1L], isAdded, NA))
+  }
+  leftOut <- if (isAdded(expr)) setdiff(madeOf, treatment) else madeOf
+  columns <- setdiff(columns, leftOut)
+  written <- if (length(columns) > 0L) sumOf(lapply(columns, as.name)) else 1
+  do.call(substitute, list(expr, list(. = written)))
+}
+
+## 'call' with each '.' of its equations written out (dotWrittenOut), where its
+## data is a data frame.
+withDotWrittenOut <- function(call, env, madeOf, treatment = character()) {
   for (argument in c("confounders", "parametric")) {
     expr <- parametricEquation(call[[argument]], env, argument)
-    if (is.language(expr) && "." %in% all.vars(expr)) {
-      call[[argument]] <- do.call(
-        substitute,
-        list(expr, list(. = columns))
-      )
+    if (!is.language(expr) || "." %not_in% all.vars(expr)) {
+      next
+    }
+    data <- if (!is.null(call[["data"]])) eval(call[["data"]], env)
+    if (is.data.frame(data)) {
+      call[[argument]] <- dotWrittenOut(expr, names(data), madeOf, treatment)
     }
   }
   call
@@ -528,11 +613,11 @@ getTreatmentLiteralCall <- function(
     if (is.null(group.by) || !use.ranef || use.lmer) {
       formula <- a ~ b
       formula[[2L]] <- str2lang(treatmentName)
-      formula[[3L]] <- str2lang(paste0(confounderNames, collapse = " + "))
+      formula[[3L]] <- sumOf(lapply(confounderNames, as.name))
     } else {
       formula <- a ~ bart(b)
       formula[[2L]] <- str2lang(treatmentName)
-      formula[[3L]][[2L]] <- str2lang(paste0(confounderNames, collapse = " + "))
+      formula[[3L]][[2L]] <- sumOf(lapply(confounderNames, as.name))
     }
   } else {
     refuseOffsetTermRead("confounders", confounders)
@@ -578,17 +663,14 @@ getTreatmentLiteralCall <- function(
     if (!use.lmer) {
       formula <- treatment ~ parametrics + bart(nonParametrics)
       formula[[2L]] <- str2lang(treatmentName)
-      formula[[3L]][[2L]] <- str2lang(paste0(parametricNames, collapse = " + "))
-      formula[[3L]][[3L]][[2L]] <- str2lang(paste0(
-        confounderNames,
-        collapse = " + "
-      ))
+      formula[[3L]][[2L]] <- sumOf(lapply(parametricNames, as.name))
+      formula[[3L]][[3L]][[2L]] <- sumOf(lapply(confounderNames, as.name))
     } else {
       formula <- treatment ~ allTerms
       formula[[2L]] <- str2lang(treatmentName)
-      formula[[3L]] <- str2lang(paste0(
+      formula[[3L]] <- sumOf(lapply(
         c(parametricNames, confounderNames),
-        collapse = " + "
+        as.name
       ))
     }
   }
@@ -710,11 +792,11 @@ getResponseLiteralCall <- function(
     if (is.null(group.by) || !use.ranef) {
       formula <- a ~ b
       formula[[2L]] <- str2lang(responseName)
-      formula[[3L]] <- str2lang(paste0(modelNames, collapse = " + "))
+      formula[[3L]] <- sumOf(lapply(modelNames, as.name))
     } else {
       formula <- a ~ bart(b)
       formula[[2L]] <- str2lang(responseName)
-      formula[[3L]][[2L]] <- str2lang(paste0(modelNames, collapse = " + "))
+      formula[[3L]][[2L]] <- sumOf(lapply(modelNames, as.name))
     }
   } else {
     refuseOffsetTermRead("confounders", confounders)
@@ -794,14 +876,8 @@ getResponseLiteralCall <- function(
 
     formula <- response ~ parametrics + bart(nonParametrics)
     formula[[2L]] <- str2lang(responseName)
-    formula[[3L]][[2L]] <- str2lang(paste0(
-      allParametricNames,
-      collapse = " + "
-    ))
-    formula[[3L]][[3L]][[2L]] <- str2lang(paste0(
-      nonParametricNames,
-      collapse = " + "
-    ))
+    formula[[3L]][[2L]] <- sumOf(lapply(allParametricNames, as.name))
+    formula[[3L]][[3L]][[2L]] <- sumOf(lapply(nonParametricNames, as.name))
   }
 
   formula <- addGroupTerm(
@@ -1297,7 +1373,15 @@ withoutBars <- function(e) {
 ## for a message; a '.' stands for the other columns of data
 modelVariables <- function(call, env, outcome) {
   data <- if (!is.null(call[["data"]])) eval(call[["data"]], env)
-  data <- data[setdiff(names(data), all.vars(call[["response"]]))]
+  if (is.data.frame(data)) {
+    madeOf <- lapply(
+      list(call[["response"]], call[["treatment"]]),
+      columnsMadeOf,
+      data,
+      env
+    )
+    data <- data[setdiff(names(data), unlist(madeOf))]
+  }
   given <- as.list(call)
   columns <- c(if (outcome) "response", "treatment", "group.by")
   equations <- given[

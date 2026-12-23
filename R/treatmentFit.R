@@ -92,12 +92,7 @@ getGLMTreatmentFit <- function(
       callingEnv,
       use.ranef
     )
-    ## '.' would take in the response, which is a column like any other here
-    dataCall <- withDotWrittenOut(
-      grouped$call,
-      grouped$env,
-      all.vars(matchedCall[["response"]])
-    )
+    dataCall <- grouped$call
 
     massign[glmCall, evalEnv] <- eval(dataCall, envir = grouped$env)
 
@@ -534,12 +529,7 @@ getBartTreatmentFit <- function(
       callingEnv,
       use.ranef
     )
-    ## '.' would take in the response, which is a column like any other here
-    dataCall <- withDotWrittenOut(
-      grouped$call,
-      grouped$env,
-      all.vars(matchedCall[["response"]])
-    )
+    dataCall <- grouped$call
 
     massign[bartCall, evalEnv] <- eval(dataCall, envir = grouped$env)
 
@@ -677,10 +667,11 @@ getBartTreatmentFit <- function(
   ## model's response, informing that group's effect
   groupColumns <- NULL
   if (bartMethod %in% "stan4bart") {
-    own <- withOwnGroups(bartCall, evalEnv)
+    named <- withSyntacticNames(bartCall, evalEnv)
+    own <- withOwnGroups(named$call, named$env)
     bartCall <- own$call
     evalEnv <- own$env
-    groupColumns <- own$columns
+    groupColumns <- c(named$columns, own$columns)
     bartCall <- withOffsetForEachRow(bartCall, evalEnv)
   }
 

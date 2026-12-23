@@ -752,8 +752,23 @@ bcf <- function(
     )
   }
 
+  if (usesFormula && is.list(dataValue)) {
+    formula[[length(formula)]] <- dotWrittenOut(
+      formula[[length(formula)]],
+      names(dataValue),
+      unlist(lapply(
+        c(if (length(formula) > 2L) formula[[2L]], matchedCall$treatment),
+        columnsMadeOf,
+        dataValue,
+        callingEnv
+      )),
+      if (is.symbol(matchedCall$treatment)) as.character(matchedCall$treatment)
+    )
+  }
   asBartc <- matchedCall
-  if (!usesFormula) {
+  if (usesFormula) {
+    asBartc$formula <- formula
+  } else {
     names(asBartc)[names(asBartc) == "data"] <- "response"
   }
   omitted <- bcfRowsLeftOut(asBartc, callingEnv, if (usesFormula) formula[[2L]])
@@ -766,7 +781,9 @@ bcf <- function(
   ## as.vector: a one-column matrix would enter the model frame as a matrix
   ## column and be expanded to a differently named design column, which the
   ## masks below key on by name
-  z <- as.vector(resolveBCFColumn(matchedCall$treatment, dataValue, callingEnv))
+  z <- as.vector(oneColumn(
+    resolveBCFColumn(matchedCall$treatment, dataValue, callingEnv)
+  ))
   pihat <- if (is.null(matchedCall$p.score)) {
     NULL
   } else {
@@ -801,7 +818,7 @@ bcf <- function(
     for (columnName in c(name.trt, name.p.score)) {
       newRHS <- quote(a + b)
       newRHS[[2L]] <- modelFormula[[3L]]
-      newRHS[[3L]] <- str2lang(columnName)
+      newRHS[[3L]] <- as.symbol(columnName)
       modelFormula[[3L]] <- newRHS
     }
     if (is.list(dataValue)) {
@@ -969,7 +986,7 @@ bcfRowsLeftOut <- function(call, env, outcome) {
     outcome <- call[["response"]]
   }
   data <- if (!is.null(call[["data"]])) eval(call[["data"]], env)
-  z <- as.vector(resolveBCFColumn(call[["treatment"]], data, env))
+  z <- as.vector(oneColumn(resolveBCFColumn(call[["treatment"]], data, env)))
   n <- length(z)
   rowNames <- if (is.data.frame(data)) {
     rownames(data)

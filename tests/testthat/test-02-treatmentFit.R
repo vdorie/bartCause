@@ -344,7 +344,18 @@ test_that("glm and bart treatment fits require treatment and confounders", {
 
 test_that("glm fit works with '.' as confounders and a data.frame", {
   df <- with(testData, data.frame(y = y, z = z, x = x))
-  res <- bartCause:::getGLMTreatmentFit(y, z, ., data = df)
+  res <- bartc(
+    y,
+    z,
+    .,
+    data = df,
+    method.trt = "glm",
+    n.samples = 2L,
+    n.burn = 1L,
+    n.chains = 1L,
+    n.threads = 1L,
+    verbose = FALSE
+  )
   manual <- fitted(stats::glm(
     z ~ x.1 + x.2 + x.3,
     df,

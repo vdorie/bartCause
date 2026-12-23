@@ -120,6 +120,30 @@ bartc <- function(
   ) {
     matchedCall[["treatment"]] <- matchedCall[["treatment"]][[2L]]
   }
+  data <- if (!is.null(matchedCall[["data"]])) {
+    eval(matchedCall[["data"]], callingEnv)
+  }
+  ## a data frame of one column is its column, which a model frame can hold
+  z <- tryCatch(
+    evalAhead(matchedCall[["treatment"]], data, callingEnv),
+    error = function(e) NULL
+  )
+  if (is.data.frame(z) && length(z) == 1L) {
+    matchedCall[["treatment"]] <- call("[[", matchedCall[["treatment"]], 1L)
+  }
+  ## the columns that a '.' does not stand for, by the response and the
+  ## treatment as they were given: each can be read from another column below
+  madeOf <- lapply(
+    c(response = "response", treatment = "treatment"),
+    function(argument) {
+      written <- forwarded$written[[argument]]
+      columnsMadeOf(
+        if (is.null(written)) matchedCall[[argument]] else written,
+        data,
+        callingEnv
+      )
+    }
+  )
   ## an 'na.action' that leaves rows out does so here, once, for every fit and
   ## average, before the treatment's levels in use are read
   leftOut <- withRowsLeftOut(
@@ -133,18 +157,6 @@ bartc <- function(
   if (!is.null(leftOut)) {
     matchedCall <- leftOut$call
     callingEnv <- leftOut$env
-  }
-  ## a formula knows a treatment or a response by what is written, so its '.'
-  ## takes in the variables of one written as an expression
-  if (
-    !is.symbol(matchedCall[["treatment"]]) ||
-      !is.symbol(matchedCall[["response"]])
-  ) {
-    matchedCall <- withDotWrittenOut(
-      matchedCall,
-      callingEnv,
-      all.vars(matchedCall[["response"]])
-    )
   }
   ## a two-level factor treatment is fit as 0/1, its second level treated, so
   ## every route and sampler reads the same numbers; its levels are kept for
@@ -205,6 +217,20 @@ bartc <- function(
   )
   matchedCall <- category$call
   callingEnv <- category$env
+  ## a fit's call with each '.' written out, of the response model or, where
+  ## 'propensity', of the model whose response is the treatment
+  withDot <- function(call, env, propensity = FALSE) {
+    read <- c(all.vars(matchedCall[["response"]]), unlist(madeOf))
+    treatment <- if (is.symbol(matchedCall[["treatment"]])) {
+      as.character(matchedCall[["treatment"]])
+    }
+    ## one that was made a column of its own has no place among the data's
+    if (propensity || !all(treatment %in% madeOf$treatment)) {
+      withDotWrittenOut(call, env, c(read, treatment))
+    } else {
+      withDotWrittenOut(call, env, read, treatment)
+    }
+  }
   if ("args.rsp" %in% names(category)) {
     args.rsp <- category$args.rsp
   }
@@ -441,7 +467,11 @@ bartc <- function(
   ## bcf refuses a parametric equation itself
   if (method.rsp != "bcf") {
     withOffsetTermsRefused(
-      stopIfParametricMissing(matchedCall, callingEnv, use.ranef)
+      stopIfParametricMissing(
+        withDot(matchedCall, callingEnv),
+        callingEnv,
+        use.ranef
+      )
     )
   }
   warnOffsetHeld(
@@ -527,9 +557,13 @@ bartc <- function(
       ## the treatment is the propensity model's response, not a term of its
       ## equation
       treatmentCall <- withPropensityEquation(
-        treatmentCall,
+        withDot(treatmentCall, callingEnv, TRUE),
         callingEnv,
-        union(treatmentVars, treatmentVariables(matchedCall[["treatment"]]))
+        unique(c(
+          treatmentVars,
+          treatmentVariables(matchedCall[["treatment"]]),
+          madeOf$treatment
+        ))
       )
       ## weights.type says how the response fit reads its weights; the
       ## propensity fit is not given them
@@ -587,6 +621,7 @@ bartc <- function(
           )
         }
       }
+      treatmentCall <- withDot(treatmentCall, trtEnv, TRUE)
       treatmentCall <- dropRngSeed(treatmentCall)
       treatmentCall <- withoutNaAction(treatmentCall, trtEnv, FALSE)
 
@@ -757,6 +792,7 @@ bartc <- function(
       "args.rsp"
     ))
   }
+  responseCall <- withDot(responseCall, evalEnv)
   ## an args.rsp weights of NULL gives nothing: the response fit's weights are weights.rsp's
   if ("weights" %in% argsRspNames) {
     responseCall[["weights"]] <- NULL

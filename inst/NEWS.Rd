@@ -333,13 +333,9 @@
             an error about the number of rows. \code{na.fail} now stops where
             a variable of a model is missing. The default still keeps the
             rows.
-      \item A confounder that is not a column of \code{data} can be used with
-            \code{subset} or \code{na.action}, or where a response is
-            missing. With \code{subset}, the default \code{method.trt} stopped
-            with \dQuote{replacement has 70 rows, data has 80}.
-      \item A treatment given beside \code{data} as a matrix of one column,
-            as in \code{cbind(z)}, is fit as the vector it holds, where it
-            stopped.
+      \item A treatment given beside \code{data} as a matrix or a data frame
+            of one column, as in \code{cbind(z)} or \code{d["z"]}, is fit as
+            the vector it holds, where it stopped.
       \item A variable named \code{ps} that is not a column of \code{data}
             keeps its own values. The propensity score, whose column has that
             name, was read in its place, without a warning: as a confounder,

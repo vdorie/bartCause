@@ -14,6 +14,80 @@ refuseFrequencyWeightsForStan4Bart <- function(hasParametric) {
   )
 }
 
+## The treatment that a fit's call names 'treatmentName', as an expression: a
+## variable, whatever its name, or one written as an expression.
+treatmentExpression <- function(treatmentName, data, env) {
+  if (treatmentName %in% names(data) || exists(treatmentName, envir = env)) {
+    as.symbol(treatmentName)
+  } else {
+    str2lang(treatmentName)
+  }
+}
+
+## 'e' with each symbol among 'from' replaced by the element of 'to' there
+swapSymbols <- function(e, from, to) {
+  if (is.symbol(e) && as.character(e) %in% from) {
+    return(to[[match(as.character(e), from)]])
+  }
+  if (is.call(e)) {
+    for (i in seq_along(e)[-1L]) {
+      if (!identical(e[[i]], quote(expr = ))) {
+        e[[i]] <- swapSymbols(e[[i]], from, to)
+      }
+    }
+  }
+  e
+}
+
+## A stan4bart fit's call that reads each column whose name needs backticks,
+## which stan4bart does not find, from a copy under a name that needs none;
+## 'columns' names the column each copy is of, as withOwnGroups does. Nor does
+## it find an outcome written with a string, as d[["z"]], which is made a
+## column too.
+withSyntacticNames <- function(call, env) {
+  data <- eval(call$data, envir = env)
+  outcome <- call[[2L]][[2L]]
+  hasString <- function(e) {
+    is.character(e) ||
+      (is.call(e) && any(vapply(givenArguments(e), hasString, NA)))
+  }
+  if (hasString(outcome)) {
+    name <- make.names(deparse1(outcome))
+    while (name %in% c(names(data), all.vars(call))) {
+      name <- paste0(name, "_")
+    }
+    data[[name]] <- eval(outcome, data, environment(call[[2L]]))
+    call[[2L]][[2L]] <- as.symbol(name)
+    withOutcome <- withData(call, env, data)
+    call <- withOutcome$call
+    env <- withOutcome$env
+  }
+  read <- intersect(all.vars(call), names(data))
+  read <- read[make.names(read) != read]
+  if (length(read) == 0L) {
+    return(list(call = call, env = env, columns = NULL))
+  }
+  taken <- c(names(data), all.vars(call))
+  columns <- character()
+  for (name in read) {
+    copy <- make.names(name)
+    while (copy %in% taken) {
+      copy <- paste0(copy, "_")
+    }
+    taken <- c(taken, copy)
+    columns[[copy]] <- name
+    data[[copy]] <- data[[name]]
+  }
+  copies <- lapply(names(columns), as.symbol)
+  for (argument in intersect(names(call), c("weights", "offset", "subset"))) {
+    call[[argument]] <- swapSymbols(call[[argument]], columns, copies)
+  }
+  for (i in seq_along(call[[2L]])[-1L]) {
+    call[[2L]][[i]] <- swapSymbols(call[[2L]][[i]], columns, copies)
+  }
+  c(withData(call, env, data), list(columns = columns))
+}
+
 ## A treatment is set by its column of data: stan4bart takes the counterfactual
 ## rows' treatment from one, and predict sets it in newdata. A treatment given
 ## beside data becomes a column of a copy of it, and one written as an
@@ -24,7 +98,11 @@ treatmentAsColumn <- function(call, env, treatmentName) {
   if (!is.data.frame(dataValue) || treatmentName %in% names(dataValue)) {
     return(NULL)
   }
-  treatment <- str2lang(treatmentName)
+  treatment <- treatmentExpression(
+    treatmentName,
+    dataValue,
+    environment(call[[2L]])
+  )
   columnName <- if (is.symbol(treatment)) {
     treatmentName
   } else {
@@ -241,27 +319,33 @@ getStan4BartResponseFit <- function(
     evalEnv <- asColumn$env
     treatmentName <- asColumn$name
   }
+  named <- withSyntacticNames(stan4bartCall, evalEnv)
+  stan4bartCall <- named$call
+  evalEnv <- named$env
+  if (treatmentName %in% named$columns) {
+    treatmentName <- names(named$columns)[match(treatmentName, named$columns)]
+  }
   ## stan4bart takes one number for every row only where it is written out for
   ## each, here on whatever rows the treatment's column has
   if (!offsetIsMissing && length(offset) == 1L) {
     stan4bartCall$offset <- call(
       "rep_len",
       stan4bartCall$offset,
-      call("length", str2lang(treatmentName))
+      call("length", as.symbol(treatmentName))
     )
   }
   ## a row missing its group is at a group of its own
   own <- withOwnGroups(stan4bartCall, evalEnv)
   stan4bartCall <- own$call
   evalEnv <- own$env
-  groupColumns <- own$columns
+  groupColumns <- c(named$columns, own$columns)
   ## the rows modeled are those of the subset, and the missing responses are
   ## counted among them alone
   dataValue <- eval(stan4bartCall$data, envir = evalEnv)
   rows <- callRows(stan4bartCall, dataValue, evalEnv)
   missingRows <- missingRows[rows]
   if (!any(missingRows)) {
-    stan4bartCall$treatment <- str2lang(treatmentName)
+    stan4bartCall$treatment <- as.symbol(treatmentName)
   } else {
     ## stan4bart drops a row with a missing response from the fit, and with it
     ## the counterfactual its 'treatment' argument would give; as on the dbarts
@@ -889,7 +973,11 @@ getBCFResponseFit <- function(
 
   ## the full-length treatment, which the basis is built from before it is subset
   z <- as.vector(oneColumn(
-    eval(str2lang(treatmentName), responseFrame, evalEnv)
+    eval(
+      treatmentExpression(treatmentName, responseFrame, evalEnv),
+      responseFrame,
+      evalEnv
+    )
   ))
   ## as on the other routes: the masks go by the name of the design's column,
   ## which for an expression of the treatment need not be the expression

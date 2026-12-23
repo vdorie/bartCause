@@ -779,27 +779,9 @@ withOwnGroups <- function(call, env) {
     return(list(call = call, env = env, columns = NULL))
   }
 
-  swap <- function(e, from, to) {
-    if (is.symbol(e) && as.character(e) %in% from) {
-      return(to[[match(as.character(e), from)]])
-    }
-    if (is.call(e)) {
-      for (i in seq_along(e)[-1L]) {
-        e[[i]] <- swap(e[[i]], from, to)
-      }
-    }
-    e
-  }
   if ("." %in% all.vars(rhs)) {
     read <- setdiff(names(dataValue), all.vars(formula[[2L]]))
-    rhs <- swap(
-      rhs,
-      ".",
-      list(Reduce(
-        function(a, b) as.call(list(as.name("+"), a, b)),
-        lapply(read, as.symbol)
-      ))
-    )
+    rhs <- swapSymbols(rhs, ".", list(sumOf(lapply(read, as.symbol))))
   }
 
   taken <- c(names(dataValue), all.vars(call))
@@ -825,7 +807,11 @@ withOwnGroups <- function(call, env) {
       return(e)
     }
     if (identical(e[[1L]], as.name("|")) || identical(e[[1L]], as.name("||"))) {
-      e[[3L]] <- swap(e[[3L]], columns, lapply(names(columns), as.symbol))
+      e[[3L]] <- swapSymbols(
+        e[[3L]],
+        columns,
+        lapply(names(columns), as.symbol)
+      )
       return(e)
     }
     for (i in seq_along(e)[-1L]) {
@@ -899,7 +885,6 @@ withoutTreatmentTerms <- function(expr, treatment) {
   if (is.null(expr) || !reads(expr)) {
     return(expr)
   }
-  plus <- function(parts) Reduce(function(a, b) call("+", a, b), parts)
   ## the terms of a sum that do not read the treatment, with its intercept:
   ## NULL where none remains but an intercept that 'implied' adds by itself
   keptTerms <- function(e, implied) {
@@ -919,7 +904,7 @@ withoutTreatmentTerms <- function(expr, treatment) {
         }
       )
     }
-    plus(c(if (!intercept) list(quote(0)), kept))
+    sumOf(c(if (!intercept) list(quote(0)), kept))
   }
   unparen <- function(e) {
     while (is.call(e) && identical(e[[1L]], as.name("("))) {
@@ -943,7 +928,7 @@ withoutTreatmentTerms <- function(expr, treatment) {
   }
   split(expr)
   groups <- vapply(parts, isGroup, FALSE)
-  kept <- if (any(!groups)) list(keptTerms(plus(parts[!groups]), TRUE))
+  kept <- if (any(!groups)) list(keptTerms(sumOf(parts[!groups]), TRUE))
   for (term in parts[groups]) {
     group <- unparen(term)
     if (reads(group[[3L]])) {
@@ -960,7 +945,7 @@ withoutTreatmentTerms <- function(expr, treatment) {
     kept[[length(kept) + 1L]] <- term
   }
   kept <- kept[!vapply(kept, is.null, FALSE)]
-  if (length(kept) == 0L) NULL else plus(kept)
+  if (length(kept) == 0L) NULL else sumOf(kept)
 }
 
 ## The propensity model's call, whose parametric equation is the response

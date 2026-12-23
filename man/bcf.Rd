@@ -54,7 +54,8 @@ bcf(formula, data, subset, weights, offset,
     A formula for the response and the confounders, as in
     \code{\link[dbarts]{dbartsData}}, or a matrix of confounders. The treatment
     is added to the design by \code{bcf} itself and must not appear in the
-    formula.
+    formula. \code{.} reads every column of \code{data} but the response and
+    the treatment, or the columns they are computed from.
   }
   \item{data}{
     A data frame or list in which to look up the formula's variables, or, when

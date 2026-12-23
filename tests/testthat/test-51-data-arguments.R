@@ -1142,6 +1142,20 @@ test_that("a variable of the caller's keeps its values whatever its name", {
     values(naQuietly(quote(bartc(whole$y, whole$z, ps)))),
     values(naQuietly(quote(bartc(whole$y, whole$z, other))))
   )
+  if (requireNamespace("stan4bart", quietly = TRUE)) {
+    ## the group's own column is named g where nothing else is
+    g <- whole$x
+    group <- whole$f
+    held <- quote(g + x2)
+    expect_identical(
+      values(naQuietly(quote(
+        bartc(y, z, held, data = small, group.by = group)
+      ))),
+      values(naQuietly(quote(
+        bartc(y, z, other + x2, data = small, group.by = group)
+      )))
+    )
+  }
   z <- other <- whole$w
   small <- whole[c("y", "x")]
   surfaces <- function(expr) {
@@ -1225,11 +1239,11 @@ test_that("'.' leaves out the response and the treatment however they are writte
     for (pair in list(
       alist(
         bartc(exp(y / 4), z, ., data = whole),
-        bartc(exp(beside / 4), z, x + f, data = small)
+        bartc(exp(beside / 4), z, ., data = small)
       ),
       alist(
         bartc(y - z, z, ., data = whole),
-        bartc(beside - z, z, x + f, data = small)
+        bartc(beside - z, z, ., data = small)
       ),
       alist(
         bartc(y, z == 1, ., data = whole),
@@ -1259,4 +1273,167 @@ test_that("'.' leaves out the response and the treatment however they are writte
       info = method
     )
   }
+})
+
+test_that("every place that takes a '.' leaves out what the treatment and the response are made of", {
+  whole <- argData[c("y", "z", "x", "f")]
+  whole$g <- rep_len(1:4, argN)
+  whole$x[2L] <- NA
+  whole$z[5L] <- NA
+  whole <- whole[c("y", "z", "x", "g")]
+  kept <- whole[-c(2L, 5L), ]
+  values <- function(fit) {
+    if (inherits(fit, "bartBCF")) {
+      return(lapply(unclass(fit)[c("mu.hat.obs", "mu.hat.cf")], as.vector))
+    }
+    lapply(naDraws(fit)[1:5], function(x) as.numeric(unlist(x)))
+  }
+  ## each with '.', and with what it stands for in 'DOT'
+  doors <- alist(
+    bartc(exp(y), TRT, DOT, data = kept),
+    bartc(exp(y), TRT, DOT, data = kept, method.trt = "glm"),
+    bartc(exp(y), TRT, DOT, data = kept, method.rsp = "p.weight"),
+    bartc(exp(y), TRT, DOT, data = kept, method.rsp = "bcf"),
+    bartc(exp(y), TRT, x, data = kept, args.rsp = list(confounders = DOT)),
+    bartc(exp(y), TRT, x, data = kept, args.trt = list(confounders = DOT)),
+    bartc(exp(y), TRT, DOT, data = whole, na.action = na.omit),
+    bcf(exp(y) ~ DOT, kept, treatment = TRT),
+    bcf(exp(y) ~ DOT, as.list(kept), treatment = TRT),
+    bcf(exp(y) ~ DOT, whole, treatment = TRT, na.action = na.omit)
+  )
+  if (requireNamespace("stan4bart", quietly = TRUE)) {
+    doors <- c(
+      doors,
+      alist(
+        bartc(exp(y), TRT, DOT, data = kept, group.by = g),
+        bartc(exp(y), TRT, x, data = kept, parametric = DOT),
+        bartc(exp(y), TRT, x, data = kept, parametric = DOT + (1 | g)),
+        bartc(exp(y), TRT, x, data = kept, args.rsp = list(parametric = DOT))
+      )
+    )
+  }
+  treatments <- alist(z == 1, factor(z), kept$z, kept["z"], whole[["z"]])
+  for (door in doors) {
+    data <- if (is.symbol(door$data)) door$data else quote(kept)
+    if (identical(door[[1L]], quote(bcf))) {
+      data <- if (is.symbol(door[[3L]])) door[[3L]] else quote(kept)
+    }
+    for (treatment in treatments) {
+      ## one taken out of a data frame has the rows of the data that is fit
+      frame <- intersect(all.vars(treatment), c("kept", "whole"))
+      if (length(frame) > 0L && !identical(as.name(frame), data)) {
+        next
+      }
+      if (
+        identical(door[[1L]], quote(bcf)) &&
+          identical(treatment, quote(factor(z)))
+      ) {
+        next
+      }
+      write <- function(dot) {
+        do.call(substitute, list(door, list(TRT = treatment, DOT = dot)))
+      }
+      expect_identical(
+        values(naQuietly(write(quote(.)))),
+        values(naQuietly(write(quote(x + g)))),
+        info = deparse1(write(quote(.)))
+      )
+    }
+  }
+
+  ## one that is named beside the '.' stays, and another object's is not it
+  other <- list(x = kept$z)
+  for (pair in list(
+    alist(
+      bartc(y, z == 1, . + z, data = kept),
+      bartc(y, z == 1, x + g + z, data = kept)
+    ),
+    alist(
+      bartc(y, other$x, . - z, data = kept),
+      bartc(y, other$x, x + g, data = kept)
+    ),
+    alist(
+      bcf(y ~ . + z, kept, treatment = z == 1),
+      bcf(y ~ x + g + z, kept, treatment = z == 1)
+    )
+  )) {
+    expect_identical(
+      values(naQuietly(pair[[1L]])),
+      values(naQuietly(pair[[2L]])),
+      info = deparse1(pair[[1L]])
+    )
+  }
+})
+
+test_that("'.' can stand for thousands of columns", {
+  n <- 20L
+  p <- 5000L
+  x <- matrix(rnorm(n * p), n)
+  data <- as.data.frame(x)
+  data$y <- rnorm(n)
+  data$z <- rep_len(0:1, n)
+  for (expr in alist(
+    bartc(y, z, ., data = data, method.trt = "none"),
+    bartc(y, z == 1, ., data = data, method.trt = "none"),
+    bcf(y ~ ., data, treatment = z),
+    bartc(data$y, data$z, x, method.trt = "none")
+  )) {
+    fit <- naQuietly(expr)
+    design <- if (is.null(fit$data.rsp)) fit$data else fit$data.rsp
+    expect_identical(ncol(design@x), p + 1L, info = deparse1(expr))
+  }
+})
+
+test_that("a treatment can have a name that needs backticks, or be a data frame", {
+  data <- argData[c("y", "z", "x")]
+  data$g <- rep_len(1:4, argN)
+  odd <- data
+  names(odd)[1:3] <- c("the y", "the z", "an x")
+  values <- function(fit) lapply(naDraws(fit)[1:5], as.vector)
+  methods <- alist(
+    bart = bartc(y, z, x, data = data),
+    bcf = bartc(y, z, x, data = data, method.rsp = "bcf")
+  )
+  if (requireNamespace("stan4bart", quietly = TRUE)) {
+    methods$group <- quote(bartc(y, z, x, data = data, group.by = g))
+    if (requireNamespace("lme4", quietly = TRUE)) {
+      methods$glmer <- quote(
+        bartc(y, z, x, data = data, group.by = g, method.trt = "glm")
+      )
+    }
+  }
+  names <- alist(y = `the y`, z = `the z`, x = `an x`, data = odd)
+  for (method in names(methods)) {
+    expr <- methods[[method]]
+    expected <- values(naQuietly(expr))
+    expect_identical(
+      values(naQuietly(do.call(substitute, list(expr, names)))),
+      expected,
+      info = method
+    )
+    expr[[3L]] <- quote(data["z"])
+    expect_identical(values(naQuietly(expr)), expected, info = method)
+    if (method %in% c("bart", "group")) {
+      expr <- do.call(substitute, list(methods[[method]], names))
+      expr$keepTrees <- TRUE
+      fit <- naQuietly(expr)
+      expect_equal(
+        as.vector(predict(fit, odd, type = "mu", combineChains = TRUE)),
+        as.vector(extract(fit, "mu.obs", "all")),
+        info = method
+      )
+    }
+  }
+  surfaces <- function(expr) {
+    unclass(naQuietly(expr))[c("mu.hat.obs", "mu.hat.cf")]
+  }
+  expected <- surfaces(quote(bcf(y ~ x, data, treatment = z)))
+  expect_identical(
+    surfaces(quote(bcf(`the y` ~ `an x`, odd, treatment = `the z`))),
+    expected
+  )
+  expect_identical(
+    surfaces(quote(bcf(y ~ x, data, treatment = data["z"]))),
+    expected
+  )
 })

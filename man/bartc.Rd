@@ -80,7 +80,8 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     and response model. Can also be the right-hand-side of a formula (e.g.
     \code{x1 + x2 + ...}). The \code{data} argument will be searched if
     supplied. As in \code{\link{lm}}, \code{.} reads every column of
-    \code{data} but the response and the treatment, so a column of
+    \code{data} but the response and the treatment, or the columns they are
+    computed from, so a column of
     \code{data} named in \code{weights}, \code{subset}, \code{offset.rsp},
     \code{offset.trt} or \code{group.by} is read as a confounder; write the
     confounders out to leave one out. An \code{offset()} term is refused, since

@@ -270,6 +270,7 @@ predict.bartcFit <-
         newdata
       }
     )
+    x.new <- withGroupColumns(x.new, object[["groupColumns"]])
 
     if (!is.null(offset)) {
       offset <- checkNewRowsOffset(
@@ -300,6 +301,7 @@ predict.bartcFit <-
       if (inherits(z, "AsIs")) {
         class(z) <- setdiff(class(z), "AsIs")
       }
+      z <- oneColumn(z)
       if (length(z) == nrow(x.new)) x.new[[object$name.trt]] <- z
     }
     ## a two-level factor treatment was fit as 0/1 by its levels, second treated;
