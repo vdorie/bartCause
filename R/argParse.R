@@ -57,6 +57,27 @@ getGroupBy <- function(data, subset, group.by) {
   as.factor(group.by)
 }
 
+## The equation that 'expr' gives (parametricEquation), read ahead of the fits:
+## they are left the random numbers and the warnings of its evaluation.
+equationAhead <- function(expr, env, argument) {
+  if (is.null(expr) || "." %in% all.vars(expr)) {
+    return(expr)
+  }
+  read <- function() {
+    tryCatch(evalAhead(expr, NULL, env), error = function(e) NULL)
+  }
+  ## a symbol can be an argument of the caller's, which is evaluated once
+  value <- if (is.symbol(expr)) read() else withSeedKept(read())
+  refuseOffsetTermRead(argument, value)
+  if (is.language(value)) {
+    value
+  } else if (is.character(value) && length(value) == 1L) {
+    tryCatch(str2lang(value), error = function(e) expr)
+  } else {
+    expr
+  }
+}
+
 ## The names that the expressions of 'call' read, those of an equation held in a
 ## variable or written as a string included. A column that a fit adds to a copy
 ## of the data takes none of them: it would be read in the place of a variable
@@ -66,18 +87,19 @@ namesRead <- function(call, env, except = character()) {
     call[[argument]] <- NULL
   }
   equations <- lapply(c("confounders", "parametric"), function(argument) {
-    all.vars(parametricEquation(call[[argument]], env, argument))
+    all.vars(equationAhead(call[[argument]], env, argument))
   })
   unique(c(all.vars(call), unlist(equations)))
 }
 
-## The sum of 'terms', a list of expressions, in their order. It is halved at
-## each level, so that a sum of thousands of columns is a few calls deep: R
-## and the fits read a formula by recursion, and run out of stack in a deep one.
+## The sum of 'terms', a list of expressions, in their order. A long one is
+## halved at each level, so that a sum of thousands of columns is not that many
+## calls deep: R and the fits read a formula by recursion, and run out of stack
+## in a deep one.
 sumOf <- function(terms) {
   n <- length(terms)
-  if (n == 1L) {
-    return(terms[[1L]])
+  if (n <= 50L) {
+    return(Reduce(function(a, b) call("+", a, b), terms))
   }
   half <- seq_len((n + 1L) %/% 2L)
   call("+", sumOf(terms[half]), sumOf(terms[-half]))
@@ -169,12 +191,16 @@ dotWrittenOut <- function(expr, columns, madeOf, treatment = character()) {
 ## 'call' with each '.' of its equations written out (dotWrittenOut), where its
 ## data is a data frame.
 withDotWrittenOut <- function(call, env, madeOf, treatment = character()) {
+  ## without data an argument is its value
+  if (is.null(call[["data"]])) {
+    return(call)
+  }
   for (argument in c("confounders", "parametric")) {
-    expr <- parametricEquation(call[[argument]], env, argument)
+    expr <- equationAhead(call[[argument]], env, argument)
     if (!is.language(expr) || "." %not_in% all.vars(expr)) {
       next
     }
-    data <- if (!is.null(call[["data"]])) eval(call[["data"]], env)
+    data <- eval(call[["data"]], env)
     if (is.data.frame(data)) {
       call[[argument]] <- dotWrittenOut(expr, names(data), madeOf, treatment)
     }
