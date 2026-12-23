@@ -145,36 +145,22 @@ test_that("a character column under factors = \"indicators\" predicts as its fac
     ptData$fa <- factor(ptData$ch)
     for (role in c("group.by", "confounder")) {
       predictions <- lapply(c("ch", "fa"), function(column) {
-        # the response fit is built from a data object, which ignores factors
-        fit <- withCallingHandlers(
-          if (role == "group.by") {
-            ptFit(
-              quote(z),
-              group.by = as.name(column),
-              use.ranef = FALSE,
-              factors = "indicators"
-            )
-          } else {
-            ptFit(
-              quote(z),
-              group.by = quote(g),
-              use.ranef = FALSE,
-              factors = "indicators",
-              confounders = call("+", quote(x1), as.name(column))
-            )
-          },
-          warning = function(w) {
-            if (
-              conditionMessage(w) ==
-                paste0(
-                  "if data supplied as dbartsData, remaining arguments are ",
-                  "ignored: 'factors'"
-                )
-            ) {
-              invokeRestart("muffleWarning")
-            }
-          }
-        )
+        fit <- if (role == "group.by") {
+          ptFit(
+            quote(z),
+            group.by = as.name(column),
+            use.ranef = FALSE,
+            factors = "indicators"
+          )
+        } else {
+          ptFit(
+            quote(z),
+            group.by = quote(g),
+            use.ranef = FALSE,
+            factors = "indicators",
+            confounders = call("+", quote(x1), as.name(column))
+          )
+        }
         newData <- if (role == "group.by") {
           ptNew[, c("x1", "z")]
         } else {

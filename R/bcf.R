@@ -122,6 +122,15 @@ refuseKForBCF <- function(argNames) {
   }
 }
 
+## Evaluates 'expr' with dbarts storing the indicator columns of a factor, under
+## factors = "indicators", as numbers like the others: it stores those of a rare
+## level sparse, which a model of several forests does not read
+withDenseIndicators <- function(expr) {
+  previous <- options(dbarts.sparseIndicators = "dense")
+  on.exit(options(previous))
+  expr
+}
+
 fitBCF <- function(
   dbartsDataCall,
   evalEnv,
@@ -224,6 +233,8 @@ fitBCF <- function(
   fitEnv[["bcf.subset"]] <- subset
   dbartsDataCall$subset <- quote(bcf.subset)
   dbartsDataCall$keep.data <- FALSE
+  extraArgs <- list(...)
+  dbartsDataCall$factors <- extraArgs[["factors"]]
   ## model.frame re-evaluates 'subset' in the data and then in the formula's own
   ## environment, so the formula has to see the bindings installed just above
   if (usesFormula) {
@@ -252,7 +263,7 @@ fitBCF <- function(
     )
   }
 
-  responseData <- eval(dbartsDataCall, envir = fitEnv)
+  responseData <- withDenseIndicators(eval(dbartsDataCall, envir = fitEnv))
   ## a check of the caller's that waits until the data has been evaluated, of
   ## the offset and the treatment on the rows modeled
   if (!is.null(checkData)) {
@@ -311,7 +322,6 @@ fitBCF <- function(
 
   ## the sampler: four calls, mirroring bart's standard path. Every per-draw
   ## channel arrives batched from the second run, so there is no per-sweep loop
-  extraArgs <- list(...)
   if (!is.null(seed)) {
     seed <- coerceOrError(seed, "integer")[1L]
   }
@@ -475,7 +485,9 @@ fitBCF <- function(
   samplerCall[["forests"]] <- call("list", muForestCall, tauForestCall)
   samplerCall$power <- power
   samplerCall$base <- base
-  samplerFormals <- names(formals(dbarts::dbarts))
+  ## what the data were made with, and what they leave out
+  ofData <- c("factors", names(dataArgumentsUnread))
+  samplerFormals <- setdiff(names(formals(dbarts::dbarts)), ofData)
   for (argName in names(extraArgs)[
     names(extraArgs) %in%
       samplerFormals &
@@ -486,14 +498,17 @@ fitBCF <- function(
   }
 
   extraNames <- names(extraArgs)[names(extraArgs) != ""]
-  droppedArgs <- setdiff(extraNames, c(controlFormals, samplerFormals))
-  warnArgumentsNotUsed(structure(
+  droppedArgs <- setdiff(extraNames, c(controlFormals, samplerFormals, ofData))
+  notUsed <- structure(
     rep.int(
       "not an argument of dbarts::dbarts or dbartsControl",
       length(droppedArgs)
     ),
     names = droppedArgs
-  ))
+  )
+  unread <- intersect(names(dataArgumentsUnread), extraNames)
+  notUsed[unread] <- dataArgumentsUnread[unread]
+  warnArgumentsNotUsed(notUsed)
 
   ## the family is named rather than left to dbarts's "auto", which announces
   ## its choice; the rule is auto's own: a 0/1 response is probit

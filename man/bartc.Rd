@@ -291,7 +291,10 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     \code{\link[dbarts]{bart}} for reference. Semiparametric models are fit by
     \code{\link[stan4bart]{stan4bart}}, which names its sampling arguments
     differently; the \code{\link[dbarts]{bart}} spellings are translated for
-    them, as described under \sQuote{Special Arguments}. A forest constraint
+    them, as described under \sQuote{Special Arguments}. \code{factors}, how
+    \code{\link[dbarts]{bart}} reads a factor, is taken by its fits of either
+    model and by \code{method.rsp = "bcf"}. The response model does not use
+    \code{na.action} or \code{test}, with a warning. A forest constraint
     for \code{method.rsp = "bcf"} - \code{mu.interactions}, \code{tau.interactions},
     or \code{tau.blocks} - reaching \code{dbarts} through \code{\dots},
     \code{args.rsp} or \code{args.trt} is evaluated before \code{dbarts} sees

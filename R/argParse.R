@@ -1189,6 +1189,13 @@ warnArgumentsNotUsed <- function(notUsed) {
   warning("arguments not used: ", paste0(parts, collapse = "; "), call. = FALSE)
 }
 
+## Arguments of dbarts' that would change the rows of the response model's data,
+## which bartc and bcf choose themselves: why each is not used
+dataArgumentsUnread <- c(
+  na.action = "the response model keeps a row missing a confounder; leave rows out with 'subset'",
+  test = "the response model's test rows are the data's own; use 'predict' for new rows"
+)
+
 ## What bartc's '...' carries for the response method it was asked for -
 ## maxIter and posteriorOfTMLE for "tmle", a forest's moderators for "bcf" -
 ## travels to the BART fits as well, which have no use for it and are not to

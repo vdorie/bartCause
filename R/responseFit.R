@@ -485,6 +485,12 @@ getBartResponseFit <- function(
     dbartsDataCall$subset <- callSubset[!missingRows]
   }
   dbartsDataCall$keep.data <- FALSE
+  dbartsDataCall$factors <- getDotsArgument(
+    matchedCall,
+    "factors",
+    callingEnv,
+    NULL
+  )
   ## the test rows are every row modeled with the treatment flipped, then the
   ## rows with a missing response at the treatment they got; dbarts reads the
   ## missing rows' predictors from them, where the fit has no training row
@@ -575,10 +581,8 @@ getBartResponseFit <- function(
   dropped <- names(bartCall)[-1L][invalidArgs]
   dropped <- dropped[dropped != "" & dropped %not_in% responseMethodArguments()]
   notUsed[dropped] <- "not an argument of dbarts::bart or dbartsControl"
-  ## dbarts says so itself of these beside a data object
-  unread <- if (!is.null(offsetParts)) c("factors", "na.action")
-  unread <- intersect(unread, names(bartCall))
-  notUsed[unread] <- "the response model does not read it"
+  unread <- intersect(names(dataArgumentsUnread), names(bartCall))
+  notUsed[unread] <- dataArgumentsUnread[unread]
   warnArgumentsNotUsed(notUsed)
 
   bartCall <- bartCall[c(1L, 1L + which(!invalidArgs))]
@@ -587,7 +591,8 @@ getBartResponseFit <- function(
   bartCall$formula <- quote(responseData)
   bartCall$data <- NULL
   ## arguments already carried by responseData are used from it alone
-  for (argName in c("subset", "weights", "offset", "factors", "na.action")) {
+  bartCall$factors <- NULL
+  for (argName in c("subset", "weights", "offset")) {
     if (!is.null(dbartsDataCall[[argName]]) && !is.null(bartCall[[argName]])) {
       bartCall[[argName]] <- NULL
     }
@@ -622,6 +627,7 @@ getBartResponseFit <- function(
       bartCall$subset <- callSubset[!missingRows]
     }
     bartCall$weights <- dbartsDataCall$weights
+    bartCall$factors <- dbartsDataCall$factors
     ## parts that are vectors go by a name, which keeps them out of the call
     bartCall$offset <- if (
       !any(vapply(offsetParts, is.language, NA)) &&
