@@ -833,14 +833,14 @@ getBCFResponseFit <- function(
     evalEnv <- sys.frame(sys.nframe())
   }
 
-  if (any(missingRows)) {
+  responseFrame <- eval(dbartsDataCall$data, evalEnv)
+  if (any(missingRows[callRows(dbartsDataCall, responseFrame, evalEnv)])) {
     stop(
       "response method 'bcf' cannot fit with missing response values; recovering them rides a counterfactual test surface, which a multi-forest sampler refuses at creation, so drop the incomplete rows or use method.rsp = 'bart'"
     )
   }
 
   ## the full-length treatment, which the basis is built from before it is subset
-  responseFrame <- eval(dbartsDataCall$data, evalEnv)
   z <- as.vector(eval(str2lang(treatmentName), responseFrame, evalEnv))
 
   fitArgs <- list(...)

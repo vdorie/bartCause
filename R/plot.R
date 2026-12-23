@@ -186,7 +186,7 @@ plot_indiv <- function(
   }
   type <- type[1L]
 
-  icates <- fitted(x, type = type)
+  icates <- fittedOnRowsFit(x, type)
 
   hist(icates, main = main, xlab = xlab, breaks = breaks, ...)
 }
@@ -347,7 +347,7 @@ plot_support <- function(
           )
         }
         df <- data.frame(
-          .y.hat = fitted(x, type = "icate", sample = sample),
+          .y.hat = fittedOnRowsFit(x, "icate", sample),
           x.matrix
         )
         tree <- rpart::rpart(.y.hat ~ ., df, ...)
@@ -380,7 +380,7 @@ plot_support <- function(
         c("pate", "sate", "cate") &&
         var %in% eval(formals(fitted.bartcFit)$type)
     ) {
-      val <- fitted(x, type = var, sample = sample)
+      val <- fittedOnRowsFit(x, var, sample)
       if (is.null(lab)) lab <- labelMap[[var]]
     } else if (var %in% c("y", "y.obs")) {
       val <- y.rsp[subset]
@@ -391,7 +391,9 @@ plot_support <- function(
         val <- x.matrix[, var]
         if (is.null(lab)) lab <- colnames(x.matrix)[var]
       } else {
-        val <- var
+        ## one as fitted gives it has a place for each row na.exclude left out
+        at <- padFitRows(seq_len(sum(subset)), x, sample)
+        val <- if (length(var) == length(at)) var[!is.na(at)] else var
         if (is.null(lab)) lab <- "given vector"
       }
     } else if (is.character(var)) {

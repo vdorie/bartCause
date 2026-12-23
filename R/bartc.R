@@ -120,6 +120,20 @@ bartc <- function(
   ) {
     matchedCall[["treatment"]] <- matchedCall[["treatment"]][[2L]]
   }
+  ## an 'na.action' that leaves rows out does so here, once, for every fit and
+  ## average, before the treatment's levels in use are read
+  leftOut <- withRowsLeftOut(
+    matchedCall,
+    callingEnv,
+    args.rsp,
+    args.trt,
+    method.trt,
+    isTRUE(p.scoreAsCovariate) || any(method.rsp[1L] %in% c("tmle", "p.weight"))
+  )
+  if (!is.null(leftOut)) {
+    matchedCall <- leftOut$call
+    callingEnv <- leftOut$env
+  }
   ## a two-level factor treatment is fit as 0/1, its second level treated, so
   ## every route and sampler reads the same numbers; its levels are kept for
   ## predict to code newdata by
@@ -459,7 +473,11 @@ bartc <- function(
     )
   }
   if (is.numeric(method.trt)) {
-    method.trt <- givenScoresOnRowsKept(method.trt, matchedCall, callingEnv)
+    method.trt <- if (!is.null(leftOut$scores)) {
+      leftOut$scores
+    } else {
+      givenScoresOnRowsKept(method.trt, matchedCall, callingEnv)
+    }
     refuseScoresOutOfRange(method.trt)
     refuseScoresMissing(method.trt, method.rsp)
     if (!is.null(dim(method.trt))) {
@@ -893,6 +911,17 @@ bartc <- function(
   ## keepCall = FALSE stores no call, as base R fits that keep none do
   if (is.null(result[["call"]])) {
     result[["call"]] <- NULL
+  }
+  if (!is.null(leftOut$omitted)) {
+    result[["na.action"]] <- leftOut$omitted
+    ## fitted puts these rows back, in the group their treatment says
+    if (inherits(leftOut$omitted, "exclude")) {
+      result[["trt.excluded"]] <- treatmentOfRowsLeftOut(
+        matchedCall,
+        callingEnv,
+        leftOut$rows
+      )
+    }
   }
   if (method.trt == "given" && !is.null(samples.p.score)) {
     result[["samples.p.score"]] <- samples.p.score

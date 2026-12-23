@@ -429,23 +429,11 @@ readGLMFamily <- function(family, evalEnv, shown = family) {
 ## drops is dropped, as the fit's frame drops it.
 refuseMissingInGLMFrame <- function(glmCall, evalEnv) {
   fitEnv <- parent.frame()
-  noBars <- function(e) {
-    if (!is.call(e)) {
-      return(e)
-    }
-    if (identical(e[[1L]], as.name("|")) || identical(e[[1L]], as.name("||"))) {
-      e[[1L]] <- as.name("+")
-    }
-    for (i in seq_along(e)[-1L]) {
-      e[[i]] <- noBars(e[[i]])
-    }
-    e
-  }
   ## a frame that cannot be read is the fit's to report
   frame <- tryCatch(
     {
       formula <- glmCall[[2L]]
-      formula[[3L]] <- noBars(formula[[3L]])
+      formula[[3L]] <- withoutBars(formula[[3L]])
       mfCall <- quote(stats::model.frame(
         formula = formula,
         na.action = stats::na.pass

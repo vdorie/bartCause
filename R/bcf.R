@@ -756,7 +756,10 @@ bcf <- function(
   if (!usesFormula) {
     names(asBartc)[names(asBartc) == "data"] <- "response"
   }
-  withoutNaAction(asBartc, callingEnv)
+  omitted <- bcfRowsLeftOut(asBartc, callingEnv, if (usesFormula) formula[[2L]])
+  if (is.null(omitted$action)) {
+    withoutNaAction(asBartc, callingEnv)
+  }
   dots <- list(...)
   dots$na.action <- NULL
 
@@ -831,7 +834,9 @@ bcf <- function(
     dbartsDataCall$formula <- quote(bcf.x)
   }
 
-  if (!subsetIsMissing) {
+  if (!is.null(omitted$rows)) {
+    dbartsDataCall$subset <- omitted$rows
+  } else if (!subsetIsMissing) {
     dbartsDataCall$subset <- matchedCall$subset
   }
   if (!weightsAreMissing) {
@@ -934,9 +939,67 @@ bcf <- function(
 
   ## quote = TRUE: the data call and the matched call are language objects, and
   ## do.call would otherwise splice them into the constructed call as code
-  withBartcCall(
+  result <- withBartcCall(
     do.call(fitBCF, c(fitArgs, dots), quote = TRUE),
     sysCall
+  )
+  if (!is.null(omitted$omitted)) {
+    result[["na.action"]] <- omitted$omitted
+  }
+  result
+}
+
+## The rows that an 'na.action' given to bcf leaves out, for its call with the
+## names of bartc's arguments and the 'outcome' of its formula, NULL where that
+## is a matrix: the function given ('action'), NULL where it leaves none out,
+## the record of the rows left out ('omitted') and the positions in the data of
+## those left ('rows'), each NULL where no row is left out.
+bcfRowsLeftOut <- function(call, env, outcome) {
+  if ("na.action" %not_in% names(call)) {
+    return(NULL)
+  }
+  action <- naActionLeavingOut(call[["na.action"]], env)
+  if (is.null(action)) {
+    return(NULL)
+  }
+  if (is.null(outcome)) {
+    outcome <- call[["response"]]
+  }
+  data <- if (!is.null(call[["data"]])) eval(call[["data"]], env)
+  z <- as.vector(resolveBCFColumn(call[["treatment"]], data, env))
+  n <- length(z)
+  rowNames <- if (is.data.frame(data)) {
+    rownames(data)
+  } else if (is.null(data)) {
+    rownames(eval(call[["formula"]], env))
+  }
+  rows <- if (is.null(call[["subset"]])) {
+    seq_len(n)
+  } else {
+    normalizeBCFSubset(evalAhead(call[["subset"]], data, env), n, rowNames)
+  }
+  exprs <- c(
+    list(outcome),
+    modelVariables(call, env, TRUE),
+    lapply(c("p.score", "weights", "offset"), function(name) call[[name]])
+  )
+  names(exprs) <- vapply(exprs, describeOffset, "")
+  exprs <- exprs[!vapply(exprs, is.null, NA)]
+  omitted <- rowsWithMissingLeftOut(
+    action,
+    exprs[!duplicated(exprs)],
+    data,
+    env,
+    n,
+    rows,
+    if (is.null(rowNames)) as.character(rows) else rowNames[rows],
+    z[rows],
+    call[["treatment"]]
+  )
+  list(
+    action = action,
+    omitted = omitted,
+    rows = if (!is.null(omitted)) rows[-omitted]
   )
 }
 
@@ -1001,6 +1064,7 @@ print.bartBCF <- function(x, digits = max(3L, getOption("digits") - 3L), ...) {
     " observations\n",
     sep = ""
   )
+  printRowsLeftOut(x[["na.action"]])
   cat("  sampler ", if (!is.null(x$fit)) "kept" else "not kept", "\n", sep = "")
 
   invisible(x)
@@ -1179,13 +1243,19 @@ fitted.bartBCF <-
     if (is.list(result)) {
       return(lapply(result, function(x) apply(x, length(dim(x)), mean)))
     }
-    apply(result, length(dim(result)), mean)
+    result <- apply(result, length(dim(result)), mean)
+    if (type == "glue") {
+      result
+    } else {
+      padRowsLeftOut(result, object[["na.action"]])
+    }
   }
 
 residuals.bartBCF <- function(object, ...) {
   issueWarningForUnknownArguments()
 
-  as.vector(object$y) - fitted(object, type = "mu.obs")
+  padRowsLeftOut(as.vector(object$y), object[["na.action"]]) -
+    fitted(object, type = "mu.obs")
 }
 
 predict.bartBCF <- function(object, newdata, type = c("mu", "tau"), ...) {

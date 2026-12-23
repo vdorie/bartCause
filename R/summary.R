@@ -670,6 +670,7 @@ summary.bartcFit <- function(
     )
 
   result$n.eff <- getEffectiveSampleSize(object)
+  result$na.action <- object[["na.action"]]
 
   groupEstimates <- !is.null(object$group.by) &&
     !is.null(object$group.effects) &&
@@ -790,6 +791,7 @@ print.bartcFit.summary <- function(x, ...) {
     " total observations\n",
     sep = ""
   )
+  printRowsLeftOut(x[["na.action"]])
   ## a grouped table with a total row carries the whole figure in its n.eff column
   if (
     !is.null(x$n.eff) &&

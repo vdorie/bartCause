@@ -753,20 +753,26 @@ fitted.bartcFit <-
     }
     sample <- sample[1L]
 
+    result <- fittedOnRowsFit(object, type, sample)
+    if (type %in% c("pate", "sate", "cate")) {
+      result
+    } else {
+      padFitRows(result, object, sample)
+    }
+  }
+
+## fitted.bartcFit on the rows fit alone, without a place for any row that
+## na.exclude left out
+fittedOnRowsFit <-
+  function(object, type, sample = "inferential") {
     if (type == "p.weights" && is.null(object$p.score)) {
       stop("p.score cannot be NULL to obtain fitted p.weights")
     }
 
     if (type == "p.score") {
-      subset <- rep_len(TRUE, length(object$trt))
-      if (sample == "inferential") {
-        if (object$estimand == "att") {
-          subset <- object$trt > 0
-        } else if (object$estimand == "atc") {
-          subset <- object$trt <= 0
-        }
-      }
-      return(object$p.score[subset])
+      return(object$p.score[
+        rowsInSample(object$trt, object$estimand, sample)
+      ])
     }
 
     result <- extractBartcFit(object, type, sample, combineChains = TRUE)

@@ -1194,9 +1194,11 @@ testUnused <- "the response model's test rows are the data's own; use 'predict' 
 
 ## The call of a fit of bartc's or bcf's without 'na.action', which none of them
 ## is given: the effects are averages over every row modeled, so no fit may
-## leave one out. na.fail stops where a variable of the model is missing on those
-## rows, and any other is said to be unused. The propensity model's call has
-## the 'outcome' too, which is no variable of it.
+## leave one out by itself, and one of bartc's or bcf's own that leaves rows out
+## has done so for every fit (withRowsLeftOut). na.fail stops where a variable
+## of the model is missing on those rows, and any other is said to be unused.
+## The propensity model's call has the 'outcome' too, which is no variable of
+## it.
 withoutNaAction <- function(call, env, outcome = TRUE) {
   if ("na.action" %not_in% names(call)) {
     return(call)
@@ -1213,11 +1215,34 @@ withoutNaAction <- function(call, env, outcome = TRUE) {
     }
   } else if (!is.null(action)) {
     warnArgumentsNotUsed(c(
-      na.action = "no row is left out for a missing value; leave rows out with 'subset'"
+      na.action = if (
+        identical(action, stats::na.pass) || identical(action, "na.pass")
+      ) {
+        "no row is left out for a missing value; leave rows out with 'subset'"
+      } else {
+        paste0(
+          "one model alone leaves out no row; to leave rows out of the whole ",
+          "analysis, give 'na.action' to 'bartc' itself"
+        )
+      }
     ))
   }
   call[["na.action"]] <- NULL
   call
+}
+
+## An equation with each random-effect term, right of a '|', a sum with the rest
+withoutBars <- function(e) {
+  if (!is.call(e)) {
+    return(e)
+  }
+  if (identical(e[[1L]], as.name("|")) || identical(e[[1L]], as.name("||"))) {
+    e[[1L]] <- as.name("+")
+  }
+  for (i in seq_along(e)[-1L]) {
+    e[[i]] <- withoutBars(e[[i]])
+  }
+  e
 }
 
 ## The variables that a call of a fit names for its model, as expressions named
@@ -1227,22 +1252,30 @@ modelVariables <- function(call, env, outcome) {
   data <- data[setdiff(names(data), all.vars(call[["response"]]))]
   given <- as.list(call)
   columns <- c(if (outcome) "response", "treatment", "group.by")
-  equations <- given[names(given) %in% c("formula", "confounders")]
+  equations <- given[
+    names(given) %in% c("formula", "confounders", "parametric")
+  ]
+  equations <- equations[!vapply(equations, is.null, NA)]
   ofEquations <- lapply(unname(equations), function(expr) {
     expr <- parametricEquation(expr, env)
     if (!is.language(expr)) {
       return(list(expr))
     }
     isFormula <- is.call(expr) && identical(expr[[1L]], quote(`~`))
-    equation <- eval(if (isFormula) expr else call("~", expr), env)
+    ## without a data frame an argument of bartc's is its value, not a sum of
+    ## terms
+    if (!isFormula && !is.data.frame(data)) {
+      return(list(expr))
+    }
+    equation <- eval(
+      if (isFormula) expr else call("~", withoutBars(expr)),
+      env
+    )
     as.list(attr(stats::terms(equation, data = data), "variables"))[-1L]
   })
-  ## a parametric equation can have terms in groups, which are not evaluated
-  parametric <- parametricEquation(call[["parametric"]], env)
   variables <- c(
     unname(given[names(given) %in% columns]),
-    unlist(ofEquations, recursive = FALSE),
-    lapply(unlist(parametricVariables(parametric)), as.name)
+    unlist(ofEquations, recursive = FALSE)
   )
   structure(variables, names = vapply(variables, describeOffset, ""))
 }

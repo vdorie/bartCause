@@ -999,11 +999,17 @@ missingCounts <- function(exprs, matchedCall, env) {
 ## The covariates of a 'parametric' equation, those outside its grouping
 ## factors, as expressions named by them, or none where the equation cannot be
 ## read. An equation held in a variable or written as a string is read as the
-## call builders read it.
+## call builders read it. Without a data frame it is a value, not an equation.
 parametricCovariates <- function(matchedCall, env) {
   expr <- parametricEquation(matchedCall[["parametric"]], env)
   if (is.null(expr)) {
     return(list())
+  }
+  data <- if (!is.null(matchedCall[["data"]])) {
+    eval(matchedCall[["data"]], env)
+  }
+  if (!is.data.frame(data)) {
+    return(structure(list(expr), names = describeOffset(expr)))
   }
   names <- tryCatch(parametricVariables(expr)$covariates, error = function(e) {
     character()

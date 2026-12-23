@@ -190,12 +190,16 @@ test_that("test is said to be unused in bartc's terms", {
   )
 })
 
-test_that("no model leaves out a row for na.action, which is said, and na.fail stops", {
+test_that("no model leaves out a row by itself, which is said, and na.fail stops", {
   skip_if_not_installed("stan4bart")
   skip_if_not_installed("lme4")
-  report <- paste0(
+  passed <- paste0(
     "arguments not used: 'na.action' (no row is left out for a missing ",
     "value; leave rows out with 'subset')"
+  )
+  alone <- paste0(
+    "arguments not used: 'na.action' (one model alone leaves out no row; to ",
+    "leave rows out of the whole analysis, give 'na.action' to 'bartc' itself)"
   )
   argData$g <- factor(rep_len(1:4, argN))
   gaps <- as.matrix(argData["gap"])
@@ -248,7 +252,7 @@ test_that("no model leaves out a row for na.action, which is said, and na.fail s
   )
   adding <- function(expr, ...) as.call(c(as.list(expr), ...))
   quietly <- function(expr) suppressMessages(argFit(expr))
-  check <- function(expr, given, info) {
+  check <- function(expr, given, info, report = alone) {
     plain <- suppressWarnings(quietly(expr))
     warned <- argWarnings(fit <- quietly(adding(expr, given)))
     expect_identical(
@@ -266,7 +270,7 @@ test_that("no model leaves out a row for na.action, which is said, and na.fail s
   }
   routes <- c(bothModels, responseAlone, whole)
   for (name in names(routes)) {
-    check(routes[[name]], alist(na.action = na.omit), name)
+    check(routes[[name]], alist(na.action = na.pass), name, passed)
   }
   for (name in names(c(bothModels, whole))) {
     inList <- alist(args.trt = list(na.action = na.omit))
@@ -349,4 +353,404 @@ test_that("no model leaves out a row for na.action, which is said, and na.fail s
       info = deparse(expr)[1L]
     )
   }
+})
+
+## data with a gap in each variable, each in rows of its own
+naData <- function() {
+  data <- argData[c("x", "f", "z", "y", "amount")]
+  data$x2 <- rev(data$x)
+  data$g <- factor(rep_len(1:4, argN))
+  data$w <- 1 + data$x2^2
+  data$o <- data$x / 10
+  data$s <- 0.5 + data$x2 / 20
+  data$x[1:3] <- NA
+  data$f[4:5] <- NA
+  data$g[6] <- NA
+  data$w[7] <- NA
+  data$o[8] <- NA
+  data$y[9:10] <- NA
+  data$amount[9:10] <- NA
+  data$z[11] <- NA
+  data$s[12] <- NA
+  data$unused <- NA
+  row.names(data) <- paste0("id", seq_len(argN))
+  data
+}
+naRows <- function(data, variables) which(!complete.cases(data[variables]))
+naDraws <- function(fit) {
+  list(
+    extract(fit, "mu.obs", "all"),
+    extract(fit, "mu.cf", "all"),
+    fit$p.score,
+    fit$est,
+    fit$trt,
+    fit$group.by,
+    fit$commonSup.sub,
+    fit$weights,
+    fit$weights.rsp
+  )
+}
+naQuietly <- function(expr, env = parent.frame()) {
+  force(env)
+  suppressMessages(suppressWarnings(argFit(expr, env)))
+}
+
+test_that("na.omit fits the rows that are complete, as removing the others by hand does", {
+  data <- naData()
+  base <- c("y", "z", "x", "f")
+  routes <- alist(
+    bart = bartc(y, z, x + f),
+    outcome = bartc(y, z, x2, method.trt = "none"),
+    confounder = bartc(amount, z, x2 + log(3 + x), method.trt = "none"),
+    glm = bartc(y, z, x + f, method.trt = "glm", weights = w),
+    weights = bartc(y, z, x + f, weights = w, estimand = "att"),
+    weights.rsp = bartc(y, z, x + f, weights.rsp = w),
+    offset.rsp = bartc(y, z, x + f, offset.rsp = o),
+    offset.trt = bartc(y, z, x + f, offset.trt = o),
+    inList = bartc(y, z, x + f, args.trt = list(offset = o)),
+    ofTreatment = bartc(y, z, x + f, offset.rsp = z + o),
+    equations = bartc(y, z, x, args.trt = list(confounders = f)),
+    group = bartc(
+      y,
+      z,
+      x + f,
+      group.by = g,
+      use.ranef = FALSE,
+      group.effects = TRUE
+    ),
+    p.weight = bartc(
+      y,
+      z,
+      x + f,
+      method.rsp = "p.weight",
+      commonSup.rule = "sd"
+    ),
+    ofBCF = bartc(y, z, x + f, method.rsp = "bcf"),
+    crossvalidated = bartc(y, z, x + f, crossvalidate = "trt"),
+    binary = bartc(y > 0, z, x + f),
+    hurdle = bartc(
+      amount,
+      z,
+      x + f,
+      method.trt = "none",
+      family = "hurdle.lognormal"
+    ),
+    factor = bartc(y, factor(z), x + f)
+  )
+  variables <- list(
+    outcome = c("y", "z", "x2"),
+    confounder = c("amount", "z", "x2", "x"),
+    glm = c(base, "w"),
+    weights = c(base, "w"),
+    weights.rsp = c(base, "w"),
+    offset.rsp = c(base, "o"),
+    offset.trt = c(base, "o"),
+    inList = c(base, "o"),
+    ofTreatment = c(base, "o"),
+    group = c(base, "g")
+  )
+  if (requireNamespace("stan4bart", quietly = TRUE)) {
+    routes$varying <- quote(bartc(y, z, x + f, group.by = g))
+    routes$parametric <- quote(bartc(y, z, x, parametric = f + (1 | g)))
+    variables$varying <- variables$parametric <- c(base, "g")
+  }
+  for (name in names(routes)) {
+    read <- if (is.null(variables[[name]])) base else variables[[name]]
+    gone <- naRows(data, read)
+    given <- function(...) naQuietly(as.call(c(as.list(routes[[name]]), ...)))
+    fit <- given(alist(data = data, na.action = na.omit))
+    byHand <- data[-gone, ]
+    expect_identical(
+      naDraws(fit),
+      naDraws(given(alist(data = byHand))),
+      info = name
+    )
+    expect_identical(
+      naDraws(fit),
+      naDraws(given(alist(data = data, subset = complete.cases(data[read])))),
+      info = name
+    )
+    expect_identical(
+      fit$na.action,
+      structure(gone, names = row.names(data)[gone], class = "omit"),
+      info = name
+    )
+  }
+})
+
+test_that("na.omit reads '.', vectors, a matrix and given scores", {
+  data <- naData()
+  read <- c("y", "z", "x", "f")
+  gone <- naRows(data, read)
+  some <- data[read]
+  byHand <- some[-gone, ]
+  expect_identical(
+    naDraws(naQuietly(quote(bartc(y, z, ., data = some, na.action = na.omit)))),
+    naDraws(naQuietly(quote(bartc(y, z, ., data = byHand))))
+  )
+
+  x <- as.matrix(data[c("x", "x2")])
+  gone <- naRows(data, c("y", "z", "x"))
+  whole <- list(y = data$y[-gone], z = data$z[-gone], x = x[-gone, ])
+  values <- function(fit) lapply(naDraws(fit)[1:4], as.vector)
+  byHand <- values(naQuietly(quote(bartc(whole$y, whole$z, whole$x))))
+  for (confounders in alist(x, data[c("x", "x2")])) {
+    fit <- naQuietly(bquote(
+      bartc(data$y, data$z, .(confounders), na.action = "na.omit")
+    ))
+    expect_identical(values(fit), byHand)
+  }
+
+  ## scores count where a model or an average reads them
+  gone <- naRows(data, c("y", "z", "x", "s"))
+  byHand <- data[-gone, ]
+  fit <- naQuietly(quote(
+    bartc(y, z, x, data = data, method.trt = data$s, na.action = na.omit)
+  ))
+  expect_identical(
+    naDraws(fit),
+    naDraws(naQuietly(quote(
+      bartc(y, z, x, data = byHand, method.trt = byHand$s)
+    )))
+  )
+  ## and those that a fit without the same rows keeps can be given back
+  again <- naQuietly(quote(
+    bartc(
+      y,
+      z,
+      x + s,
+      data = data,
+      method.trt = fit$p.score,
+      na.action = na.omit
+    )
+  ))
+  expect_identical(again$p.score, fit$p.score)
+  expect_error(
+    naQuietly(quote(
+      bartc(y, z, x, data = data, method.trt = 1:7 / 8, na.action = na.omit)
+    )),
+    "'method.trt' must have one score for each row"
+  )
+})
+
+test_that("a variable that no model reads leaves out no row, nor does R's option", {
+  data <- naData()
+  gone <- naRows(data, c("y", "z", "x"))
+  for (expr in alist(
+    bartc(y, z, x, data = data),
+    bartc(y, z, x, data = data, method.trt = "none", offset.trt = s),
+    bartc(
+      y,
+      z,
+      x,
+      data = data,
+      method.trt = data$s,
+      p.scoreAsCovariate = FALSE
+    ),
+    bartc(data$y, data$z, data$x, parametric = data$x2)
+  )) {
+    if ("parametric" %in% names(expr)) {
+      skip_if_not_installed("stan4bart")
+    }
+    expr$na.action <- quote(na.omit)
+    expect_identical(as.vector(naQuietly(expr)$na.action), gone)
+  }
+
+  old <- options(na.action = "na.omit")
+  on.exit(options(old))
+  whole <- data[!is.na(data$z), ]
+  fit <- naQuietly(quote(bartc(y, z, x, data = whole)))
+  expect_identical(length(fit$trt), argN - 1L)
+  expect_null(fit$na.action)
+  ## one with nothing to leave out changes nothing
+  given <- naQuietly(quote(bartc(y, z, x, data = argData, na.action = na.omit)))
+  plain <- naQuietly(quote(bartc(y, z, x, data = argData)))
+  expect_identical(naDraws(given), naDraws(plain))
+  expect_null(given$na.action)
+})
+
+test_that("na.exclude gives fitted a place for each row, as bart and glm do", {
+  data <- naData()
+  gone <- naRows(data, c("y", "z", "x"))
+  excluded <- quote(bartc(y, z, x, data = data, na.action = na.exclude))
+  omitted <- quote(bartc(y, z, x, data = data, na.action = na.omit))
+  for (estimand in c("ate", "att")) {
+    excluded$estimand <- omitted$estimand <- estimand
+    padded <- naQuietly(excluded)
+    fit <- naQuietly(omitted)
+    expect_identical(naDraws(padded), naDraws(fit))
+    ## the draws are of the rows fit, as those of bart are
+    expect_identical(extract(padded, "icate"), extract(fit, "icate"))
+    expect_identical(fitted(padded, "cate"), fitted(fit, "cate"))
+    for (type in c("icate", "mu.0", "y.cf", "p.score", "p.weights")) {
+      value <- fitted(padded, type, "all")
+      expect_identical(length(value), argN, info = type)
+      expect_identical(as.vector(which(is.na(value))), gone, info = type)
+      expect_identical(value[-gone], fitted(fit, type, "all"), info = type)
+      value <- fitted(padded, type)
+      rows <- if (estimand == "att") which(data$z == 1) else seq_len(argN)
+      expect_identical(length(value), length(rows), info = type)
+      expect_identical(
+        as.vector(value[rows %not_in% gone]),
+        as.vector(fitted(fit, type)),
+        info = type
+      )
+      expect_true(all(is.na(value[rows %in% gone])), info = type)
+    }
+  }
+
+  ## the places are those of the rows that 'subset' keeps, in its order
+  rows <- c(60:20, 11:1)
+  excluded$subset <- quote(rows)
+  excluded$estimand <- NULL
+  padded <- naQuietly(excluded)
+  ofGLM <- glm(y ~ z + x, data = data, subset = rows, na.action = na.exclude)
+  expect_identical(padded$na.action, ofGLM$na.action)
+  expect_identical(
+    is.na(as.vector(fitted(padded, "icate"))),
+    is.na(as.vector(fitted(ofGLM)))
+  )
+
+  ## a refit keeps them, and the plots read the rows fit
+  padded$commonSup.rule <- "sd"
+  padded <- refit(padded, commonSup.rule = "sd")
+  expect_identical(length(fitted(padded, "icate")), length(rows))
+  pdf(NULL)
+  on.exit(dev.off())
+  expect_warning(plot_indiv(padded), NA)
+  expect_warning(plot_support(padded, "x", "icate"), NA)
+  expect_warning(plot_support(padded, fitted(padded, "icate"), "p.score"), NA)
+})
+
+test_that("the summary and the print say how many rows are left out", {
+  data <- naData()
+  gone <- naRows(data, c("y", "z", "x"))
+  fit <- naQuietly(quote(bartc(y, z, x, data = data, na.action = na.omit)))
+  shown <- capture.output(print(summary(fit)))
+  expect_true(
+    paste("Estimates fit from", argN - length(gone), "total observations") %in%
+      shown
+  )
+  left <- paste0(
+    "  (",
+    length(gone),
+    " observations deleted due to missingness)"
+  )
+  expect_true(left %in% shown)
+  shown <- capture.output(print(naQuietly(quote(
+    bcf(y ~ x, data, treatment = z, na.action = na.omit)
+  ))))
+  expect_true(left %in% shown)
+  whole <- naQuietly(quote(bartc(y, z, x, data = argData)))
+  expect_false(any(grepl("deleted", capture.output(print(summary(whole))))))
+})
+
+test_that("bcf leaves out the rows that miss a value of what it reads", {
+  data <- naData()
+  surfaces <- function(fit) {
+    unclass(fit)[c("mu.hat.obs", "mu.hat.cf", "glue", "sigma", "y", "trt")]
+  }
+  routes <- alist(
+    plain = bcf(y ~ x, treatment = z),
+    dot = bcf(y ~ . - g, treatment = z),
+    all = bcf(y ~ x, treatment = z, p.score = s, weights = w, offset = o)
+  )
+  variables <- list(
+    plain = c("y", "x", "z"),
+    dot = c("x", "f", "z", "y", "g"),
+    all = c("y", "x", "z", "s", "w", "o")
+  )
+  data$unused <- data$amount <- NULL
+  for (name in names(routes)) {
+    from <- if (name == "dot") data[variables$dot] else data
+    gone <- naRows(from, variables[[name]])
+    byHand <- from[-gone, ]
+    given <- function(...) naQuietly(as.call(c(as.list(routes[[name]]), ...)))
+    fit <- given(alist(data = from, na.action = na.exclude))
+    plain <- given(alist(data = byHand))
+    expect_identical(surfaces(fit), surfaces(plain), info = name)
+    expect_identical(length(fitted(fit, "icate")), argN, info = name)
+    expect_identical(which(is.na(residuals(fit))), gone, info = name)
+    expect_identical(residuals(fit)[-gone], residuals(plain), info = name)
+    expect_identical(fitted(fit, "glue"), fitted(plain, "glue"), info = name)
+    expect_identical(
+      length(residuals(given(alist(data = from, na.action = na.omit)))),
+      argN - length(gone),
+      info = name
+    )
+  }
+  x <- as.matrix(data["x"])
+  gone <- naRows(data, c("y", "x", "z"))
+  fit <- naQuietly(quote(
+    bcf(x, data$y, treatment = data$z, na.action = na.omit)
+  ))
+  expect_identical(as.vector(fit$na.action), gone)
+})
+
+test_that("na.action can be another function that leaves rows out", {
+  data <- naData()
+  data$z[11] <- 0
+  complete <- function(d) d[complete.cases(d), , drop = FALSE]
+  filled <- function(d) {
+    d[is.na(d)] <- 0
+    d
+  }
+  fit <- naQuietly(quote(bartc(y, z, x, data = data, na.action = complete)))
+  expect_identical(as.vector(fit$na.action), naRows(data, c("y", "z", "x")))
+  expect_identical(length(fitted(fit, "icate")), argN - length(fit$na.action))
+  ## dbarts's own leaves out a row missing its outcome alone, and pads it
+  fit <- naQuietly(quote(
+    bartc(y, z, x, data = data, na.action = dbarts::na.keepPredictors)
+  ))
+  expect_identical(as.vector(fit$na.action), naRows(data, "y"))
+  expect_identical(length(fitted(fit, "icate")), argN)
+  expect_error(
+    naQuietly(quote(bartc(y, z, x, data = data, na.action = filled))),
+    "must return the data it is given with rows left out and nothing else"
+  )
+  for (what in alist("no.such", 3)) {
+    expect_error(
+      naQuietly(bquote(bartc(y, z, x, data = data, na.action = .(what)))),
+      "no function of that name|must be a function, the name of one, or NULL"
+    )
+  }
+})
+
+test_that("na.omit stops where it leaves no row or one treatment group", {
+  data <- naData()
+  everyRow <- "leaves out every row: .*'unused' is missing in 60 rows"
+  oneGroup <- "leaves only rows where 'z' is 1, and an effect needs both"
+  expect_error(
+    naQuietly(quote(bartc(y, z, unused, data = data, na.action = na.omit))),
+    everyRow
+  )
+  expect_error(
+    naQuietly(quote(bcf(y ~ unused, data, treatment = z, na.action = na.omit))),
+    everyRow
+  )
+  data$x[which(data$z == 0)] <- NA
+  expect_error(
+    naQuietly(quote(bartc(y, z, x, data = data, na.action = na.omit))),
+    oneGroup
+  )
+  expect_error(
+    naQuietly(quote(bcf(y ~ x, data, treatment = z, na.action = na.omit))),
+    oneGroup
+  )
+})
+
+test_that("bcf's response model reads a missing outcome on the rows fit alone", {
+  expect_error(
+    naQuietly(quote(
+      bartc(
+        some,
+        z,
+        x,
+        data = argData,
+        method.rsp = "bcf",
+        subset = !is.na(some)
+      )
+    )),
+    NA
+  )
 })
