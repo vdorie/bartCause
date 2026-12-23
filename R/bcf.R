@@ -839,14 +839,13 @@ bcf <- function(
       readsTreatment <- containsTerm(matchedCall$offset, matchedCall$treatment)
       ## dbarts looks up every name in the offset, so an argument that its value
       ## leaves out counts as read
-      reads <- recorded$reads()
+      unread <- recorded$unread()
       ## the treatment's own name is read at both of its values
       given <- expressionsGiven(
         matchedCall$offset,
         callingEnv,
         c(names(frame), if (readsTreatment) all.vars(matchedCall$treatment)),
-        evaluated = reads$seen,
-        unread = reads$unread
+        unread = unread
       )
       if (readsTreatment) {
         given <- given[-1L]

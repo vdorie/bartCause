@@ -2364,6 +2364,9 @@ test_that("an offset taken from a data frame or a model made with the treatment 
     mapped <- function(values, v, ...) {
       given(sapply(values, function(v) v), ...)
     }
+    fittedDeep <- function(m, ...) given(fitted(m), ...)
+    named <- function(z, ...) given(identity(z), ...)
+    rows <- seq_along(z)
   })
   calls <- alist(
     ofData(full),
@@ -2389,7 +2392,21 @@ test_that("an offset taken from a data frame or a model made with the treatment 
     ofFormula(within(data.frame(off, z), rm(z))),
     ofFormula(subset(full, z < 2)),
     ofFormula(full[full$z == z, ]),
-    formulaDeep(subset(data.frame(z, off), z < 2))
+    formulaDeep(subset(data.frame(z, off), z < 2)),
+    ## a part of a data frame that is one, however it is written
+    ofFormula(data.frame(z, off)[rows, ]),
+    ofFormula(data.frame(z, off)[rows, , drop = FALSE]),
+    ofFormula(data.frame(z, off)[rows, c("z", "off")]),
+    ofFormula(full[full$z == z, , drop = FALSE]),
+    ofFormula(subset(full, z < 2)[rows, ]),
+    ofFormula(transform(full, z = 1 * z)[rows, ]),
+    ofFormula(within(data.frame(off, z), w <- z)[rows, ]),
+    ofFormula(as.data.frame(cbind(off, z))[rows, ]),
+    ofFormula(cbind(data.frame(off), z = z)),
+    formulaDeep(merge(data.frame(rows, off), data.frame(rows, z), sort = TRUE)),
+    fittedDeep(lm(0 * off ~ z)),
+    ## a function's own z, given values that are not the treatment's
+    named(off + 0)
   )
   for (which in names(treatedFits)) {
     env <- treatedFrame(which)
@@ -2405,6 +2422,29 @@ test_that("an offset taken from a data frame or a model made with the treatment 
         100,
         tolerance = 0.05,
         info = paste(which, deparse(expr)[1L])
+      )
+    }
+  }
+})
+
+test_that("a data frame made in a call to a function is the same at both treatments", {
+  define <- quote({
+    column <- function(d, ...) given(d$a, ...)
+    unlisted <- function(d, ...) given(unlist(d, use.names = FALSE), ...)
+    deep <- function(d, ...) unlisted(identity(d), ...)
+  })
+  for (which in names(treatedFits)) {
+    env <- treatedFrame(which)
+    eval(define, env)
+    for (expr in alist(
+      column(data.frame(a = 100 * z + off)),
+      unlisted(data.frame(a = 100 * z + off)),
+      unlisted(data.frame(a = 100 * z + off)[seq_along(z), , drop = FALSE]),
+      deep(data.frame(a = 100 * z + off)[seq_along(z), , drop = FALSE])
+    )) {
+      expect_lt(
+        abs(mean(extract(fitTreated(expr, which, env), "icate"))),
+        5
       )
     }
   }
@@ -2460,6 +2500,9 @@ test_that("an offset of the treatment's values under its name stops through any 
       zz <- z
       asBoth(zz, 100 * zz, ...)
     }
+    named <- function(z, ...) given(identity(z), ...)
+    notNeeded <- function(a, b, ...) given(first(a, b), ...)
+    first <- function(a, b) a
   })
   calls <- alist(
     given(100 * z),
@@ -2487,6 +2530,13 @@ test_that("an offset of the treatment's values under its name stops through any 
     columnDeep(data.frame(a = 100 * z + off)[, j]),
     columnDeep(data.frame(a = 100 * z + off, b = off)[, -2]),
     columnDeep(data.frame(a = 100 * z + off)[, 1, drop = TRUE]),
+    ## and so are the rows of a data frame of one column, a vector
+    columnDeep(data.frame(a = 100 * z + off)[seq_along(z), ]),
+    columnDeep(subset(data.frame(a = 100 * z), z < 2)[seq_along(z), ]),
+    columnDeep(as.data.frame(100 * z + off)[seq_along(z), ]),
+    named(100 * z),
+    ## what cannot be read is taken for the treatment
+    notNeeded(off, stop("not read") + 100 * z),
     given((100 * z)[seq_along(z)]),
     given(sapply(seq_along(off), function(i) 100 * z[i])),
     given(sapply(off, function(o, by = z) 100 * by[1L]) * z),
@@ -2545,6 +2595,9 @@ test_that("looking for the treatment in an offset evaluates no argument that the
       value
     }
     unread <- function(a, b, ...) chosen(TRUE, a, b, ...)
+    first <- function(a, b) a
+    notNeeded <- function(a, b, ...) given(first(a, b), ...)
+    columnDeep <- function(dat, ...) given(first(dat$off), ...)
   })
   for (which in names(treatedFits)) {
     env <- treatedFrame(which)
@@ -2555,6 +2608,12 @@ test_that("looking for the treatment in an offset evaluates no argument that the
       list(quote(given(make("o", 0 * z + off))), "o"),
       list(quote(ofData(make("dat", data.frame(y, z, x1, x2, off)))), "dat"),
       list(quote(asBoth(make("trt", z), off)), "trt"),
+      ## what a function in the offset does not need is left alone
+      list(quote(notNeeded(make("a", off), make("b", x1))), "a"),
+      list(
+        quote(columnDeep(make("dat", data.frame(z, off)[seq_along(z), ]))),
+        "dat"
+      ),
       list(quote(onVectors(make("o", off), make("t", trt))), c("t", "o"))
     )) {
       info <- paste(which, deparse(case[[1L]])[1L])

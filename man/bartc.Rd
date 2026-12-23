@@ -591,9 +591,11 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   the effect. One that reaches the treatment another way, as \code{100 * d$z}
   does with \code{data = d, treatment = z}, is a plain vector, the same at both
   treatments, and so is a column of \code{data}, or a vector or a list held in
-  a variable, whatever it was computed from. The effect then leaves out what the
-  offset adds. That is right for a follow-up time set by the treatment, and not
-  for a known part of the effect, so \code{bartc} warns where such an offset has
+  a variable, whatever it was computed from. So is what an offset takes from a
+  data frame or a fitted model made in the call to a function that calls
+  \code{bartc}, as in \code{f(data.frame(a = 2 * z))}. The effect then leaves out
+  what the offset adds. That is right for a follow-up time set by the treatment,
+  and not for a known part of the effect, so \code{bartc} warns where such an offset has
   one value for all the treated rows and another for all the untreated. An offset
   that also varies within a group, such as a held \code{2 * z + 0.1 * x1}, gives
   no warning. The warning has class \code{bartCauseHeldOffsetWarning}, which
