@@ -313,7 +313,22 @@ plot_support <- function(
     callingEnv <- parent.frame(1L)
 
     val <- NULL
-    if (is.character(var) && startsWith(var, "pca.")) {
+    if (is.numeric(var) && length(var) > 1L) {
+      ## one value for each row, or for each of 'sample', with or without
+      ## places for the rows that na.exclude left out
+      ofAll <- padFitRows(seq_along(x$trt), x, "all")
+      ofSample <- padFitRows(seq_len(sum(subset)), x, sample)
+      val <- if (length(var) == length(ofAll)) {
+        var[!is.na(ofAll)][subset]
+      } else if (length(var) == length(x$trt)) {
+        var[subset]
+      } else if (length(var) == length(ofSample)) {
+        var[!is.na(ofSample)]
+      } else {
+        var
+      }
+      if (is.null(lab)) lab <- "given vector"
+    } else if (is.character(var) && startsWith(var, "pca.")) {
       if (is.null(callingEnv$x.rot)) {
         ## a row missing a predictor has no score on the components, which
         ## are those of the complete rows, and is left out of the plot
@@ -386,16 +401,9 @@ plot_support <- function(
       val <- y.rsp[subset]
       if (is.null(lab)) lab <- expression(y(z))
     } else if (is.numeric(var)) {
-      if (length(var) == 1L) {
-        var <- as.integer(round(var, 0))
-        val <- x.matrix[, var]
-        if (is.null(lab)) lab <- colnames(x.matrix)[var]
-      } else {
-        ## one as fitted gives it has a place for each row na.exclude left out
-        at <- padFitRows(seq_len(sum(subset)), x, sample)
-        val <- if (length(var) == length(at)) var[!is.na(at)] else var
-        if (is.null(lab)) lab <- "given vector"
-      }
+      var <- as.integer(round(var, 0))
+      val <- x.matrix[, var]
+      if (is.null(lab)) lab <- colnames(x.matrix)[var]
     } else if (is.character(var)) {
       if (var %not_in% colnames(x.matrix)) {
         stop("unrecognized variable '", var, "'")
@@ -437,7 +445,7 @@ plot_support <- function(
     )
   }
 
-  if (xvar == "css") {
+  if (identical(xvar, "css")) {
     cut <- with(
       x,
       getCommonSupportCutoff(
@@ -487,7 +495,7 @@ plot_support <- function(
       )
     }
   }
-  if (yvar == "css") {
+  if (identical(yvar, "css")) {
     cut <- with(
       x,
       getCommonSupportCutoff(

@@ -333,6 +333,16 @@
             an error about the number of rows. \code{na.fail} now stops where
             a variable of a model is missing. The default still keeps the
             rows.
+      \item A confounder that is not a column of \code{data} can be used with
+            \code{subset} or \code{na.action}, or where a response is
+            missing. With \code{subset}, the default \code{method.trt} stopped
+            with \dQuote{replacement has 70 rows, data has 80}.
+      \item A treatment given beside \code{data} as a matrix of one column,
+            as in \code{cbind(z)}, is fit as the vector it holds, where it
+            stopped.
+      \item \code{plot_support} takes a vector for \code{xvar} or
+            \code{yvar}, as its help says, where it stopped with
+            \dQuote{the condition has length > 1}.
       \item \code{bcf} and \code{bartc(method.rsp = "bcf")} refuse
             \code{k}, which a Bayesian causal forest does not have: its
             forests' prior size is set with \code{sd.control} and

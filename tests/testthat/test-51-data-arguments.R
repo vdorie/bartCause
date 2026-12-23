@@ -618,8 +618,11 @@ test_that("na.exclude gives fitted a place for each row, as bart and glm do", {
   pdf(NULL)
   on.exit(dev.off())
   expect_warning(plot_indiv(padded), NA)
-  expect_warning(plot_support(padded, "x", "icate"), NA)
-  expect_warning(plot_support(padded, fitted(padded, "icate"), "p.score"), NA)
+  expect_warning(plot_support(padded, xvar = "x", yvar = "icate"), NA)
+  expect_warning(
+    plot_support(padded, xvar = fitted(padded, "icate"), yvar = "p.score"),
+    NA
+  )
 })
 
 test_that("the summary and the print say how many rows are left out", {
@@ -753,4 +756,317 @@ test_that("bcf's response model reads a missing outcome on the rows fit alone", 
     )),
     NA
   )
+})
+
+test_that("na.action reads every variable, also where two print alike", {
+  data <- naData()
+  data$z[11] <- 0
+  gone <- naRows(data, c("y", "z", "x"))
+  whole <- data[-gone, ]
+  values <- function(fit) lapply(naDraws(fit)[1:5], as.vector)
+
+  ## values, which do.call puts in the call, have no names to tell them apart
+  given <- function(data, fn = bartc, ...) {
+    do.call(fn, c(list(data$y, data$z, data$x, ...), argSmall))
+  }
+  for (variable in c("x", "z", "y")) {
+    one <- argData
+    one[[variable]][1:3] <- NA
+    fit <- suppressMessages(given(one, na.action = na.omit))
+    expect_identical(as.vector(fit$na.action), 1:3, info = variable)
+    expect_identical(
+      values(fit),
+      values(suppressMessages(given(argData[-(1:3), ]))),
+      info = variable
+    )
+  }
+  fit <- suppressMessages(given(data, na.action = na.omit))
+  expect_identical(values(fit), values(suppressMessages(given(whole))))
+  expect_error(
+    given(data[-(9:10), ], na.action = na.fail),
+    "'confounders' is missing in 3 rows"
+  )
+  onBCF <- function(data, ...) {
+    x <- as.matrix(data["x"])
+    fit <- do.call(bcf, c(list(x, data$y, treatment = data$z, ...), argSmall))
+    unclass(fit)[c("mu.hat.obs", "mu.hat.cf", "sigma", "y", "trt")]
+  }
+  expect_identical(onBCF(data, na.action = na.omit), onBCF(whole))
+
+  ## a message cuts a long expression short
+  long <- paste0(strrep("long.name.of.a.confounder.", 3L), c("one", "two"))
+  data[long] <- data[c("x2", "x")]
+  whole[long] <- whole[c("x2", "x")]
+  long <- lapply(long, as.name)
+  sum <- call("+", call("abs", long[[1L]]), call("abs", long[[2L]]))
+  formula <- call("~", quote(y), sum)
+  for (expr in list(
+    bquote(bartc(y, z, .(sum))),
+    bquote(bcf(.(formula), treatment = z))
+  )) {
+    fitOn <- function(...) naQuietly(as.call(c(as.list(expr), ...)))
+    fit <- fitOn(alist(data = data, na.action = na.omit))
+    expect_identical(as.vector(fit$na.action), gone)
+    expect_identical(
+      as.vector(extract(fit, "mu.cf")),
+      as.vector(extract(fitOn(alist(data = whole)), "mu.cf"))
+    )
+    expect_error(
+      fitOn(alist(data = data, subset = !is.na(y), na.action = na.fail)),
+      "na.fail allows no missing value, and .* is missing in 3 rows"
+    )
+  }
+})
+
+test_that("a treatment that is a matrix of one column is fit as its vector", {
+  data <- naData()
+  gone <- naRows(data, c("y", "z", "x"))
+  whole <- data[-gone, ]
+  values <- function(fit) lapply(naDraws(fit)[1:5], as.vector)
+  for (method in c("bart", "bcf")) {
+    fit <- naQuietly(quote(
+      bartc(
+        y,
+        cbind(z),
+        x,
+        data = data,
+        method.rsp = method,
+        na.action = na.omit
+      )
+    ))
+    byHand <- naQuietly(quote(
+      bartc(y, z, x, data = whole, method.rsp = method)
+    ))
+    expect_identical(as.vector(fit$na.action), gone, info = method)
+    expect_identical(values(fit), values(byHand), info = method)
+  }
+  byHand <- naQuietly(quote(
+    bartc(whole$y, whole$z, whole$x, estimand = "att")
+  ))
+  for (treatment in alist(cbind(data$z), data["z"])) {
+    fit <- naQuietly(bquote(
+      bartc(
+        data$y,
+        .(treatment),
+        data$x,
+        estimand = "att",
+        na.action = na.exclude
+      )
+    ))
+    expect_identical(values(fit), values(byHand))
+    expect_identical(fit$trt.excluded, as.numeric(data$z[gone]))
+    expect_identical(length(fitted(fit, "icate")), sum(data$z, na.rm = TRUE))
+  }
+  expect_error(
+    naQuietly(quote(
+      bartc(whole$y, cbind(whole$z), whole$x2 / whole$w, na.action = na.fail)
+    )),
+    "is missing in 1 row"
+  )
+})
+
+test_that("a response of more than one column is refused as it is without na.omit", {
+  skip_if_not_installed("survival")
+  data <- naData()
+  data$time <- exp(data$x2)
+  for (expr in alist(
+    bartc(survival::Surv(time, z), z, x2, data = data),
+    bartc(cbind(y, x2), z, x2, data = data)
+  )) {
+    expr$na.action <- quote(na.omit)
+    expect_error(
+      naQuietly(expr),
+      "bartc takes a response of one column, and .* has 2 columns"
+    )
+  }
+})
+
+test_that("a confounder that is not in 'data' is cut to the rows modeled", {
+  data <- argData[c("y", "z", "f")]
+  whole <- argData
+  beside <- argData$x
+  gaps <- argData$gap
+  rows <- c(60:20, 11:1)
+  missing <- data
+  missing$y[4:6] <- NA
+  wholeMissing <- whole
+  wholeMissing$y[4:6] <- NA
+  values <- function(fit) lapply(naDraws(fit)[1:5], as.vector)
+  pairs <- list(
+    alist(
+      bartc(y, z, beside, data = data, subset = rows),
+      bartc(y, z, x, data = whole[rows, ])
+    ),
+    alist(
+      bartc(y, z, beside, data = data, subset = argN:1, method.trt = "none"),
+      bartc(y, z, x, data = whole[argN:1, ], method.trt = "none")
+    ),
+    alist(
+      bartc(y, z, gaps, data = data, na.action = na.omit),
+      bartc(y, z, x, data = whole[-(1:3), ])
+    ),
+    alist(
+      bartc(y, z, beside, data = missing),
+      bartc(y, z, x, data = wholeMissing)
+    )
+  )
+  if (requireNamespace("stan4bart", quietly = TRUE)) {
+    pairs <- c(
+      pairs,
+      list(alist(
+        bartc(y, z, beside, data = missing, group.by = f),
+        bartc(y, z, x, data = wholeMissing, group.by = f)
+      ))
+    )
+  }
+  for (pair in pairs) {
+    expect_identical(
+      values(naQuietly(pair[[1L]])),
+      values(naQuietly(pair[[2L]])),
+      info = deparse(pair[[1L]])[1L]
+    )
+  }
+})
+
+test_that("na.action and subset together leave the rows that both keep, in order", {
+  data <- naData()
+  rows <- c(60:20, 11:1)
+  kept <- rows[rows %not_in% naRows(data, c("y", "z", "x"))]
+  whole <- data[kept, ]
+  surfaces <- function(fit) {
+    fit <- unclass(fit)[c("mu.hat.obs", "mu.hat.cf", "sigma", "y", "trt")]
+    lapply(fit, as.vector)
+  }
+  values <- function(fit) lapply(naDraws(fit)[1:5], as.vector)
+  x <- as.matrix(data[c("x", "x2")])
+  wholeX <- x[kept, ]
+
+  fit <- naQuietly(quote(
+    bcf(
+      y ~ x,
+      data,
+      treatment = z,
+      weights = 1 + x2^2,
+      subset = rows,
+      na.action = na.exclude
+    )
+  ))
+  byHand <- naQuietly(quote(
+    bcf(y ~ x, whole, treatment = z, weights = 1 + x2^2)
+  ))
+  expect_identical(surfaces(fit), surfaces(byHand))
+  expect_identical(
+    as.vector(residuals(fit)[rows %in% kept]),
+    as.vector(residuals(byHand))
+  )
+  expect_identical(length(residuals(fit)), length(rows))
+  expect_identical(
+    surfaces(naQuietly(quote(
+      bcf(x, data$y, treatment = data$z, subset = rows, na.action = na.omit)
+    ))),
+    surfaces(naQuietly(quote(bcf(wholeX, whole$y, treatment = whole$z))))
+  )
+  expect_identical(
+    values(naQuietly(quote(
+      bartc(data$y, data$z, x, subset = rows, na.action = na.omit)
+    ))),
+    values(naQuietly(quote(bartc(whole$y, whole$z, wholeX))))
+  )
+
+  data$z[11] <- 1
+  kept <- rows[rows %not_in% naRows(data, c("y", "z", "x"))]
+  whole <- data[kept, ]
+  for (estimand in c("att", "atc")) {
+    fit <- naQuietly(quote(
+      bartc(
+        y,
+        z,
+        x,
+        data = data,
+        subset = rows,
+        estimand = estimand,
+        na.action = na.exclude
+      )
+    ))
+    byHand <- naQuietly(quote(
+      bartc(y, z, x, data = whole, estimand = estimand)
+    ))
+    expect_identical(values(fit), values(byHand))
+    group <- rows[data$z[rows] == (estimand == "att")]
+    effects <- fitted(fit, "icate")
+    expect_identical(is.na(as.vector(effects)), group %not_in% kept)
+    expect_identical(
+      as.vector(effects[group %in% kept]),
+      as.vector(fitted(byHand, "icate"))
+    )
+  }
+})
+
+test_that("weights that args.trt gives a glm count for na.omit", {
+  data <- naData()
+  whole <- data[-naRows(data, c("y", "z", "x", "w")), ]
+  routes <- alist(
+    bartc(y, z, x, method.trt = "glm", args.trt = list(weights = w)),
+    bartc(y, z, x, method.trt = "glm", args.trt = held)
+  )
+  for (route in routes) {
+    held <- list(weights = data$w)
+    fit <- naQuietly(as.call(c(
+      as.list(route),
+      alist(data = data, na.action = na.omit)
+    )))
+    held <- list(weights = whole$w)
+    byHand <- naQuietly(as.call(c(as.list(route), alist(data = whole))))
+    expect_identical(naDraws(fit), naDraws(byHand))
+  }
+})
+
+test_that("plot_support takes a vector with a place for each row na.exclude left out", {
+  data <- naData()
+  data$z[11] <- 1
+  whole <- data[-naRows(data, c("y", "z", "x")), ]
+  plotted <- function(data, estimand, onX, ofGroup) {
+    fit <- naQuietly(quote(
+      bartc(
+        y,
+        z,
+        x + x2,
+        data = data,
+        estimand = estimand,
+        commonSup.rule = "sd",
+        na.action = na.exclude
+      )
+    ))
+    given <- data$x2 + 10
+    if (ofGroup) {
+      given <- given[data$z == 1]
+    }
+    if (onX) {
+      plot_support(fit, xvar = given, yvar = "x2")
+    } else {
+      plot_support(fit, xvar = "x2", yvar = given)
+    }
+    ## the points as they were drawn, the first call to draw any
+    drawn <- lapply(recordPlot()[[1L]], function(call) call[[2L]])
+    drawn <- Filter(
+      function(args) length(args) > 1L && is.list(args[[2L]]),
+      drawn
+    )
+    as.vector(drawn[[1L]][[2L]][[if (onX) "x" else "y"]])
+  }
+  pdf(NULL)
+  on.exit(dev.off())
+  dev.control("enable")
+  for (estimand in c("ate", "att")) {
+    expected <- whole$x2 + 10
+    if (estimand == "att") {
+      expected <- expected[whole$z == 1]
+    }
+    for (onX in c(TRUE, FALSE)) {
+      for (ofGroup in unique(c(FALSE, estimand == "att"))) {
+        expect_equal(plotted(data, estimand, onX, ofGroup), expected)
+        expect_equal(plotted(whole, estimand, onX, ofGroup), expected)
+      }
+    }
+  }
 })

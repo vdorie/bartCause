@@ -978,12 +978,15 @@ bcfRowsLeftOut <- function(call, env, outcome) {
   } else {
     normalizeBCFSubset(evalAhead(call[["subset"]], data, env), n, rowNames)
   }
+  others <- c("p.score", "weights", "offset")
   exprs <- c(
-    list(outcome),
+    structure(list(outcome), names = variableLabel(outcome, "data")),
     modelVariables(call, env, TRUE),
-    lapply(c("p.score", "weights", "offset"), function(name) call[[name]])
+    structure(
+      lapply(others, function(name) call[[name]]),
+      names = paste0("'", others, "'")
+    )
   )
-  names(exprs) <- vapply(exprs, describeOffset, "")
   exprs <- exprs[!vapply(exprs, is.null, NA)]
   omitted <- rowsWithMissingLeftOut(
     action,

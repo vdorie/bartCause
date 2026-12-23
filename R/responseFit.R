@@ -47,9 +47,16 @@ treatmentAsColumn <- function(call, env, treatmentName) {
     e
   }
   formula <- call[[2L]]
-  dataValue[[columnName]] <- eval(treatment, dataValue, environment(formula))
+  dataValue[[columnName]] <- oneColumn(
+    eval(treatment, dataValue, environment(formula))
+  )
   formula[[3L]] <- replace(formula[[3L]])
   call[[2L]] <- formula
+  c(withData(call, env, dataValue), name = columnName)
+}
+
+## 'call' reading 'dataValue' as its data, by a name bound in a child of 'env'
+withData <- function(call, env, dataValue) {
   dataEnv <- new.env(parent = env)
   dataName <- "data"
   while (dataName %in% c(names(dataValue), all.vars(call))) {
@@ -57,7 +64,33 @@ treatmentAsColumn <- function(call, env, treatmentName) {
   }
   dataEnv[[dataName]] <- dataValue
   call$data <- as.symbol(dataName)
-  list(call = call, env = dataEnv, name = columnName)
+  list(call = call, env = dataEnv)
+}
+
+## A fit's call whose data has a column for each predictor that is not in
+## 'data' but beside it, one value for each row, and the environment to read it
+## in; NULL where there is none. The test rows are cut and repeated from the
+## data's rows, and dbarts holds a predictor from beside the data as the values
+## it had in training, which are then of other rows.
+withVariablesBesideData <- function(call, env) {
+  formula <- call[[2L]]
+  data <- eval(call$data, envir = env)
+  beside <- mget(
+    setdiff(all.vars(formula[[3L]]), names(data)),
+    envir = environment(formula),
+    ifnotfound = list(NULL),
+    inherits = TRUE
+  )
+  ofRows <- vapply(
+    beside,
+    function(x) !is.function(x) && !is.null(x) && NROW(x) == nrow(data),
+    NA
+  )
+  if (!any(ofRows)) {
+    return(NULL)
+  }
+  data[names(beside)[ofRows]] <- beside[ofRows]
+  withData(call, env, data)
 }
 
 getStan4BartResponseFit <- function(
@@ -234,6 +267,12 @@ getStan4BartResponseFit <- function(
     ## the counterfactual its 'treatment' argument would give; as on the dbarts
     ## route, the test rows are every row modeled with the treatment flipped,
     ## then the rows with a missing response at the treatment they got
+    withColumns <- withVariablesBesideData(stan4bartCall, evalEnv)
+    if (!is.null(withColumns)) {
+      stan4bartCall <- withColumns$call
+      evalEnv <- withColumns$env
+      dataValue <- eval(stan4bartCall$data, envir = evalEnv)
+    }
     modeled <- dataValue[rows, , drop = FALSE]
     flipped <- modeled
     flipped[[treatmentName]] <- otherTreatment(modeled[[treatmentName]])
@@ -480,6 +519,14 @@ getBartResponseFit <- function(
   ## treatment and the draws are
   callSubset <- normalizeBCFSubset(callSubset, n, rownames(dataValue))
   missingRows <- missingRows[callSubset]
+  if (any(missingRows) || !identical(callSubset, seq_len(n))) {
+    withColumns <- withVariablesBesideData(dbartsDataCall, evalEnv)
+    if (!is.null(withColumns)) {
+      dbartsDataCall <- withColumns$call
+      evalEnv <- withColumns$env
+      dataValue <- eval(dbartsDataCall$data, envir = evalEnv)
+    }
+  }
   n <- length(callSubset)
   if (any(missingRows)) {
     dbartsDataCall$subset <- callSubset[!missingRows]
@@ -841,7 +888,17 @@ getBCFResponseFit <- function(
   }
 
   ## the full-length treatment, which the basis is built from before it is subset
-  z <- as.vector(eval(str2lang(treatmentName), responseFrame, evalEnv))
+  z <- eval(str2lang(treatmentName), responseFrame, evalEnv)
+  ## the design names a column of a matrix for the matrix and the column both
+  if (!is.null(dim(z))) {
+    asColumn <- treatmentAsColumn(dbartsDataCall, evalEnv, treatmentName)
+    if (!is.null(asColumn)) {
+      dbartsDataCall <- asColumn$call
+      evalEnv <- asColumn$env
+      treatmentName <- asColumn$name
+    }
+  }
+  z <- as.vector(oneColumn(z))
 
   fitArgs <- list(...)
   if (is.null(fitArgs[["n.chains"]])) {

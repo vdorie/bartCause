@@ -515,6 +515,18 @@ subsetDroppingMissing <- function(subset) {
   subset
 }
 
+## A treatment given as a matrix or a data frame of one column, as the vector
+## it holds; anything else as it is.
+oneColumn <- function(z) {
+  if (is.data.frame(z) && length(z) == 1L) {
+    z[[1L]]
+  } else if (is.atomic(z) && !is.null(dim(z)) && NCOL(z) == 1L) {
+    as.vector(z)
+  } else {
+    z
+  }
+}
+
 ## The treatment as written, with the number of rows of the data and the
 ## positions 'subset' keeps (every row without one), or NULL where it cannot be
 ## read as one value for each row (the fits then find any problem with it).
@@ -526,7 +538,7 @@ treatmentAndRows <- function(matchedCall, env) {
       } else {
         NULL
       }
-      z <- eval(matchedCall[["treatment"]], data, env)
+      z <- oneColumn(eval(matchedCall[["treatment"]], data, env))
       if (!is.null(dim(z))) {
         return(NULL)
       }
@@ -966,7 +978,7 @@ withPropensityEquation <- function(call, env, treatment) {
 
 ## For each of 'exprs', a named list of expressions read within data first,
 ## the number of rows 'subset' keeps where its value is missing, those with
-## none left out. A value that cannot be read as one for each row of the data
+## none left out. The names are for messages alone, and two can be the same. A value that cannot be read as one for each row of the data
 ## is left to the fits.
 missingCounts <- function(exprs, matchedCall, env) {
   counts <- integer()
@@ -981,8 +993,9 @@ missingCounts <- function(exprs, matchedCall, env) {
     if (!is.null(matchedCall[["data"]])) eval(matchedCall[["data"]], env),
     error = function(e) NULL
   )
-  for (name in names(exprs)) {
-    value <- tryCatch(eval(exprs[[name]], data, env), error = function(e) NULL)
+  exprs <- exprs[!duplicated(exprs)]
+  for (i in seq_along(exprs)) {
+    value <- tryCatch(eval(exprs[[i]], data, env), error = function(e) NULL)
     if (is.null(value) || is.function(value) || NROW(value) != read$n) {
       next
     }
@@ -991,7 +1004,10 @@ missingCounts <- function(exprs, matchedCall, env) {
     } else {
       rowSums(is.na(as.matrix(value))) > 0
     }
-    if (any(missing[read$rows])) counts[name] <- sum(missing[read$rows])
+    if (any(missing[read$rows])) {
+      count <- sum(missing[read$rows])
+      counts <- c(counts, structure(count, names = names(exprs)[i]))
+    }
   }
   counts
 }
@@ -1009,7 +1025,7 @@ parametricCovariates <- function(matchedCall, env) {
     eval(matchedCall[["data"]], env)
   }
   if (!is.data.frame(data)) {
-    return(structure(list(expr), names = describeOffset(expr)))
+    return(structure(list(expr), names = variableLabel(expr, "parametric")))
   }
   names <- tryCatch(parametricVariables(expr)$covariates, error = function(e) {
     character()

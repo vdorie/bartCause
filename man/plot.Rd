@@ -138,7 +138,9 @@ plot_support(x, main = "Common Support Scatterplot",
     \code{"p.weight"}; they are normalized to sum to one over all observations in each draw,
     see \code{\link{extract}} for when fewer are shown.
   \item predictor columns - Given by name or number.
-  \item supplied vector - Any vector of length equal to the number of observations.
+  \item supplied vector - Any numeric vector with one value for each observation, or for each of those in
+    \code{sample}. After \code{na.action = na.exclude} it can also have a value for each row left out, as
+    what \code{fitted} gives does.
 }
 }
 \value{

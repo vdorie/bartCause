@@ -1256,28 +1256,48 @@ modelVariables <- function(call, env, outcome) {
     names(given) %in% c("formula", "confounders", "parametric")
   ]
   equations <- equations[!vapply(equations, is.null, NA)]
-  ofEquations <- lapply(unname(equations), function(expr) {
-    expr <- parametricEquation(expr, env)
+  labeled <- function(exprs, argument) {
+    labels <- vapply(exprs, variableLabel, "", argument, USE.NAMES = FALSE)
+    structure(exprs, names = labels)
+  }
+  ofEquations <- lapply(names(equations), function(argument) {
+    expr <- parametricEquation(equations[[argument]], env)
     if (!is.language(expr)) {
-      return(list(expr))
+      return(labeled(list(expr), argument))
     }
     isFormula <- is.call(expr) && identical(expr[[1L]], quote(`~`))
     ## without a data frame an argument of bartc's is its value, not a sum of
     ## terms
     if (!isFormula && !is.data.frame(data)) {
-      return(list(expr))
+      return(labeled(list(expr), argument))
     }
     equation <- eval(
       if (isFormula) expr else call("~", withoutBars(expr)),
       env
     )
-    as.list(attr(stats::terms(equation, data = data), "variables"))[-1L]
+    labeled(
+      as.list(attr(stats::terms(equation, data = data), "variables"))[-1L],
+      argument
+    )
   })
-  variables <- c(
-    unname(given[names(given) %in% columns]),
-    unlist(ofEquations, recursive = FALSE)
+  ofColumns <- lapply(
+    intersect(names(given), columns),
+    function(argument) labeled(given[argument], argument)
   )
-  structure(variables, names = vapply(variables, describeOffset, ""))
+  unlist(c(ofColumns, ofEquations), recursive = FALSE)
+}
+
+## What a message calls the variable that 'expr' reads: a variable's name in
+## full, any other expression as describeOffset has it, and a value, which has
+## no name, by the 'argument' it was given as.
+variableLabel <- function(expr, argument) {
+  if (is.symbol(expr)) {
+    paste0("'", as.character(expr), "'")
+  } else if (is.language(expr)) {
+    describeOffset(expr)
+  } else {
+    paste0("'", argument, "'")
+  }
 }
 
 ## What bartc's '...' carries for the response method it was asked for -

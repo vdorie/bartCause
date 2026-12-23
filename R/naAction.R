@@ -36,18 +36,22 @@ naActionLeavingOut <- function(expr, env) {
   action
 }
 
-## The columns of 'value', named for 'label', that have one value for each of
-## the 'n' rows of the data, cut to 'rows': those of a data frame or a list one
-## by one, a matrix as it is. A value of any other length is left to the fits.
-columnsOnRows <- function(value, label, n, rows) {
+## The columns of 'value' that have one value for each of the 'n' rows of the
+## data, cut to 'rows': those of a data frame or a list one by one, a matrix as
+## it is. A value of any other length is left to the fits.
+columnsOnRows <- function(value, n, rows) {
   if (is.data.frame(value) || (is.list(value) && !is.object(value))) {
-    found <- lapply(unname(as.list(value)), columnsOnRows, label, n, rows)
+    found <- lapply(unname(as.list(value)), columnsOnRows, n, rows)
     return(unlist(found, recursive = FALSE))
   }
   if (is.null(value) || is.function(value) || NROW(value) != n) {
     return(list())
   }
   column <- if (length(dim(value)) == 2L) {
+    ## a class can read missing values of its own by row, as that of Surv does
+    if (is.atomic(value)) {
+      value <- unclass(value)
+    }
     value[rows, , drop = FALSE]
   } else {
     value[rows]
@@ -56,7 +60,7 @@ columnsOnRows <- function(value, label, n, rows) {
   if (!is.atomic(column)) {
     column <- ifelse(rowSums(is.na(as.matrix(column))) > 0, NA_real_, 0)
   }
-  structure(list(column), names = label)
+  list(column)
 }
 
 ## The rows that 'action' leaves out of 'columns', a list with the outcome
@@ -68,7 +72,7 @@ rowsLeftOut <- function(action, columns, rowNames) {
   ids <- paste0("row", seq_len(n))
   frame <- structure(
     columns,
-    names = make.unique(names(columns)),
+    names = paste0("variable", seq_along(columns)),
     row.names = ids,
     class = "data.frame"
   )
@@ -106,9 +110,10 @@ rowsLeftOut <- function(action, columns, rowNames) {
 }
 
 ## The rows of 'rows', positions in the 'n' rows of the data, that 'action'
-## leaves out for the values of 'exprs', a named list of expressions with the
-## outcome's first, read within data first, and of 'given', a named list of
-## values on 'rows' already; the record of rowsLeftOut. Stops where no row is
+## leaves out for the values of 'exprs', a list of expressions with the
+## outcome's first, read within data first, and of 'given', a list of values on
+## 'rows' already; the record of rowsLeftOut. The names of both are for
+## messages alone, and two variables can share one. Stops where no row is
 ## left, or only rows of one treatment, 'z' being the treatment on 'rows' and
 ## 'treatment' its expression.
 rowsWithMissingLeftOut <- function(
@@ -126,15 +131,13 @@ rowsWithMissingLeftOut <- function(
   if (length(rows) == 0L) {
     return(NULL)
   }
-  read <- lapply(names(exprs), function(name) {
+  read <- lapply(exprs, function(expr) {
     ## one that cannot be read is the fits' to report
-    value <- tryCatch(
-      evalAhead(exprs[[name]], data, env),
-      error = function(e) NULL
-    )
-    columnsOnRows(value, name, n, rows)
+    value <- tryCatch(evalAhead(expr, data, env), error = function(e) NULL)
+    columnsOnRows(value, n, rows)
   })
-  columns <- c(unlist(read, recursive = FALSE), given)
+  read <- c(read, lapply(given, list))
+  columns <- unlist(unname(read), recursive = FALSE)
   if (length(columns) == 0L) {
     return(NULL)
   }
@@ -144,7 +147,7 @@ rowsWithMissingLeftOut <- function(
   }
 
   missing <- vapply(
-    split(columns, factor(names(columns), unique(names(columns)))),
+    read,
     function(columns) {
       sum(Reduce(
         `|`,
@@ -154,7 +157,8 @@ rowsWithMissingLeftOut <- function(
           } else {
             rowSums(is.na(column)) > 0
           }
-        })
+        }),
+        logical(length(rows))
       ))
     },
     0L
@@ -169,7 +173,7 @@ rowsWithMissingLeftOut <- function(
   if (length(values) > 1L && length(left) == 1L && !is.na(left)) {
     stop(
       "'na.action' leaves only rows where ",
-      describeOffset(treatment),
+      variableLabel(treatment, "treatment"),
       " is ",
       left,
       ", and an effect needs both treatment groups",
@@ -225,7 +229,7 @@ withRowsLeftOut <- function(
           rowNames
         )
       }
-      z <- evalAhead(matchedCall[["treatment"]], data, env)
+      z <- oneColumn(evalAhead(matchedCall[["treatment"]], data, env))
       if (NROW(z) != n || !is.null(dim(z))) NULL else list(z = z[rows])
     },
     error = function(e) NULL
@@ -245,7 +249,7 @@ withRowsLeftOut <- function(
   }
   ofResponse <- callOf("args.rsp", args.rsp, "offset.rsp")
   outcome <- list(matchedCall[["response"]])
-  names(outcome) <- describeOffset(outcome[[1L]])
+  names(outcome) <- variableLabel(outcome[[1L]], "response")
   exprs <- c(
     outcome,
     modelVariables(ofResponse, env, TRUE),
