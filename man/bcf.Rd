@@ -189,7 +189,8 @@ bcf(formula, data, subset, weights, offset,
     Additional arguments passed to \code{\link[dbarts]{dbarts}} or
     \code{\link[dbarts]{dbartsControl}}, such as \code{family} or
     \code{n.thin}, or \code{factors}, how \code{\link[dbarts]{dbarts}} reads a
-    factor; \code{na.action} is not used, with a warning, but
+    factor. \code{na.action = na.omit} or \code{na.exclude} leaves out the
+    rows with a missing value (see \sQuote{Missing values} below), and
     \code{na.fail} stops where a variable of the model is missing. Unlike
     \code{mu.interactions}/\code{tau.interactions}/
     \code{tau.blocks} above, anything passed through \code{\dots} is
@@ -232,6 +233,18 @@ bcf(formula, data, subset, weights, offset,
   \code{"tau"}, \code{"glue"} and \code{"icate"} remain on the latent scale.
   A binary fit has no \code{sigma} or \code{first.sigma} element at all.
 
+  \strong{Missing values.} By default a row missing a confounder is kept, the
+  trees routing its missing value, and a missing response stops. With
+  \code{na.action = na.omit}, a row that is missing the response, the
+  treatment, a confounder, \code{p.score}, a weight or an offset is removed
+  before anything is fit, after \code{subset}, so an average of the effects is
+  over the complete rows. \code{na.exclude} fits the same rows, and
+  \code{fitted} and \code{residuals} then have a value for each row that
+  \code{subset} keeps, \code{NA} for the rows left out. \code{extract} gives the
+  draws of the rows fit. Another function that returns the data frame it is
+  given with rows left out can be used too. R's option \code{na.action} is not
+  read.
+
   \code{fitted} returns posterior means and \code{extract} the draws. The types
   are:
 
@@ -273,8 +286,8 @@ bcf(formula, data, subset, weights, offset,
   need per-forest saved-tree replay, which \code{dbarts} does not expose, and
   the blended test surface they would be combined through is refused by the
   sampler at creation. For the same reason a missing response cannot be
-  recovered, so one is refused rather than dropped. Crossvalidation is refused:
-  the crossvalidation engine has no multi-forest form. A varying intercept
+  recovered, so one is refused; \code{na.action = na.omit} leaves its row out.
+  Crossvalidation is refused: the crossvalidation engine has no multi-forest form. A varying intercept
   (\code{group.by} with \code{use.ranef = TRUE} through \code{\link{bartc}}) and
   semiparametric \code{parametric} equations are both fit by \code{stan4bart},
   which has no multi-forest form, so they are refused.
@@ -318,7 +331,11 @@ bcf(formula, data, subset, weights, offset,
   \item{\code{n.trees}}{tree counts, one per forest, named as \code{forests} is}
   \item{\code{n.chains}, \code{n.samples}, \code{n.burn}}{chains run, posterior
                      draws kept per chain, and burn-in iterations discarded}
-  \item{\code{n.obs}}{observations fit, after any \code{subset}}
+  \item{\code{n.obs}}{observations fit, after any \code{subset} and
+                     \code{na.action}}
+  \item{\code{na.action}}{the rows that an \code{na.action} left out: their
+                     positions among the rows that \code{subset} keeps, named by
+                     row. Absent where none was left out}
   \item{\code{combineChains}}{the value passed to \code{bcf}, which the
                      accessors take as their default}
   \item{\code{call}}{the matched call, or the response fitter's when the fit

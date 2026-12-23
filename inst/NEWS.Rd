@@ -322,10 +322,17 @@
             take, which 1.0-10 dropped without a word. A call that nothing
             reaches gives one warning, where the response and propensity fits
             each gave one. No draw changes.
-      \item \code{na.action} given to \code{bartc} is not used by any model,
-            with a warning, since the effects are averages over every row
-            modeled; \code{na.fail} stops where a variable of a model is
-            missing. Leave rows out with \code{subset}.
+      \item \code{bartc} and \code{bcf} take \code{na.action = na.omit}: a
+            row with a missing value in any variable the analysis uses is
+            left out once, before anything is fit, so both models and the
+            average use the complete rows. \code{na.exclude} fits the same
+            rows, and \code{fitted} gives \code{NA} for the rows left out.
+            \code{summary} prints how many there are. In 1.0-10,
+            \code{na.omit} worked only where no propensity score model was
+            fit; with the default \code{method.trt = "bart"} it stopped with
+            an error about the number of rows. \code{na.fail} now stops where
+            a variable of a model is missing. The default still keeps the
+            rows.
       \item \code{bcf} and \code{bartc(method.rsp = "bcf")} refuse
             \code{k}, which a Bayesian causal forest does not have: its
             forests' prior size is set with \code{sd.control} and

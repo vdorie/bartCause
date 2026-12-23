@@ -92,7 +92,9 @@
                            mechanism}
   \item{\code{ci.info}}{a named list with items \code{target}, \code{ci.style}, \code{ci.level}, and
                         \code{pate.style} as passed to \code{summary}}
-  \item{\code{n.obs}}{total number of observations}
+  \item{\code{n.obs}}{number of observations the models and the average use}
+  \item{\code{na.action}}{the rows that an \code{na.action} given to \code{bartc} left out, whose number is
+                          printed below that of the observations; absent where none was left out}
   \item{\code{n.samples}}{number of samples within any one chain}
   \item{\code{n.chains}}{total number of chains}
   \item{\code{commonSup.rule}}{common support rule used when fitting object to produce estimates}

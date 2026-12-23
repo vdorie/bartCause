@@ -294,9 +294,12 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     them, as described under \sQuote{Special Arguments}. \code{factors}, how
     \code{\link[dbarts]{bart}} reads a factor, is taken by its fits of either
     model and by \code{method.rsp = "bcf"}. The response model does not use
-    \code{test}, and no model uses \code{na.action}, with a warning: no row is
-    left out for a missing value. \code{na.fail} stops where a variable of the
-    model is missing. A forest constraint
+    \code{test}, with a warning. \code{na.action = na.omit} or
+    \code{na.exclude} leaves the rows with a missing value out of both models
+    and of the average, and \code{na.fail} stops where a variable of a model is
+    missing (see \sQuote{Missing Data} below). It is an argument of the whole
+    analysis: \code{na.omit} in \code{args.rsp} or \code{args.trt} is not used,
+    with a warning. A forest constraint
     for \code{method.rsp = "bcf"} - \code{mu.interactions}, \code{tau.interactions},
     or \code{tau.blocks} - reaching \code{dbarts} through \code{\dots},
     \code{args.rsp} or \code{args.trt} is evaluated before \code{dbarts} sees
@@ -631,15 +634,41 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   no values for new rows, and \code{predict} stops.
 
   \strong{Missing Data}
-  
-  A row missing a confounder is kept: the BART models route its missing value
-  down a learned side of each split rule, in the \pkg{dbarts} fits and in the
+
+  By default a row with a missing value is kept, as described below, and the
+  average includes it. To leave such rows out, give \code{na.action}, as in
+  \code{bartc(y, z, x1 + x2, data = d, na.action = na.omit)}. A row that is
+  missing a value of any variable the analysis uses is then removed once,
+  before anything is fit, and both models and the average use the rows that
+  are left. The average is therefore over the complete rows, which can be
+  different from the average over all of them.
+
+  The variables are the response, the treatment, the confounders, the
+  \code{parametric} equation, \code{weights}, \code{weights.rsp}, the offsets,
+  \code{group.by}, and scores given as \code{method.trt} where they are used. So
+  a row that is missing only its response, which is otherwise predicted, is
+  left out too. A variable that no model or average uses, such as another
+  column of \code{data}, leaves out no row, but \code{.} uses every column.
+  \code{subset} is applied first. The result is that of a fit on the same data
+  without those rows.
+
+  \code{na.exclude} fits the same rows as \code{na.omit}. The difference is in
+  \code{fitted}, which then has a value for each row that \code{subset} keeps,
+  \code{NA} for the rows left out. Another function that takes a data frame and
+  returns it with rows left out can be given as well; one that fills in values
+  stops. \code{summary} prints the number of rows used and the number left out,
+  and \code{\link[stats]{na.action}} of the fit gives which they are.
+  \code{na.fail} stops where a value is missing, and \code{NULL} is the default.
+  R's option \code{na.action} is not read.
+
+  The rest of this section is about the default. A row missing a confounder
+  is kept: the BART models route its missing value down a learned side of each split rule, in the \pkg{dbarts} fits and in the
   \code{bart()} part of the \pkg{stan4bart} fits alike, and its effects are
   estimated as any other row's. A propensity score model fit by
   \code{method.trt = "glm"} needs complete values, and a missing one is refused
-  with the name of its variable; leave those rows out with \code{subset}, or
-  fit the score with \code{method.trt = "bart"}. A row with a missing
-  treatment is left out with \code{subset}.
+  with the name of its variable; leave those rows out with \code{subset} or
+  \code{na.action}, or fit the score with \code{method.trt = "bart"}. A row with a missing
+  treatment is left out with \code{subset} or \code{na.action}.
   
   If some response values are \code{NA}, the BART models, \pkg{stan4bart}'s
   included, will be trained just for where data are available and those values
@@ -746,6 +775,13 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
                            each column its groups read, the variable it copies;
                            \code{predict} makes the copies from
                            \code{newdata}. Absent otherwise}
+  \item{\code{na.action}}{the rows that an \code{na.action} left out: their
+                           positions among the rows that \code{subset} keeps,
+                           named by row, as \code{\link{lm}} stores them.
+                           Absent where none was left out}
+  \item{\code{trt.excluded}}{for \code{na.action = na.exclude}, the treatment of
+                           the rows left out, 0, 1 or \code{NA}. Absent
+                           otherwise}
   \item{\code{name.p.score}}{character string giving the name of the propensity
                              score variable in the data of \code{fit.rsp}, or
                              \code{NULL} when the response model has no

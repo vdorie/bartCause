@@ -148,6 +148,13 @@ refit(object, newresp, \dots)
     \item \code{"sigma"} - residual standard deviation from continuous response models
   }
   
+  A fit made with \code{na.action = na.exclude} left out the rows with a missing value. \code{fitted} then
+  has a place for each of them, holding \code{NA}, in every type with one value for each observation, so the
+  result lines up with the rows of the data that \code{subset} keeps. Under \code{"att"} or \code{"atc"}, the
+  default \code{sample} gives the treated or the control rows, those left out included where their treatment is
+  known. \code{extract} gives the draws of the rows fit alone, as \code{extract} of a
+  \code{\link[dbarts]{bart}} fit does.
+
   \code{refit} exists to allow the same regressions to be used to calculate estimates under different
   common support rules. To refit those models on a subset, see the examples in \code{\link{bartc}}.
   
@@ -168,7 +175,8 @@ refit(object, newresp, \dots)
     \item \code{"p.score"} - depending on the fitting method, samples may or not be present; when samples
           are absent, a vector is returned for both functions; when present, the same as \code{"y"}.
     \item all other types - with \code{fitted}, a vector of length equal to the number of
-          observations (\code{n.obs}); with \code{extract} or \code{predict}, an array of
+          observations (\code{n.obs}), and the rows left out where the fit was made with
+          \code{na.action = na.exclude}; with \code{extract} or \code{predict}, an array of
           dimensions \code{n.chains x n.samples x n.obs}, or a matrix of
           \code{(n.chains * n.samples) x n.obs} when chains are combined.
   }
