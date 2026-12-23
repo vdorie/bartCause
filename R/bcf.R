@@ -865,7 +865,13 @@ bcf <- function(
       if (readsTreatment) {
         given <- given[-1L]
       }
-      if (nameTheTreatment(given, matchedCall$treatment, callingEnv, frame)) {
+      inValues <- nameTheTreatment(
+        given,
+        matchedCall$treatment,
+        callingEnv,
+        frame
+      )
+      if (inValues == "given") {
         stop(
           "'offset' uses the treatment, so its value is needed at both treatments; ",
           "write both in the call to 'bcf' itself, the treatment by its name, ",
@@ -873,15 +879,16 @@ bcf <- function(
           call. = FALSE
         )
       }
-      if (!readsName(matchedCall$offset, as.name(name.trt))) {
-        warnOffsetHeld(
-          list("'offset'" = value),
-          z,
-          function(warned) {
-            "in the call to 'bcf' itself, as in treatment = z, offset = 2 * z"
-          }
-        )
-      }
+      warnOffsetHeld(
+        if (!readsName(matchedCall$offset, as.name(name.trt))) {
+          list("'offset'" = value)
+        },
+        z,
+        function(labels) {
+          "in the call to 'bcf' itself, as in treatment = z, offset = 2 * z"
+        },
+        if (inValues == "made") "'offset'"
+      )
     }
     dbartsDataCall$offset <- matchedCall$offset
   }

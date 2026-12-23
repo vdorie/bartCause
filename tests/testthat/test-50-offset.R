@@ -53,7 +53,8 @@ surfaces <- c("mu.hat.obs", "mu.hat.cf")
 withHeldWarning <- function(
   expr,
   label = "'offset.rsp' is",
-  asIn = "offset.rsp = 2 * z"
+  asIn = "offset.rsp = 2 * z",
+  made = FALSE
 ) {
   warned <- list()
   value <- withCallingHandlers(expr, warning = function(w) {
@@ -65,9 +66,15 @@ withHeldWarning <- function(
     vapply(warned, conditionMessage, ""),
     paste0(
       label,
-      " one number for all treated rows and another for all untreated rows. ",
+      if (made) {
+        " taken from something made with the treatment, such as a data frame or a fitted model. "
+      } else {
+        " one number for all treated rows and another for all untreated rows. "
+      },
       "Each row keeps its own number under both treatments, so the effect does ",
-      "not include the difference. If that is intended, ignore this warning. ",
+      "not include ",
+      if (made) "what the treatment adds to the offset" else "the difference",
+      ". If that is intended, ignore this warning. ",
       "Otherwise write the offset with the treatment in the call to '",
       if (ofBCF) "bcf" else "bartc",
       "' itself, as in treatment = z, ",
@@ -2364,8 +2371,11 @@ test_that("an offset taken from a data frame or a model made with the treatment 
     mapped <- function(values, v, ...) {
       given(sapply(values, function(v) v), ...)
     }
-    fittedDeep <- function(m, ...) given(fitted(m), ...)
     named <- function(z, ...) given(identity(z), ...)
+    fittedDeep <- function(m, ...) given(fitted(m), ...)
+    first <- function(a, b) a
+    notNeeded <- function(a, b, ...) given(first(a, b), ...)
+    bothOf <- function(trt, d, ...) asBoth(trt, d$off, ...)
     rows <- seq_along(z)
   })
   calls <- alist(
@@ -2389,7 +2399,6 @@ test_that("an offset taken from a data frame or a model made with the treatment 
     ofFormula(data.frame(y, z, x1, x2, off)),
     ofFormula(as.data.frame(cbind(y, z, x1, x2, off))),
     ofFormula(transform(full, z = as.integer(z))),
-    ofFormula(within(data.frame(off, z), rm(z))),
     ofFormula(subset(full, z < 2)),
     ofFormula(full[full$z == z, ]),
     formulaDeep(subset(data.frame(z, off), z < 2)),
@@ -2404,7 +2413,12 @@ test_that("an offset taken from a data frame or a model made with the treatment 
     ofFormula(as.data.frame(cbind(off, z))[rows, ]),
     ofFormula(cbind(data.frame(off), z = z)),
     formulaDeep(merge(data.frame(rows, off), data.frame(rows, z), sort = TRUE)),
-    fittedDeep(lm(0 * off ~ z)),
+    fittedDeep(lm(off ~ copy, data.frame(off, copy = off, z))),
+    ## what the offset did not read, as its evaluation stops
+    notNeeded(off, data.frame(off, z, w = stop("not needed"))),
+    notNeeded(off, transform(full, w = no.such.variable * z)),
+    notNeeded(off, subset(full, z < 2, no.such.column)),
+    notNeeded(off, stop("not needed") + 100 * z),
     ## a function's own z, given values that are not the treatment's
     named(off + 0)
   )
@@ -2425,28 +2439,190 @@ test_that("an offset taken from a data frame or a model made with the treatment 
       )
     }
   }
+  ## without a warning
+  for (which in names(treatedFits)) {
+    env <- treatedFrame(which)
+    eval(define, env)
+    ## bcf takes no treatment that is a factor
+    coded <- if (which == "bartc") {
+      alist(
+        bothOf(zf, data.frame(off, zf)),
+        bothOf(zf, data.frame(off, w = zf))
+      )
+    }
+    for (expr in c(
+      coded,
+      alist(
+        ofFormula(data.frame(y, z, x1, x2, off)),
+        ofFormula(data.frame(z, off)[rows, , drop = FALSE]),
+        ofFormula(subset(full, z < 2)),
+        fittedDeep(lm(off ~ copy, data.frame(off, copy = off, z))),
+        notNeeded(off, data.frame(off, z, w = stop("not needed"))),
+        bothOf(full$z, data.frame(off, w = full$z)),
+        bothOf(z == 1, data.frame(off, z)),
+        bothOf(1 - z, data.frame(off, w = 1 - z)),
+        named(off + 0)
+      )
+    )) {
+      expect_warning(
+        fitTreated(expr, which, env),
+        NA,
+        info = paste(which, deparse(expr)[1L])
+      )
+    }
+  }
 })
 
 test_that("a data frame made in a call to a function is the same at both treatments", {
   define <- quote({
     column <- function(d, ...) given(d$a, ...)
+    within1 <- function(d, ...) given(with(d, a), ...)
+    summed <- function(d, ...) given(rowSums(d), ...)
+    asMatrix <- function(d, ...) given(as.matrix(d)[, 1L], ...)
+    fittedOf <- function(m, ...) given(fitted(m), ...)
+    predicted <- function(m, ...) given(predict(m, full), ...)
+    evaluated <- function(f, ...) given(eval(f[[2L]], full), ...)
+    framed <- function(f, ...) given(model.frame(f, full)[[1L]], ...)
     unlisted <- function(d, ...) given(unlist(d, use.names = FALSE), ...)
     deep <- function(d, ...) unlisted(identity(d), ...)
   })
-  for (which in names(treatedFits)) {
+  ## the effect of 'expr', which warns that the offset is held
+  effect <- function(expr, which) {
     env <- treatedFrame(which)
     eval(define, env)
+    fit <- withHeldWarning(
+      fitTreated(expr, which, env),
+      if (which == "bcf") "'offset' is" else "'offset.rsp' is",
+      made = TRUE
+    )
+    mean(extract(fit, "icate"))
+  }
+  for (which in names(treatedFits)) {
     for (expr in alist(
       column(data.frame(a = 100 * z + off)),
+      column(cbind(data.frame(off), a = 100 * z + off)),
+      column(structure(list(a = 100 * z + off), class = "ofMine")),
       unlisted(data.frame(a = 100 * z + off)),
       unlisted(data.frame(a = 100 * z + off)[seq_along(z), , drop = FALSE]),
-      deep(data.frame(a = 100 * z + off)[seq_along(z), , drop = FALSE])
+      deep(data.frame(a = 100 * z + off)[seq_along(z), , drop = FALSE]),
+      within1(identity(data.frame(a = 100 * z + off))),
+      summed(identity(data.frame(a = 100 * z + off))),
+      asMatrix(identity(data.frame(a = 100 * z + off))),
+      fittedOf(lm(I(100 * z + off) ~ z + off)),
+      fittedOf(lm(y ~ ., data.frame(y, z, off))),
+      fittedOf(glm(y ~ z + off)),
+      predicted(lm(y ~ z + off)),
+      evaluated(~ 100 * z + off),
+      framed(I(100 * z + off) ~ 1)
     )) {
-      expect_lt(
-        abs(mean(extract(fitTreated(expr, which, env), "icate"))),
-        5
-      )
+      expect_lt(abs(effect(expr, which)), 5)
     }
+    ## a model or a data frame that the treatment did not change gives the
+    ## warning too, and a fit that is right
+    for (expr in alist(
+      fittedOf(lm(off ~ copy + z, transform(full, copy = off))),
+      unlisted(data.frame(a = off)[z < 2, , drop = FALSE]),
+      column(within(data.frame(a = off, z), rm(z)))
+    )) {
+      expect_equal(effect(expr, which), 100, tolerance = 0.05)
+    }
+  }
+
+  ## in an args list, and where another part is read at both treatments
+  z <- treatedData$z
+  off <- treatedData$off
+  held <- function(m, ...) {
+    bartc(
+      y,
+      z,
+      x1 + x2,
+      data = treatedData,
+      args.rsp = list(offset = fitted(m)),
+      ...
+    )
+  }
+  both <- function(m, ...) {
+    bartc(
+      y,
+      z,
+      x1 + x2,
+      data = treatedData,
+      offset.rsp = 50 * z + fitted(m),
+      ...
+    )
+  }
+  expr <- c(alist(lm(50 * z + off ~ z + off), method.trt = "none"), offSmall)
+  withHeldWarning(
+    eval(as.call(c(quote(held), expr))),
+    "'offset' in 'args.rsp' is",
+    made = TRUE
+  )
+  withHeldWarning(eval(as.call(c(quote(both), expr))), made = TRUE)
+  ofPart <- function(m, ...) {
+    bartc(
+      amount,
+      z,
+      x1 + x2,
+      data = hurdleData,
+      family = "hurdle.lognormal",
+      args.rsp = list(offset = list(zero = 0.1, positive = fitted(m))),
+      ...
+    )
+  }
+  expr[[1L]] <- quote(lm(x1 ~ z + x2, hurdleData))
+  withHeldWarning(
+    eval(as.call(c(quote(ofPart), expr))),
+    "the positive part's 'offset' in 'args.rsp' is",
+    "args.rsp = list(offset = list(positive = 2 * z))",
+    made = TRUE
+  )
+})
+
+test_that("an argument that an offset does not need is looked at once and leaves the fit as it was", {
+  first <- function(a, b) a
+  outer <- function(a, b, ...) inner(a, first(b, z), ...)
+  inner <- function(a, b, ...) given(first(a, b), ...)
+  given <- function(o, ...) {
+    bartc(
+      y,
+      z,
+      x1 + x2,
+      data = treatedData,
+      offset.rsp = o,
+      method.trt = "none",
+      ...
+    )
+  }
+  small <- offSmall[names(offSmall) != "seed"]
+  off <- treatedData$off
+  z <- treatedData$z
+  looks <- 0L
+  look <- function(value) {
+    looks <<- looks + 1L
+    value
+  }
+  drawsOf <- function(expr) {
+    looks <<- 0L
+    set.seed(5)
+    fit <- eval(as.call(c(as.list(expr), small)))
+    list(extract(fit, "icate"), runif(1L))
+  }
+  plain <- drawsOf(quote(inner(off, 1)))
+  for (expr in alist(
+    inner(off, look(data.frame(z, w = rnorm(offN)))),
+    inner(off, look(stop("not needed") + z)),
+    outer(off, look(data.frame(z, w = rnorm(offN)))),
+    outer(
+      off,
+      look({
+        rnorm(1L)
+        stop("not needed")
+        z
+      })
+    )
+  )) {
+    expect_identical(drawsOf(expr), plain, info = deparse(expr)[1L])
+    expect_identical(looks, 1L, info = deparse(expr)[1L])
   }
 })
 
@@ -2501,6 +2677,7 @@ test_that("an offset of the treatment's values under its name stops through any 
       asBoth(zz, 100 * zz, ...)
     }
     named <- function(z, ...) given(identity(z), ...)
+    ownZ <- function(z, ...) given(100 * z + off, ...)
     notNeeded <- function(a, b, ...) given(first(a, b), ...)
     first <- function(a, b) a
   })
@@ -2535,8 +2712,15 @@ test_that("an offset of the treatment's values under its name stops through any 
     columnDeep(subset(data.frame(a = 100 * z), z < 2)[seq_along(z), ]),
     columnDeep(as.data.frame(100 * z + off)[seq_along(z), ]),
     named(100 * z),
-    ## what cannot be read is taken for the treatment
-    notNeeded(off, stop("not read") + 100 * z),
+    notNeeded(off, 100 * z),
+    ## a function's own z that has the treatment coded otherwise
+    named(full$z - 0.5),
+    named(2 * full$z),
+    named(-full$z),
+    ownZ(full$z - 0.5),
+    ownZ(2 * full$z),
+    ownZ(-full$z),
+    ownZ(factor(full$z, labels = c("no", "yes")) == "yes"),
     given((100 * z)[seq_along(z)]),
     given(sapply(seq_along(off), function(i) 100 * z[i])),
     given(sapply(off, function(o, by = z) 100 * by[1L]) * z),
@@ -2610,6 +2794,11 @@ test_that("looking for the treatment in an offset evaluates no argument that the
       list(quote(asBoth(make("trt", z), off)), "trt"),
       ## what a function in the offset does not need is left alone
       list(quote(notNeeded(make("a", off), make("b", x1))), "a"),
+      ## unless it names the treatment: whether it is a data frame is looked at
+      list(
+        quote(notNeeded(make("a", off), make("b", data.frame(off, z)))),
+        c("a", "b")
+      ),
       list(
         quote(columnDeep(make("dat", data.frame(z, off)[seq_along(z), ]))),
         "dat"

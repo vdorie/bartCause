@@ -79,7 +79,9 @@ bcf(formula, data, subset, weights, offset,
     taken from a data frame or a fitted model made in the call to a function
     that calls \code{bcf}. The effect then leaves out what the offset adds,
     and \code{bcf} warns where such an offset has one value for all the treated
-    rows and another for all the untreated, as \code{\link{bartc}} does (see \sQuote{Offset} there). One
+    rows and another for all the untreated, or where it was taken from a
+    data frame or a fitted model made with the treatment, as
+    \code{\link{bartc}} does (see \sQuote{Offset} there). One
     that names the treatment and is handed on by a function that calls
     \code{bcf} stops.
   }

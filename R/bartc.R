@@ -418,7 +418,12 @@ bartc <- function(
       stopIfParametricMissing(matchedCall, callingEnv, use.ranef)
     )
   }
-  warnOffsetHeld(responseOffset$held, z, responseOffset$write)
+  warnOffsetHeld(
+    responseOffset$held,
+    z,
+    responseOffset$write,
+    responseOffset$made
+  )
 
   fit.trt <- p.score <- samples.p.score <- groupColumns.trt <- NULL
   glmOffset <- NULL

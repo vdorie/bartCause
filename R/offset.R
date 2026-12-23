@@ -312,8 +312,8 @@ namesTestOffset <- function(names) {
 ## offset of NULL is, else the expression ('expr'), a list( ) call where each
 ## part has its own, whether the argument gave it ('byArgument') and, for the
 ## outcome's, the values on the rows modeled of those that do not read the
-## treatment, named for a message ('held'), and how to write one that does
-## ('write').
+## treatment, named for a message ('held'), the names of those taken from
+## something made with it ('made'), and how to write one that does ('write').
 resolveOffset <- function(
   model,
   matchedCall,
@@ -427,8 +427,9 @@ resolveOffset <- function(
     checkOffset(values[[label]], label, n, rows)
   }
   if (model == "rsp") {
+    made <- logical(length(exprs))
     for (i in seq_along(exprs)) {
-      checkOffsetOfTreatment(
+      made[i] <- checkOffsetOfTreatment(
         exprs[[i]],
         names(values)[i],
         treatment,
@@ -444,13 +445,18 @@ resolveOffset <- function(
     result$held <- lapply(values[held], function(value) {
       rep_len(value, n)[rows]
     })
-    result$write <- function(warned) {
+    result$made <- names(values)[made]
+    result$write <- function(labels) {
       paste0(
         "in the call to 'bartc' itself, as in treatment = z, ",
         if (isParts) {
           paste0(
             "args.rsp = list(offset = list(",
-            paste(names(exprs)[held][warned], "= 2 * z", collapse = ", "),
+            paste(
+              names(exprs)[names(values) %in% labels],
+              "= 2 * z",
+              collapse = ", "
+            ),
             "))"
           )
         } else {
@@ -473,11 +479,13 @@ readsName <- function(expr, name) {
 ## value for the treated and another for the untreated, as 2 * z held in a
 ## variable has: the effect is then without what it adds, which is right for a
 ## follow-up time set by the treatment and not for a known part of the effect,
-## and the values do not say which. The warning has a class of its own so that it
-## can be muted where it is right. 'offsets' are the values on the rows modeled,
-## named for the message, 'z' the treatment there, and 'write' a function that
-## says, for those of them that warn, where and how to write them instead.
-warnOffsetHeld <- function(offsets, z, write) {
+## and the values do not say which. Warns too of those in 'made', the names of
+## offsets taken from something made with the treatment, whose part in them their
+## values do not show. The warning has a class of its own so that it can be muted
+## where it is right. 'offsets' are the values on the rows modeled, named for the
+## message, 'z' the treatment there, and 'write' a function that says, for the
+## names of those that warn, where and how to write them instead.
+warnOffsetHeld <- function(offsets, z, write, made = character()) {
   byTreatment <- function(offset) {
     if (length(offset) != length(z)) {
       return(FALSE)
@@ -485,24 +493,40 @@ warnOffsetHeld <- function(offsets, z, write) {
     values <- lapply(split(as.vector(offset), as.vector(z)), unique)
     length(values) == 2L && all(lengths(values) == 1L) && !anyDuplicated(values)
   }
-  warned <- vapply(offsets, byTreatment, NA)
-  labels <- names(offsets)[warned]
-  if (length(labels) == 0L) {
-    return(invisible(NULL))
+  warnOf <- function(labels, what, missed) {
+    if (length(labels) == 0L) {
+      return(invisible(NULL))
+    }
+    warning(warningCondition(
+      paste0(
+        paste(labels, collapse = " and "),
+        if (length(labels) == 1L) " is " else " are each ",
+        what,
+        ". Each row keeps its own number under both treatments, so the effect ",
+        "does not include ",
+        missed,
+        ". If that is intended, ignore this warning. ",
+        "Otherwise write the offset with the treatment ",
+        write(labels),
+        "."
+      ),
+      class = c("bartCauseHeldOffsetWarning", "bartCauseWarning")
+    ))
   }
-  warning(warningCondition(
-    paste0(
-      paste(labels, collapse = " and "),
-      if (length(labels) == 1L) " is" else " are each",
-      " one number for all treated rows and another for all untreated rows. ",
-      "Each row keeps its own number under both treatments, so the effect does ",
-      "not include the difference. If that is intended, ignore this warning. ",
-      "Otherwise write the offset with the treatment ",
-      write(warned),
-      "."
+  held <- names(offsets)[vapply(offsets, byTreatment, NA)]
+  warnOf(
+    held,
+    "one number for all treated rows and another for all untreated rows",
+    "the difference"
+  )
+  warnOf(
+    setdiff(made, held),
+    paste(
+      "taken from something made with the treatment,",
+      "such as a data frame or a fitted model"
     ),
-    class = c("bartCauseHeldOffsetWarning", "bartCauseWarning")
-  ))
+    "what the treatment adds to the offset"
+  )
 }
 
 isListCall <- function(expr) {
@@ -587,7 +611,7 @@ checkOffset <- function(value, label, n, rows) {
 ## would be the same at both, and the effect off by all it adds. 'expr' is what
 ## the fit reads and 'written' the call as matched and its frame; 'part' is the
 ## part of a hurdle fit it is for, and 'unread' the names its evaluation did not
-## read.
+## read. Returns whether it is taken from something made with the treatment.
 checkOffsetOfTreatment <- function(
   expr,
   label,
@@ -620,7 +644,8 @@ checkOffsetOfTreatment <- function(
     data,
     known = !recoded
   )
-  if (inValues && (!byArgument || (canBeRead && length(columns) > 0L))) {
+  isGiven <- inValues == "given"
+  if (isGiven && (!byArgument || (canBeRead && length(columns) > 0L))) {
     stop(
       label,
       " uses the treatment, so its value is needed at both treatments; ",
@@ -634,12 +659,13 @@ checkOffsetOfTreatment <- function(
       call. = FALSE
     )
   }
-  if (inValues || (readsTreatment && !canBeRead)) {
+  if (isGiven || (readsTreatment && !canBeRead)) {
     refuseOffsetOfTreatment(
       "a 0/1 or logical column of the data frame given as 'data'",
       label
     )
   }
+  inValues == "made"
 }
 
 ## The expressions given for bartc's outcome offset that reach the fit as values:
@@ -695,15 +721,24 @@ offsetInValues <- function(
   }
 }
 
-## Whether any of 'given', expressions as expressionsGiven lists them, has the
-## treatment in it, which the call to bartc or bcf writes as 'treatment' and a
-## function may have been given in turn. A name is the treatment only where it
-## has the treatment's values, since another function's z may be anything; one
-## whose value cannot be read is taken for it. An expression that made a data
-## frame or a fitted model is passed over: what either was made from is not what
-## an offset takes from it. Values are read only where the answer hangs on them,
-## since one that the offset did not need is evaluated then. The fit has
-## evaluated the treatment, and 'known' says that 'data' holds it as it was given.
+## How 'given', expressions as expressionsGiven lists them, have the treatment in
+## them, which the call to bartc or bcf writes as 'treatment' and a function may
+## have been given in turn: "given" where one is written with it, "made" where
+## only what made a data frame or a fitted model is, and "none". A name is the
+## treatment only where it has the treatment's values or codes them otherwise,
+## since another function's z may be anything; one whose value cannot be read is
+## taken for it.
+##
+## What a data frame or a model was made from is not always what the offset takes
+## from it, and the values do not say. It is "none" where a column of the data
+## frame is the treatment, which the offset can have left there, or where the
+## model's formula is without it. R does not say whether an argument has been
+## evaluated, so one that the offset did not need is evaluated here to see what
+## it is: only where the answer hangs on it, once, with the random numbers left
+## as they were, and an error says that the offset did not read it.
+##
+## The fit has evaluated the treatment, and 'known' says that 'data' holds it as
+## it was given.
 nameTheTreatment <- function(given, treatment, env, data, known = TRUE) {
   columns <- names(data)
   column <- function(name) if (known) list(data[[name]])
@@ -762,26 +797,103 @@ nameTheTreatment <- function(given, treatment, env, data, known = TRUE) {
     used <- intersect(names, intersect(all.vars(last$expr), columns))
     any(vapply(used, isColumn, NA)) || any(vapply(treatments, isTreatment, NA))
   }
-  isFrameOrFit <- function(argument) {
-    value <- tryCatch(
-      eval(as.name(argument$name), argument$env),
-      error = function(e) NULL
-    )
-    is.object(value) && !is.atomic(value)
+  ## whether a data frame's column is the treatment, or a variable of it; the
+  ## column of 'data' is all there is of one coded from a factor
+  isTreatmentItself <- function(column) {
+    names <- all.vars(last$expr)
+    if (!known) {
+      codes <- function(name) sameValues(list(column), list(data[[name]]))
+      return(any(vapply(intersect(names, columns), codes, NA)))
+    }
+    itself <- if (is.symbol(treatment)) {
+      value
+    } else {
+      withSeedKept(list(eval(treatment, data, env)))
+    }
+    variables <- c(list(itself), lapply(names, valueOf, last$env, columns))
+    any(vapply(variables, identicalValues, NA, list(column)))
   }
+  looked <- list()
+  look <- function(argument) {
+    for (one in looked) {
+      if (identical(one$argument, argument)) {
+        return(one$has)
+      }
+    }
+    read <- withSeedKept(tryCatch(
+      list(eval(as.name(argument$name), argument$env)),
+      error = function(e) NULL
+    ))
+    has <- if (is.null(read)) "none" else howMade(read[[1L]])
+    looked[[length(looked) + 1L]] <<- list(argument = argument, has = has)
+    has
+  }
+  howMade <- function(value) {
+    if (!is.object(value) || is.atomic(value)) {
+      return("given")
+    }
+    names <- unique(unlist(lapply(treatments, function(one) {
+      all.vars(one$expr)
+    })))
+    apart <- if (is.data.frame(value)) {
+      any(vapply(value, isTreatmentItself, NA))
+    } else {
+      ## one without a formula does not say what it was made from
+      equation <- tryCatch(stats::formula(value), error = function(e) NULL)
+      is.language(equation) && !any(names %in% all.vars(equation))
+    }
+    if (apart) "none" else "made"
+  }
+  ## how the arguments on the way to a treatment found have it
+  howThrough <- function(through) {
+    result <- "given"
+    for (argument in through) {
+      has <- look(argument)
+      if (has == "none") {
+        return(has)
+      }
+      if (has == "made") {
+        result <- has
+      }
+    }
+    result
+  }
+  result <- "none"
   for (one in given) {
-    if (hasTreatment(one) && !any(vapply(one$through, isFrameOrFit, NA))) {
-      return(TRUE)
+    if (hasTreatment(one)) {
+      has <- howThrough(one$through)
+      if (has == "given") {
+        return(has)
+      }
+      if (has == "made") {
+        result <- has
+      }
     }
   }
-  FALSE
+  result
 }
 
 ## Whether two values, each in a list, or NULL where it is not known, may be the
-## same variable's: 0/1 can be integer, double or logical
+## same variable's, or one's of two values be the other's coded otherwise
 sameValues <- function(x, y) {
+  is.null(x) || is.null(y) || identicalValues(x, y) || recodes(x[[1L]], y[[1L]])
+}
+
+## Whether 'x' has one value wherever 'y' has the first of its two, and another
+## wherever it has the second
+recodes <- function(x, y) {
+  if (!is.atomic(x) || !is.atomic(y) || length(x) != length(y)) {
+    return(FALSE)
+  }
+  pairs <- unique(data.frame(x = as.vector(x), y = as.vector(y))[!is.na(y), ])
+  nrow(pairs) == 2L && !anyDuplicated(pairs$x) && !anyDuplicated(pairs$y)
+}
+
+## Whether two values, each in a list, are the same: 0/1 can be integer, double
+## or logical. One that is not known, NULL, is no other's.
+identicalValues <- function(x, y) {
   if (is.null(x) || is.null(y)) {
-    return(TRUE)
+    return(FALSE)
   }
   plain <- function(value) {
     if (is.factor(value)) {
@@ -866,7 +978,7 @@ expressionsGiven <- function(
 }
 
 ## The value of 'name' as read from the frame 'env', in a list, or NULL where it
-## cannot be read
+## cannot be read; R's random numbers are left as they were
 valueAt <- function(name, env) {
   while (!exists(name, envir = env, inherits = FALSE)) {
     if (identical(env, emptyenv()) || identical(env, baseenv())) {
@@ -877,10 +989,10 @@ valueAt <- function(name, env) {
   if (bindingIsActive(as.name(name), env)) {
     return(NULL)
   }
-  tryCatch(
+  withSeedKept(tryCatch(
     list(get(name, envir = env, inherits = FALSE)),
     error = function(e) NULL
-  )
+  ))
 }
 
 ## Records which arguments of the function with the frame 'frame' are read as
