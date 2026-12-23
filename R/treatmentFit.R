@@ -670,6 +670,14 @@ getBartTreatmentFit <- function(
       names(translated$notUsed) %not_in% c("sigdf", "sigquant")
     ]
 
+    ## the fit keeps every row, and cannot leave out one missing a confounder;
+    ## na.fail asks for no more than a stop where there is one
+    action <- eval(extraArgs[["na.action"]], callingEnv)
+    if (!is.null(action) && !identical(match.fun(action), stats::na.fail)) {
+      notUsed[["na.action"]] <- dataArgumentsUnread[["na.action"]]
+      extraArgs[["na.action"]] <- NULL
+    }
+
     extraNames <- names(extraArgs)
     ## dbartsControl's arguments reach the sampler through bart's '...'
     dropped <- extraNames[-1L][

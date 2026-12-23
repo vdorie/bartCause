@@ -180,7 +180,7 @@ test_that("a variable named test is not taken for the other treatment's rows", {
 
 test_that("an argument that would change the rows is said to be unused in bartc's terms", {
   na <- paste0(
-    "'na.action' (the response model keeps a row missing a confounder; ",
+    "'na.action' (a BART fit keeps a row missing a confounder; ",
     "leave rows out with 'subset')"
   )
   testRows <- paste0(
@@ -219,4 +219,48 @@ test_that("an argument that would change the rows is said to be unused in bartc'
     ))),
     paste("arguments not used:", testRows)
   )
+})
+
+test_that("a BART propensity model keeps a row missing a confounder, and na.fail stops", {
+  report <- paste0(
+    "arguments not used: 'na.action' (a BART fit keeps a row missing a ",
+    "confounder; leave rows out with 'subset')"
+  )
+  gapFit <- function(...) {
+    expr <- quote(bartc(y, z, gap + f, data = argData))
+    argFit(as.call(c(as.list(expr), eval(substitute(alist(...))))))
+  }
+  scores <- function(fit) fitted(fit, "p.score")
+  expect_warning(plain <- gapFit(), NA)
+  for (given in list(quote(na.omit), quote(stats::na.exclude), "na.omit")) {
+    expect_identical(
+      argWarnings(
+        inDots <- eval(bquote(gapFit(na.action = .(given))))
+      ),
+      report
+    )
+    expect_identical(
+      argWarnings(
+        inList <- eval(bquote(
+          gapFit(args.trt = list(na.action = .(given)))
+        ))
+      ),
+      report
+    )
+    expect_identical(scores(inDots), scores(plain))
+    expect_identical(scores(inList), scores(plain))
+  }
+  expect_error(gapFit(na.action = na.fail), "missing values")
+  expect_error(gapFit(args.trt = list(na.action = na.fail)), "missing values")
+  expect_warning(
+    whole <- argFit(quote(bartc(
+      y,
+      z,
+      x + f,
+      data = argData,
+      args.trt = list(na.action = na.fail)
+    ))),
+    NA
+  )
+  expect_length(scores(whole), argN)
 })
