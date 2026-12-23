@@ -166,6 +166,18 @@ test_that("bcf reads factors, with a rare level and with moderators", {
   expect_true("f.b" %in% names(used))
 })
 
+test_that("a variable named test is not taken for the other treatment's rows", {
+  effect <- function() {
+    argFit(quote(bartc(y, z, x + f, data = argData, method.trt = "none")))
+  }
+  withVariable <- function(test) {
+    argFit(quote(bartc(y, z, x + f, data = argData, method.trt = "none")))
+  }
+  plain <- extract(effect(), "icate")
+  expect_identical(extract(withVariable(argData), "icate"), plain)
+  expect_identical(extract(withVariable("a"), "icate"), plain)
+})
+
 test_that("an argument that would change the rows is said to be unused in bartc's terms", {
   na <- paste0(
     "'na.action' (the response model keeps a row missing a confounder; ",

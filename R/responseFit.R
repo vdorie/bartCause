@@ -498,8 +498,14 @@ getBartResponseFit <- function(
   flipped <- modeled
   flipped[[treatmentName]] <- otherTreatment(modeled[[treatmentName]])
   testEnv <- new.env(parent = evalEnv)
+  ## dbarts looks for the test rows where the formula was written before it
+  ## looks here, so the name is also of no variable seen from there
   testName <- "test"
-  while (testName %in% c(names(dataValue), all.vars(dbartsDataCall))) {
+  while (
+    testName %in%
+      c(names(dataValue), all.vars(dbartsDataCall)) ||
+      exists(testName, envir = environment(dbartsDataCall[[2L]]))
+  ) {
     testName <- paste0(testName, "_")
   }
   ## a confounder observed in every row with a response but missing in some
