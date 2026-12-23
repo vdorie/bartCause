@@ -494,11 +494,8 @@ warnOffsetHeld <- function(offsets, z, write, made = character()) {
     length(values) == 2L && all(lengths(values) == 1L) && !anyDuplicated(values)
   }
   warnOf <- function(labels, what, missed) {
-    if (length(labels) == 0L) {
-      return(invisible(NULL))
-    }
-    warning(warningCondition(
-      paste0(
+    if (length(labels) > 0L) {
+      message <- paste0(
         paste(labels, collapse = " and "),
         if (length(labels) == 1L) " is " else " are each ",
         what,
@@ -509,9 +506,10 @@ warnOffsetHeld <- function(offsets, z, write, made = character()) {
         "Otherwise write the offset with the treatment ",
         write(labels),
         "."
-      ),
-      class = c("bartCauseHeldOffsetWarning", "bartCauseWarning")
-    ))
+      )
+      class <- c("bartCauseHeldOffsetWarning", "bartCauseWarning")
+      warning(warningCondition(message, class = class))
+    }
   }
   held <- names(offsets)[vapply(offsets, byTreatment, NA)]
   warnOf(
@@ -521,10 +519,7 @@ warnOffsetHeld <- function(offsets, z, write, made = character()) {
   )
   warnOf(
     setdiff(made, held),
-    paste(
-      "taken from something made with the treatment,",
-      "such as a data frame or a fitted model"
-    ),
+    "taken from something made with the treatment, such as a data frame or a fitted model",
     "what the treatment adds to the offset"
   )
 }
@@ -732,7 +727,7 @@ offsetInValues <- function(
 ## What a data frame or a model was made from is not always what the offset takes
 ## from it, and the values do not say. It is "none" where a column of the data
 ## frame is the treatment, which the offset can have left there, or where the
-## model's formula is without it. R does not say whether an argument has been
+## model's formula and data are without it. R does not say whether an argument has been
 ## evaluated, so one that the offset did not need is evaluated here to see what
 ## it is: only where the answer hangs on it, once, with the random numbers left
 ## as they were, and an error says that the offset did not read it.
@@ -797,22 +792,7 @@ nameTheTreatment <- function(given, treatment, env, data, known = TRUE) {
     used <- intersect(names, intersect(all.vars(last$expr), columns))
     any(vapply(used, isColumn, NA)) || any(vapply(treatments, isTreatment, NA))
   }
-  ## whether a data frame's column is the treatment, or a variable of it; the
-  ## column of 'data' is all there is of one coded from a factor
-  isTreatmentItself <- function(column) {
-    names <- all.vars(last$expr)
-    if (!known) {
-      codes <- function(name) sameValues(list(column), list(data[[name]]))
-      return(any(vapply(intersect(names, columns), codes, NA)))
-    }
-    itself <- if (is.symbol(treatment)) {
-      value
-    } else {
-      withSeedKept(list(eval(treatment, data, env)))
-    }
-    variables <- c(list(itself), lapply(names, valueOf, last$env, columns))
-    any(vapply(variables, identicalValues, NA, list(column)))
-  }
+  ## what an argument is that the treatment was found on the way through
   looked <- list()
   look <- function(argument) {
     for (one in looked) {
@@ -820,11 +800,13 @@ nameTheTreatment <- function(given, treatment, env, data, known = TRUE) {
         return(one$has)
       }
     }
-    read <- withSeedKept(tryCatch(
-      list(eval(as.name(argument$name), argument$env)),
-      error = function(e) NULL
-    ))
-    has <- if (is.null(read)) "none" else howMade(read[[1L]])
+    has <- withSeedKept({
+      read <- tryCatch(
+        list(eval(as.name(argument$name), argument$env)),
+        error = function(e) NULL
+      )
+      if (is.null(read)) "none" else howMade(read[[1L]])
+    })
     looked[[length(looked) + 1L]] <<- list(argument = argument, has = has)
     has
   }
@@ -832,42 +814,57 @@ nameTheTreatment <- function(given, treatment, env, data, known = TRUE) {
     if (!is.object(value) || is.atomic(value)) {
       return("given")
     }
-    names <- unique(unlist(lapply(treatments, function(one) {
-      all.vars(one$expr)
-    })))
+    itself <- list(eval(treatment, data, env))
+    names <- all.vars(last$expr)
+    variables <- c(list(itself), lapply(names, valueOf, last$env, columns))
+    ## a column of the treatment's name can have other rows; one of another name
+    ## that is numbers and codes the treatment otherwise can be an offset of it
+    isTreatment <- function(column, name) {
+      any(vapply(variables, identicalValues, NA, list(column))) ||
+        if (name %in% names) {
+          length(unique(column)) <= 2L
+        } else {
+          !is.numeric(column) && recodes(list(column), itself)
+        }
+    }
+    frame <- if (is.data.frame(value)) {
+      value
+    } else {
+      tryCatch(
+        suppressWarnings(stats::model.frame(value)),
+        error = function(e) NULL
+      )
+    }
+    holdsTreatment <- any(unlist(Map(isTreatment, frame, names(frame))))
     apart <- if (is.data.frame(value)) {
-      any(vapply(value, isTreatmentItself, NA))
+      holdsTreatment
     } else {
       ## one without a formula does not say what it was made from
       equation <- tryCatch(stats::formula(value), error = function(e) NULL)
-      is.language(equation) && !any(names %in% all.vars(equation))
+      written <- unlist(lapply(treatments, function(one) all.vars(one$expr)))
+      is.language(equation) &&
+        !holdsTreatment &&
+        !any(c(written, ".") %in% all.vars(equation))
     }
     if (apart) "none" else "made"
   }
-  ## how the arguments on the way to a treatment found have it
-  howThrough <- function(through) {
-    result <- "given"
-    for (argument in through) {
-      has <- look(argument)
-      if (has == "none") {
-        return(has)
-      }
-      if (has == "made") {
-        result <- has
-      }
-    }
-    result
-  }
   result <- "none"
   for (one in given) {
-    if (hasTreatment(one)) {
-      has <- howThrough(one$through)
-      if (has == "given") {
-        return(has)
+    if (!hasTreatment(one)) {
+      next
+    }
+    has <- "given"
+    for (argument in one$through) {
+      has <- c(has, look(argument))
+      if ("none" %in% has) {
+        break
       }
-      if (has == "made") {
-        result <- has
-      }
+    }
+    if (all(has == "given")) {
+      return("given")
+    }
+    if ("none" %not_in% has) {
+      result <- "made"
     }
   }
   result
@@ -876,12 +873,14 @@ nameTheTreatment <- function(given, treatment, env, data, known = TRUE) {
 ## Whether two values, each in a list, or NULL where it is not known, may be the
 ## same variable's, or one's of two values be the other's coded otherwise
 sameValues <- function(x, y) {
-  is.null(x) || is.null(y) || identicalValues(x, y) || recodes(x[[1L]], y[[1L]])
+  is.null(x) || is.null(y) || identicalValues(x, y) || recodes(x, y)
 }
 
 ## Whether 'x' has one value wherever 'y' has the first of its two, and another
-## wherever it has the second
+## wherever it has the second, each in a list
 recodes <- function(x, y) {
+  x <- x[[1L]]
+  y <- y[[1L]]
   if (!is.atomic(x) || !is.atomic(y) || length(x) != length(y)) {
     return(FALSE)
   }
@@ -892,19 +891,15 @@ recodes <- function(x, y) {
 ## Whether two values, each in a list, are the same: 0/1 can be integer, double
 ## or logical. One that is not known, NULL, is no other's.
 identicalValues <- function(x, y) {
-  if (is.null(x) || is.null(y)) {
-    return(FALSE)
-  }
   plain <- function(value) {
-    if (is.factor(value)) {
-      as.character(value)
-    } else if (is.numeric(value) || is.logical(value)) {
+    value <- value[[1L]]
+    if (is.numeric(value) || is.logical(value)) {
       as.double(value)
     } else {
       as.vector(value)
     }
   }
-  identical(plain(x[[1L]]), plain(y[[1L]]))
+  !is.null(x) && !is.null(y) && identical(plain(x), plain(y))
 }
 
 ## The variables an expression reads: neither the z of d$z, nor the name of a
@@ -980,17 +975,8 @@ expressionsGiven <- function(
 ## The value of 'name' as read from the frame 'env', in a list, or NULL where it
 ## cannot be read; R's random numbers are left as they were
 valueAt <- function(name, env) {
-  while (!exists(name, envir = env, inherits = FALSE)) {
-    if (identical(env, emptyenv()) || identical(env, baseenv())) {
-      return(NULL)
-    }
-    env <- parent.env(env)
-  }
-  if (bindingIsActive(as.name(name), env)) {
-    return(NULL)
-  }
   withSeedKept(tryCatch(
-    list(get(name, envir = env, inherits = FALSE)),
+    list(get(name, envir = env)),
     error = function(e) NULL
   ))
 }

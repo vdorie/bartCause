@@ -294,9 +294,9 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     them, as described under \sQuote{Special Arguments}. \code{factors}, how
     \code{\link[dbarts]{bart}} reads a factor, is taken by its fits of either
     model and by \code{method.rsp = "bcf"}. The response model does not use
-    \code{na.action} or \code{test}, with a warning, and neither does a
-    propensity model fit by \code{\link[dbarts]{bart}} use \code{na.action},
-    except that \code{na.fail} stops where a confounder is missing. A forest constraint
+    \code{test}, and no model uses \code{na.action}, with a warning: no row is
+    left out for a missing value. \code{na.fail} stops where a variable of the
+    model is missing. A forest constraint
     for \code{method.rsp = "bcf"} - \code{mu.interactions}, \code{tau.interactions},
     or \code{tau.blocks} - reaching \code{dbarts} through \code{\dots},
     \code{args.rsp} or \code{args.trt} is evaluated before \code{dbarts} sees
@@ -604,9 +604,12 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   one value for all the treated rows and another for all the untreated. An offset
   that also varies within a group, such as a held \code{2 * z + 0.1 * x1}, gives
   no warning. \code{bartc} also warns where a function was given a fitted model
-  whose formula names the treatment, or a data frame made with the treatment
-  that has no column equal to it, and takes the offset from that; the offset may
-  still be without the treatment, and the fit is then right. The warning has class \code{bartCauseHeldOffsetWarning}, which
+  whose formula or data have the treatment, or a data frame made with the
+  treatment that does not have it as a column, and takes the offset from that.
+  The offset may still be without the treatment, and the fit is then right.
+  A model that does not keep its data, such as one of
+  \code{\link[dbarts]{bart}}, gives no warning where its formula has the
+  treatment under another name. The warning has class \code{bartCauseHeldOffsetWarning}, which
   \code{\link{suppressWarnings}} can name in its \code{classes}.
 
   With \code{family = "hurdle.lognormal"}, \code{offset.rsp} is in

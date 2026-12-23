@@ -2456,6 +2456,11 @@ test_that("an offset taken from a data frame or a model made with the treatment 
         ofFormula(data.frame(y, z, x1, x2, off)),
         ofFormula(data.frame(z, off)[rows, , drop = FALSE]),
         ofFormula(subset(full, z < 2)),
+        ## a column with the treatment coded otherwise, or with other rows of it
+        ofFormula(data.frame(off, z = factor(z))),
+        ofFormula(data.frame(off, w = factor(z, labels = c("no", "yes")))),
+        ofFormula(data.frame(off, w = as.character(z))),
+        ofFormula(data.frame(off, z)[order(off, z), ]),
         fittedDeep(lm(off ~ copy, data.frame(off, copy = off, z))),
         notNeeded(off, data.frame(off, z, w = stop("not needed"))),
         bothOf(full$z, data.frame(off, w = full$z)),
@@ -2482,6 +2487,7 @@ test_that("a data frame made in a call to a function is the same at both treatme
     fittedOf <- function(m, ...) given(fitted(m), ...)
     predicted <- function(m, ...) given(predict(m, full), ...)
     evaluated <- function(f, ...) given(eval(f[[2L]], full), ...)
+    ofTrees <- function(m, ...) given(colMeans(m$yhat.train), ...)
     framed <- function(f, ...) given(model.frame(f, full)[[1L]], ...)
     unlisted <- function(d, ...) given(unlist(d, use.names = FALSE), ...)
     deep <- function(d, ...) unlisted(identity(d), ...)
@@ -2513,7 +2519,25 @@ test_that("a data frame made in a call to a function is the same at both treatme
       fittedOf(glm(y ~ z + off)),
       predicted(lm(y ~ z + off)),
       evaluated(~ 100 * z + off),
-      framed(I(100 * z + off) ~ 1)
+      framed(I(100 * z + off) ~ 1),
+      ## the treatment under another name in the model's data
+      fittedOf(lm(y ~ w + off, data.frame(y, off, w = z))),
+      fittedOf(lm(y ~ w + off, transform(full, w = z))),
+      fittedOf(glm(y ~ w + off, data = transform(full, w = factor(z)))),
+      ofTrees(dbarts::bart(
+        y ~ .,
+        data.frame(y, z, off),
+        n.trees = 20L,
+        n.samples = 5L,
+        n.burn = 50L,
+        n.chains = 1L,
+        n.threads = 1L,
+        seed = 1L,
+        verbose = FALSE
+      )),
+      ## a column that can be an offset of the treatment, and one of its name
+      column(data.frame(a = 100 * z + off, w = 2 * z)),
+      unlisted(data.frame(z = 100 * z + off))
     )) {
       expect_lt(abs(effect(expr, which)), 5)
     }
@@ -2581,6 +2605,7 @@ test_that("a data frame made in a call to a function is the same at both treatme
 test_that("an argument that an offset does not need is looked at once and leaves the fit as it was", {
   first <- function(a, b) a
   outer <- function(a, b, ...) inner(a, first(b, z), ...)
+  ownZ <- function(a, z, ...) given(first(a, z), ...)
   inner <- function(a, b, ...) given(first(a, b), ...)
   given <- function(o, ...) {
     bartc(
@@ -2611,6 +2636,7 @@ test_that("an argument that an offset does not need is looked at once and leaves
   for (expr in alist(
     inner(off, look(data.frame(z, w = rnorm(offN)))),
     inner(off, look(stop("not needed") + z)),
+    ownZ(off, look(rnorm(offN))),
     outer(off, look(data.frame(z, w = rnorm(offN)))),
     outer(
       off,
