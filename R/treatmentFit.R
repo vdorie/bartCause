@@ -72,26 +72,6 @@ getGLMTreatmentFit <- function(
 
   glmCall <- evalEnv <- NULL
   if (!dataAreMissing && is.data.frame(data)) {
-    dataEnv <- NULL
-    if (
-      grepl(
-        "(?<![\\w\\.])\\.(?![\\w\\.])",
-        paste0(deparse(matchedCall$confounders), collapse = " "),
-        perl = TRUE
-      )
-    ) {
-      mfCall <- quote(stats::model.frame(a ~ b, data = data))
-      mfCall[[2L]][[2L]] <- matchedCall$response
-      mfCall[[2L]][[3L]] <- matchedCall$confounders
-      mf <- eval(mfCall)
-      data <- data[, setdiff(
-        colnames(data),
-        deparse(attr(attr(mf, "terms"), "variables")[[2L]])
-      )]
-      dataEnv <- new.env(parent = callingEnv)
-      dataEnv[[deparse(matchedCall$data)]] <- data
-    }
-
     evalEnv <- NULL
     dataCall <- addCallArgument(
       redirectCall(matchedCall, quoteInNamespace(getTreatmentDataCall)),
@@ -112,14 +92,17 @@ getGLMTreatmentFit <- function(
       callingEnv,
       use.ranef
     )
-    dataCall <- grouped$call
+    ## '.' would take in the response, which is a column like any other here
+    dataCall <- withDotWrittenOut(
+      grouped$call,
+      grouped$env,
+      all.vars(matchedCall[["response"]])
+    )
 
     massign[glmCall, evalEnv] <- eval(dataCall, envir = grouped$env)
 
     if (!identical(grouped$env, callingEnv)) {
       evalEnv <- grouped$env
-    } else if (!is.null(dataEnv)) {
-      evalEnv <- dataEnv
     }
   } else {
     df <- NULL
@@ -533,29 +516,6 @@ getBartTreatmentFit <- function(
 
   bartCall <- NULL
   if (!dataAreMissing && is.data.frame(data)) {
-    # if the confounders contain a '.', they can end up including the response variable.
-    # This regex looks for dots that are not preceeded or followed by valid variable name
-    # name characters. It can miss some cases, e.g. '_.' doesn't parse, but it should work
-    # most of the time.
-    dataEnv <- NULL
-    if (
-      grepl(
-        "(?<![\\w\\.])\\.(?![\\w\\.])",
-        paste0(deparse(matchedCall$confounders), collapse = " "),
-        perl = TRUE
-      )
-    ) {
-      mfCall <- quote(stats::model.frame(a ~ b, data = data))
-      mfCall[[2L]][[2L]] <- matchedCall$response
-      mfCall[[2L]][[3L]] <- matchedCall$confounders
-      mf <- eval(mfCall)
-      data <- data[, setdiff(
-        colnames(data),
-        deparse(attr(attr(mf, "terms"), "variables")[[2L]])
-      )]
-      dataEnv <- new.env(parent = callingEnv)
-      dataEnv[[deparse(matchedCall$data)]] <- data
-    }
     dataCall <- addCallArgument(
       redirectCall(matchedCall, quoteInNamespace(getTreatmentDataCall)),
       "fn",
@@ -574,14 +534,17 @@ getBartTreatmentFit <- function(
       callingEnv,
       use.ranef
     )
-    dataCall <- grouped$call
+    ## '.' would take in the response, which is a column like any other here
+    dataCall <- withDotWrittenOut(
+      grouped$call,
+      grouped$env,
+      all.vars(matchedCall[["response"]])
+    )
 
     massign[bartCall, evalEnv] <- eval(dataCall, envir = grouped$env)
 
     if (!identical(grouped$env, callingEnv)) {
       evalEnv <- grouped$env
-    } else if (!is.null(dataEnv)) {
-      evalEnv <- dataEnv
     }
   } else {
     df <- NULL

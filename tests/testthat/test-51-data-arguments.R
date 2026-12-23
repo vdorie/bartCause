@@ -1070,3 +1070,193 @@ test_that("plot_support takes a vector with a place for each row na.exclude left
     }
   }
 })
+
+test_that("a variable of the caller's keeps its values whatever its name", {
+  whole <- argData[c("y", "z", "x", "f")]
+  whole$x2 <- rev(whole$x)
+  whole$w <- 1 + whole$x2^2
+  values <- function(fit) lapply(naDraws(fit)[1:5], as.vector)
+  ## the fit of 'route', which reads 'v' beside a data frame without it, where
+  ## 'v' goes by 'name'
+  fitAs <- function(route, name, value, data) {
+    env <- new.env(parent = environment())
+    env$small <- data
+    env[[name]] <- value
+    route <- do.call(substitute, list(route, list(v = as.name(name))))
+    naQuietly(route, env)
+  }
+  routes <- alist(
+    x = bartc(y, z, v + x2, data = small),
+    x = bartc(y, z, v + x2, data = small, method.trt = "glm"),
+    x = bartc(y, z, abs(v) + x2, data = small, method.rsp = "bcf"),
+    z = bartc(y, v, x + x2, data = small),
+    z = bartc(y, v, x + x2, data = small, method.rsp = "bcf"),
+    y = bartc(v, z, x + x2, data = small),
+    f = bartc(y, z, x, data = small, group.by = v, use.ranef = FALSE),
+    w = bartc(y, z, x, data = small, weights.rsp = v),
+    w = bartc(y, z, x, data = small, offset.rsp = v),
+    w = bartc(y, z, x, data = small, weights = v, method.rsp = "p.weight")
+  )
+  if (requireNamespace("stan4bart", quietly = TRUE)) {
+    routes <- c(
+      routes,
+      alist(
+        f = bartc(y, z, x, data = small, group.by = v),
+        x = bartc(y, z, x2, data = small, parametric = v)
+      )
+    )
+  }
+  for (i in seq_along(routes)) {
+    column <- names(routes)[i]
+    small <- whole[setdiff(names(whole), column)]
+    info <- deparse(routes[[i]])[1L]
+    expected <- values(fitAs(routes[[i]], "other", whole[[column]], small))
+    for (name in c("ps", "data", "pop.weights")) {
+      fit <- fitAs(routes[[i]], name, whole[[column]], small)
+      expect_identical(values(fit), expected, info = paste(name, info))
+      ## the score keeps its name where nothing else has it
+      if (column == "x") {
+        expect_identical(
+          fit$name.p.score,
+          if (name == "ps") "psps" else "ps",
+          info = info
+        )
+      }
+    }
+  }
+
+  ## and without data, by an equation held in a variable, and as an element
+  small <- whole[c("y", "z", "x2")]
+  ps <- other <- whole$x
+  held <- quote(ps + x2)
+  data <- list(x = whole$x)
+  expected <- values(naQuietly(quote(bartc(y, z, other + x2, data = small))))
+  for (expr in alist(
+    bartc(y, z, held, data = small),
+    bartc(y, z, "ps + x2", data = small),
+    bartc(y, z, data$x + x2, data = small)
+  )) {
+    expect_identical(values(naQuietly(expr)), expected)
+  }
+  expect_identical(
+    values(naQuietly(quote(bartc(whole$y, whole$z, ps)))),
+    values(naQuietly(quote(bartc(whole$y, whole$z, other))))
+  )
+  z <- other <- whole$w
+  small <- whole[c("y", "x")]
+  surfaces <- function(expr) {
+    unclass(naQuietly(expr))[c("mu.hat.obs", "mu.hat.cf")]
+  }
+  expect_identical(
+    surfaces(quote(bcf(y ~ x, small, treatment = whole$z, weights = z))),
+    surfaces(quote(bcf(y ~ x, small, treatment = whole$z, weights = other)))
+  )
+})
+
+test_that("a treatment can be an expression of any length, for every method", {
+  data <- argData
+  data$a.long.name.for.the.treatment <- data$z
+  long <- quote(
+    a.long.name.for.the.treatment +
+      0 * abs(a.long.name.for.the.treatment) +
+      0 * a.long.name.for.the.treatment^2
+  )
+  expect_true(length(deparse(long)) > 1L)
+  ## the treatment is kept in the type it was written in
+  values <- function(fit) {
+    lapply(naDraws(fit)[1:5], function(x) as.numeric(unlist(x)))
+  }
+  methods <- alist(
+    bart = bartc(y, z, x, data = data),
+    none = bartc(y, z, x, data = data, method.trt = "none"),
+    glm = bartc(y, z, x, data = data, method.trt = "glm"),
+    p.weight = bartc(y, z, x, data = data, method.rsp = "p.weight"),
+    bcf = bartc(y, z, x, data = data, method.rsp = "bcf")
+  )
+  if (requireNamespace("stan4bart", quietly = TRUE)) {
+    methods$varying <- quote(bartc(y, z, x, data = data, group.by = f))
+  }
+  for (name in names(methods)) {
+    expected <- values(naQuietly(methods[[name]]))
+    for (treatment in list(long, quote(z * 1), quote(z == 1))) {
+      expr <- methods[[name]]
+      expr[[3L]] <- treatment
+      expect_identical(
+        values(naQuietly(expr)),
+        expected,
+        info = paste(name, deparse(treatment)[1L])
+      )
+    }
+  }
+  expr <- methods$bart
+  expr[[3L]] <- long
+  expr$keepTrees <- TRUE
+  fit <- naQuietly(expr)
+  expect_equal(
+    as.vector(predict(fit, data, type = "mu", combineChains = TRUE)),
+    as.vector(extract(fit, "mu.obs", "all"))
+  )
+})
+
+test_that("'.' leaves out the response and the treatment however they are written", {
+  whole <- argData[1:50, c("y", "z", "x", "f")]
+  beside <- whole$y
+  small <- whole[c("z", "x", "f")]
+  values <- function(fit) lapply(naDraws(fit)[1:5], as.vector)
+  written <- alist(
+    argData[1:50, c("y", "z", "x", "f")],
+    argData[
+      argData$x > -100 & argData$x < 100 & seq_len(nrow(argData)) <= 50,
+      c("y", "z", "x", "f")
+    ]
+  )
+  for (method in c("bart", "glm")) {
+    ## 'small' has no response for '.' to take in
+    expected <- values(naQuietly(quote(
+      bartc(beside, z, ., data = small, method.trt = method)
+    )))
+    for (data in c(alist(whole), written)) {
+      fit <- naQuietly(bquote(
+        bartc(y, z, ., data = .(data), method.trt = method)
+      ))
+      expect_identical(values(fit), expected, info = method)
+    }
+    ## an expression's variables are the response's and the treatment's
+    for (pair in list(
+      alist(
+        bartc(exp(y / 4), z, ., data = whole),
+        bartc(exp(beside / 4), z, x + f, data = small)
+      ),
+      alist(
+        bartc(y - z, z, ., data = whole),
+        bartc(beside - z, z, x + f, data = small)
+      ),
+      alist(
+        bartc(y, z == 1, ., data = whole),
+        bartc(beside, z == 1, x + f, data = small)
+      ),
+      alist(
+        bartc(y, factor(z), ., data = whole),
+        bartc(beside, factor(z), x + f, data = small)
+      )
+    )) {
+      pair <- lapply(pair, function(expr) {
+        expr$method.trt <- method
+        values(naQuietly(expr))
+      })
+      expect_identical(pair[[1L]], pair[[2L]], info = method)
+    }
+    ## 'subset' can read the response
+    gaps <- whole
+    gaps$y[1:3] <- NA
+    expect_identical(
+      values(naQuietly(quote(
+        bartc(y, z, ., data = gaps, subset = !is.na(y), method.trt = method)
+      ))),
+      values(naQuietly(quote(
+        bartc(y, z, ., data = whole[-(1:3), ], method.trt = method)
+      ))),
+      info = method
+    )
+  }
+})

@@ -780,6 +780,9 @@ bcf <- function(
   } else {
     colnames(as.matrix(formula))
   }
+  for (argument in c("weights", "offset", "subset")) {
+    reservedNames <- c(reservedNames, all.vars(matchedCall[[argument]]))
+  }
   name.trt <- resolveBCFName(matchedCall$treatment, "z", reservedNames)
   name.p.score <- if (is.null(pihat)) {
     NULL

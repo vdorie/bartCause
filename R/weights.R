@@ -861,7 +861,7 @@ fittedGroupLevels <- function(fit) {
 
 ## The parametric equation 'expr' as the fits read it: a value it evaluates to
 ## outside data, an expression or a string of one, else the expression itself.
-parametricEquation <- function(expr, env) {
+parametricEquation <- function(expr, env, argument = "parametric") {
   if (is.null(expr)) {
     return(NULL)
   }
@@ -870,7 +870,7 @@ parametricEquation <- function(expr, env) {
     error = function(e) NULL,
     warning = function(w) NULL
   )
-  refuseOffsetTermRead("parametric", value)
+  refuseOffsetTermRead(argument, value)
   if (is.language(value)) {
     return(value)
   }

@@ -359,7 +359,7 @@ predict.bartcFit <-
           )
         },
         if (type == "p.score" || p.scoreAsCovariate) {
-          columnsOf(terms.trt, deparse(attr(terms.trt, "variables")[[2L]]))
+          columnsOf(terms.trt, deparse1(attr(terms.trt, "variables")[[2L]]))
         }
       )
       lacking <- setdiff(unique(lacking), names(x.new))
@@ -393,7 +393,7 @@ predict.bartcFit <-
           } else {
             paste0(
               "the fit is grouped by group.by = ",
-              deparse(groupExpr),
+              deparse1(groupExpr),
               ", which newdata does not hold; add it ",
               "to newdata, or pass the new rows' groups as group.by"
             )
@@ -405,7 +405,7 @@ predict.bartcFit <-
     ## the grouping factor's column where it is a fixed effect: its term as
     ## written, or the one design column newdata does not hold
     groupTerm <- function(varNames) {
-      written <- if (!is.null(groupExpr)) deparse(groupExpr)
+      written <- if (!is.null(groupExpr)) deparse1(groupExpr)
       if (length(written) == 1L && written %in% varNames) {
         return(written)
       }

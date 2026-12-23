@@ -340,6 +340,14 @@
       \item A treatment given beside \code{data} as a matrix of one column,
             as in \code{cbind(z)}, is fit as the vector it holds, where it
             stopped.
+      \item A variable named \code{ps} that is not a column of \code{data}
+            keeps its own values. The propensity score, whose column has that
+            name, was read in its place, without a warning: as a confounder,
+            the treatment, the response, the group or the weights. The score's
+            column is then named \code{psps}, as where \code{data} has a
+            \code{ps}. A list named \code{data} is kept apart from the
+            \code{data} argument in the same way, as in the confounder
+            \code{data$x}. The numbers of such calls change.
       \item \code{plot_support} takes a vector for \code{xvar} or
             \code{yvar}, as its help says, where it stopped with
             \dQuote{the condition has length > 1}.

@@ -888,17 +888,17 @@ getBCFResponseFit <- function(
   }
 
   ## the full-length treatment, which the basis is built from before it is subset
-  z <- eval(str2lang(treatmentName), responseFrame, evalEnv)
-  ## the design names a column of a matrix for the matrix and the column both
-  if (!is.null(dim(z))) {
-    asColumn <- treatmentAsColumn(dbartsDataCall, evalEnv, treatmentName)
-    if (!is.null(asColumn)) {
-      dbartsDataCall <- asColumn$call
-      evalEnv <- asColumn$env
-      treatmentName <- asColumn$name
-    }
+  z <- as.vector(oneColumn(
+    eval(str2lang(treatmentName), responseFrame, evalEnv)
+  ))
+  ## as on the other routes: the masks go by the name of the design's column,
+  ## which for an expression of the treatment need not be the expression
+  asColumn <- treatmentAsColumn(dbartsDataCall, evalEnv, treatmentName)
+  if (!is.null(asColumn)) {
+    dbartsDataCall <- asColumn$call
+    evalEnv <- asColumn$env
+    treatmentName <- asColumn$name
   }
-  z <- as.vector(oneColumn(z))
 
   fitArgs <- list(...)
   if (is.null(fitArgs[["n.chains"]])) {

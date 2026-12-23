@@ -57,6 +57,46 @@ getGroupBy <- function(data, subset, group.by) {
   as.factor(group.by)
 }
 
+## The names that the expressions of 'call' read, those of an equation held in a
+## variable or written as a string included. A column that a fit adds to a copy
+## of the data takes none of them: it would be read in the place of a variable
+## of the caller's that is not in the data. What 'except' names is not read.
+namesRead <- function(call, env, except = character()) {
+  for (argument in intersect(except, names(call))) {
+    call[[argument]] <- NULL
+  }
+  equations <- lapply(c("confounders", "parametric"), function(argument) {
+    all.vars(parametricEquation(call[[argument]], env, argument))
+  })
+  unique(c(all.vars(call), unlist(equations)))
+}
+
+## 'call' with '.' in its equations written out as the columns of its data that
+## the treatment does not read, nor are among 'without', where it has a '.' and
+## a data frame.
+withDotWrittenOut <- function(call, env, without = character()) {
+  data <- if (!is.null(call[["data"]])) eval(call[["data"]], env)
+  if (!is.data.frame(data)) {
+    return(call)
+  }
+  columns <- setdiff(names(data), c(without, all.vars(call[["treatment"]])))
+  columns <- if (length(columns) > 0L) {
+    Reduce(function(a, b) call("+", a, b), lapply(columns, as.name))
+  } else {
+    1
+  }
+  for (argument in c("confounders", "parametric")) {
+    expr <- parametricEquation(call[[argument]], env, argument)
+    if (is.language(expr) && "." %in% all.vars(expr)) {
+      call[[argument]] <- do.call(
+        substitute,
+        list(expr, list(. = columns))
+      )
+    }
+  }
+  call
+}
+
 ## A grouping factor has a value for each of the 'n' rows. A single string is
 ## almost always the name of a column of 'data' given where the column itself
 ## was wanted, which would otherwise be recycled to one group.
@@ -125,7 +165,7 @@ resolveGroupColumn <- function(matchedCall, dataCall, data, env, use.ranef) {
     return(unchanged)
   }
 
-  taken <- c(names(data), all.vars(matchedCall))
+  taken <- c(names(data), namesRead(matchedCall, env))
   columnName <- "g"
   while (columnName %in% taken) {
     columnName <- paste0(columnName, "g")
@@ -313,8 +353,12 @@ getResponseDataCall <- function(
     p.scoreEval <- tryCatch(p.score, error = function(e) e)
     if (!inherits(p.scoreEval, "error")) {
       # add it to data, copy data into a new environment
+      taken <- c(
+        names(data),
+        namesRead(matchedCall, evalEnv, c("fn", "data", "p.score"))
+      )
       pScoreName <- "ps"
-      while (pScoreName %in% names(data)) {
+      while (pScoreName %in% taken) {
         pScoreName <- paste0(pScoreName, "ps")
       }
 
@@ -337,9 +381,13 @@ getResponseDataCall <- function(
       }
 
       evalEnv <- new.env(parent = parent.frame(1L))
-      evalEnv[["data"]] <- data
-
-      matchedCall$data <- quote(data) # going to redirect to a different data object
+      ## the call reads the copy, by a name of nothing else it reads
+      dataName <- "data"
+      while (dataName %in% taken) {
+        dataName <- paste0(dataName, "data")
+      }
+      evalEnv[[dataName]] <- data
+      matchedCall$data <- as.symbol(dataName)
     } else {
       pScoreName <- deparse(matchedCall$p.score)
     }
@@ -426,7 +474,7 @@ getResponseDataCall <- function(
   list(
     call = result,
     env = evalEnv,
-    trt = deparse(matchedCall$treatment),
+    trt = deparse1(matchedCall$treatment),
     missingRows = is.na(responseVar),
     p.score = if (is.null(matchedCall$p.score)) NULL else pScoreName
   )
@@ -605,7 +653,7 @@ getResponseLiteralCall <- function(
   treatmentName <- if (
     is.call(treatmentCall) &&
       !is.element(
-        deparse(treatmentCall[[1L]]),
+        deparse1(treatmentCall[[1L]]),
         c("$", "[[", "[", "@", "::", ":::")
       )
   ) {

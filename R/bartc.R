@@ -134,6 +134,18 @@ bartc <- function(
     matchedCall <- leftOut$call
     callingEnv <- leftOut$env
   }
+  ## a formula knows a treatment or a response by what is written, so its '.'
+  ## takes in the variables of one written as an expression
+  if (
+    !is.symbol(matchedCall[["treatment"]]) ||
+      !is.symbol(matchedCall[["response"]])
+  ) {
+    matchedCall <- withDotWrittenOut(
+      matchedCall,
+      callingEnv,
+      all.vars(matchedCall[["response"]])
+    )
+  }
   ## a two-level factor treatment is fit as 0/1, its second level treated, so
   ## every route and sampler reads the same numbers; its levels are kept for
   ## predict to code newdata by
@@ -715,30 +727,25 @@ bartc <- function(
     responseCall[["weights"]] <- NULL
   }
 
+  ## what is bound here is seen before the variables of the caller's that the
+  ## response fit reads, so it goes by names that no caller writes
   evalEnv <- new.env(parent = callingEnv)
   ## the propensity-weighted estimators average with the population weights,
   ## handed over on the rows modeled
   if (method.rsp %in% c("tmle", "p.weight") && !is.null(popWeights)) {
-    evalEnv$pop.weights <- popWeights$value
-    responseCall$pop.weights <- quote(pop.weights)
+    evalEnv$.bartc.pop.weights <- popWeights$value
+    responseCall$pop.weights <- quote(.bartc.pop.weights)
   }
   if (
     (p.scoreAsCovariate || method.rsp %in% c("tmle", "p.weight")) &&
       !is.null(p.score)
   ) {
-    pScoreArgName <- "ps"
-    if (!is.null(matchedCall$data)) {
-      while (pScoreArgName %in% names(data)) {
-        pScoreArgName <- paste0(pScoreArgName, "ps")
-      }
-    }
-    evalEnv[[pScoreArgName]] <- p.score
-
-    responseCall$p.score <- as.symbol(pScoreArgName)
+    evalEnv$.bartc.p.score <- p.score
+    responseCall$p.score <- quote(.bartc.p.score)
 
     if ("samples.p.score" %in% names(formals(eval(responseCall[[1L]])))) {
-      evalEnv$samples.p.score <- samples.p.score
-      responseCall$samples.p.score <- quote(samples.p.score)
+      evalEnv$.bartc.samples.p.score <- samples.p.score
+      responseCall$samples.p.score <- quote(.bartc.samples.p.score)
     }
   }
 
