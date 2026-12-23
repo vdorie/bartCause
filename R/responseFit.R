@@ -587,12 +587,11 @@ getBartResponseFit <- function(
   dropped <- names(bartCall)[-1L][invalidArgs]
   dropped <- dropped[dropped != "" & dropped %not_in% responseMethodArguments()]
   notUsed[dropped] <- "not an argument of dbarts::bart or dbartsControl"
-  unread <- intersect(names(dataArgumentsUnread), names(bartCall))
-  notUsed[unread] <- dataArgumentsUnread[unread]
+  notUsed[intersect("test", names(bartCall))] <- testUnused
   warnArgumentsNotUsed(notUsed)
 
   bartCall <- bartCall[c(1L, 1L + which(!invalidArgs))]
-  bartCall[unread] <- NULL
+  bartCall$test <- NULL
 
   bartCall$formula <- quote(responseData)
   bartCall$data <- NULL

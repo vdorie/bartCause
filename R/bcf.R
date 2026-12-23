@@ -486,7 +486,7 @@ fitBCF <- function(
   samplerCall$power <- power
   samplerCall$base <- base
   ## what the data were made with, and what they leave out
-  ofData <- c("factors", names(dataArgumentsUnread))
+  ofData <- c("factors", "test")
   samplerFormals <- setdiff(names(formals(dbarts::dbarts)), ofData)
   for (argName in names(extraArgs)[
     names(extraArgs) %in%
@@ -506,8 +506,7 @@ fitBCF <- function(
     ),
     names = droppedArgs
   )
-  unread <- intersect(names(dataArgumentsUnread), extraNames)
-  notUsed[unread] <- dataArgumentsUnread[unread]
+  notUsed[intersect("test", extraNames)] <- testUnused
   warnArgumentsNotUsed(notUsed)
 
   ## the family is named rather than left to dbarts's "auto", which announces
@@ -753,6 +752,14 @@ bcf <- function(
     )
   }
 
+  asBartc <- matchedCall
+  if (!usesFormula) {
+    names(asBartc)[names(asBartc) == "data"] <- "response"
+  }
+  withoutNaAction(asBartc, callingEnv)
+  dots <- list(...)
+  dots$na.action <- NULL
+
   ## as.vector: a one-column matrix would enter the model frame as a matrix
   ## column and be expanded to a differently named design column, which the
   ## masks below key on by name
@@ -928,7 +935,7 @@ bcf <- function(
   ## quote = TRUE: the data call and the matched call are language objects, and
   ## do.call would otherwise splice them into the constructed call as code
   withBartcCall(
-    do.call(fitBCF, c(fitArgs, list(...)), quote = TRUE),
+    do.call(fitBCF, c(fitArgs, dots), quote = TRUE),
     sysCall
   )
 }

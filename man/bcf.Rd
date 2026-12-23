@@ -189,7 +189,8 @@ bcf(formula, data, subset, weights, offset,
     Additional arguments passed to \code{\link[dbarts]{dbarts}} or
     \code{\link[dbarts]{dbartsControl}}, such as \code{family} or
     \code{n.thin}, or \code{factors}, how \code{\link[dbarts]{dbarts}} reads a
-    factor; \code{na.action} is not used, with a warning. Unlike
+    factor; \code{na.action} is not used, with a warning, but
+    \code{na.fail} stops where a variable of the model is missing. Unlike
     \code{mu.interactions}/\code{tau.interactions}/
     \code{tau.blocks} above, anything passed through \code{\dots} is
     evaluated before \code{dbarts} sees it, so a forest constraint reaching

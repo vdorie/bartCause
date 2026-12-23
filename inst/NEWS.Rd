@@ -322,6 +322,10 @@
             take, which 1.0-10 dropped without a word. A call that nothing
             reaches gives one warning, where the response and propensity fits
             each gave one. No draw changes.
+      \item \code{na.action} given to \code{bartc} is not used by any model,
+            with a warning, since the effects are averages over every row
+            modeled; \code{na.fail} stops where a variable of a model is
+            missing. Leave rows out with \code{subset}.
       \item \code{bcf} and \code{bartc(method.rsp = "bcf")} refuse
             \code{k}, which a Bayesian causal forest does not have: its
             forests' prior size is set with \code{sd.control} and

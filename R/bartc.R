@@ -558,6 +558,7 @@ bartc <- function(
         }
       }
       treatmentCall <- dropRngSeed(treatmentCall)
+      treatmentCall <- withoutNaAction(treatmentCall, trtEnv, FALSE)
 
       if (!is.null(treatmentCall[["crossvalidate"]])) {
         treatmentCall[["crossvalidate"]] <- if (is.logical(crossvalidate)) {
@@ -753,6 +754,7 @@ bartc <- function(
     responseCall[["family"]] <- NULL
   }
   responseCall <- dropRngSeed(responseCall)
+  responseCall <- withoutNaAction(responseCall, evalEnv)
   ## a value written in the call that a list takes the place of in the response
   ## fit reaches no fit where the propensity fit does not read it either: a glm
   ## fit, which reads only glm's arguments, or a BART fit whose own list names it

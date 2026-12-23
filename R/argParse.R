@@ -1189,12 +1189,63 @@ warnArgumentsNotUsed <- function(notUsed) {
   warning("arguments not used: ", paste0(parts, collapse = "; "), call. = FALSE)
 }
 
-## Arguments of dbarts' that would change the rows of a BART fit's data, which
-## bartc and bcf choose themselves: why each is not used
-dataArgumentsUnread <- c(
-  na.action = "a BART fit keeps a row missing a confounder; leave rows out with 'subset'",
-  test = "the response model's test rows are the data's own; use 'predict' for new rows"
-)
+## Why the response model does not use dbarts' 'test'
+testUnused <- "the response model's test rows are the data's own; use 'predict' for new rows"
+
+## The call of a fit of bartc's or bcf's without 'na.action', which none of them
+## is given: the effects are averages over every row modeled, so no fit may
+## leave one out. na.fail stops where a variable of the model is missing on those
+## rows, and any other is said to be unused. The propensity model's call has
+## the 'outcome' too, which is no variable of it.
+withoutNaAction <- function(call, env, outcome = TRUE) {
+  if ("na.action" %not_in% names(call)) {
+    return(call)
+  }
+  action <- eval(call[["na.action"]], env)
+  if (identical(action, stats::na.fail) || identical(action, "na.fail")) {
+    counts <- missingCounts(modelVariables(call, env, outcome), call, env)
+    if (length(counts) > 0L) {
+      stop(
+        "na.action = na.fail allows no missing value, and ",
+        missingCountsText(counts),
+        call. = FALSE
+      )
+    }
+  } else if (!is.null(action)) {
+    warnArgumentsNotUsed(c(
+      na.action = "no row is left out for a missing value; leave rows out with 'subset'"
+    ))
+  }
+  call[["na.action"]] <- NULL
+  call
+}
+
+## The variables that a call of a fit names for its model, as expressions named
+## for a message; a '.' stands for the other columns of data
+modelVariables <- function(call, env, outcome) {
+  data <- if (!is.null(call[["data"]])) eval(call[["data"]], env)
+  data <- data[setdiff(names(data), all.vars(call[["response"]]))]
+  given <- as.list(call)
+  columns <- c(if (outcome) "response", "treatment", "group.by")
+  equations <- given[names(given) %in% c("formula", "confounders")]
+  ofEquations <- lapply(unname(equations), function(expr) {
+    expr <- parametricEquation(expr, env)
+    if (!is.language(expr)) {
+      return(list(expr))
+    }
+    isFormula <- is.call(expr) && identical(expr[[1L]], quote(`~`))
+    equation <- eval(if (isFormula) expr else call("~", expr), env)
+    as.list(attr(stats::terms(equation, data = data), "variables"))[-1L]
+  })
+  ## a parametric equation can have terms in groups, which are not evaluated
+  parametric <- parametricEquation(call[["parametric"]], env)
+  variables <- c(
+    unname(given[names(given) %in% columns]),
+    unlist(ofEquations, recursive = FALSE),
+    lapply(unlist(parametricVariables(parametric)), as.name)
+  )
+  structure(variables, names = vapply(variables, describeOffset, ""))
+}
 
 ## What bartc's '...' carries for the response method it was asked for -
 ## maxIter and posteriorOfTMLE for "tmle", a forest's moderators for "bcf" -

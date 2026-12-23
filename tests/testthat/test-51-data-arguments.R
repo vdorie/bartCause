@@ -178,89 +178,175 @@ test_that("a variable named test is not taken for the other treatment's rows", {
   expect_identical(extract(withVariable("a"), "icate"), plain)
 })
 
-test_that("an argument that would change the rows is said to be unused in bartc's terms", {
-  na <- paste0(
-    "'na.action' (a BART fit keeps a row missing a confounder; ",
-    "leave rows out with 'subset')"
-  )
-  testRows <- paste0(
-    "'test' (the response model's test rows are the data's own; ",
-    "use 'predict' for new rows)"
-  )
-  for (expr in expression(
-    bartc(
-      y,
-      z,
-      gap + f,
-      data = argData,
-      method.trt = "none",
-      na.action = na.omit
-    ),
-    bartc(
-      y,
-      z,
-      gap + f,
-      data = argData,
-      method.trt = "none",
-      method.rsp = "bcf",
-      na.action = na.omit
-    ),
-    bcf(y ~ gap + f, argData, treatment = z, na.action = na.omit)
-  )) {
-    expect_identical(
-      argWarnings(argFit(expr)),
-      paste("arguments not used:", na),
-      info = deparse(expr)[1L]
-    )
-  }
+test_that("test is said to be unused in bartc's terms", {
   expect_identical(
     argWarnings(argFit(quote(
       bartc(y, z, x + f, data = argData, method.trt = "none", test = argData)
     ))),
-    paste("arguments not used:", testRows)
+    paste0(
+      "arguments not used: 'test' (the response model's test rows are the ",
+      "data's own; use 'predict' for new rows)"
+    )
   )
 })
 
-test_that("a BART propensity model keeps a row missing a confounder, and na.fail stops", {
+test_that("no model leaves out a row for na.action, which is said, and na.fail stops", {
+  skip_if_not_installed("stan4bart")
+  skip_if_not_installed("lme4")
   report <- paste0(
-    "arguments not used: 'na.action' (a BART fit keeps a row missing a ",
-    "confounder; leave rows out with 'subset')"
+    "arguments not used: 'na.action' (no row is left out for a missing ",
+    "value; leave rows out with 'subset')"
   )
-  gapFit <- function(...) {
-    expr <- quote(bartc(y, z, gap + f, data = argData))
-    argFit(as.call(c(as.list(expr), eval(substitute(alist(...))))))
-  }
-  scores <- function(fit) fitted(fit, "p.score")
-  expect_warning(plain <- gapFit(), NA)
-  for (given in list(quote(na.omit), quote(stats::na.exclude), "na.omit")) {
-    expect_identical(
-      argWarnings(
-        inDots <- eval(bquote(gapFit(na.action = .(given))))
-      ),
-      report
-    )
-    expect_identical(
-      argWarnings(
-        inList <- eval(bquote(
-          gapFit(args.trt = list(na.action = .(given)))
-        ))
-      ),
-      report
-    )
-    expect_identical(scores(inDots), scores(plain))
-    expect_identical(scores(inList), scores(plain))
-  }
-  expect_error(gapFit(na.action = na.fail), "missing values")
-  expect_error(gapFit(args.trt = list(na.action = na.fail)), "missing values")
-  expect_warning(
-    whole <- argFit(quote(bartc(
+  argData$g <- factor(rep_len(1:4, argN))
+  gaps <- as.matrix(argData["gap"])
+  y <- argData$y
+  z <- argData$z
+  viaDots <- function(...) bartc(y, z, gap + f, data = argData, ...)
+  ofGap <- function(...) bartc(y, z, gap, data = argData, ...)
+  ofWhole <- function(...) bartc(y, z, x, data = argData, ...)
+  bothModels <- alist(
+    bart = ofGap(),
+    binary = bartc(y > 0, z, gap, data = argData),
+    subset = ofGap(subset = x > -1),
+    forwarded = viaDots(),
+    vectors = bartc(y, z, gaps),
+    fixed = ofGap(group.by = g, use.ranef = FALSE),
+    grouped = ofGap(group.by = g),
+    p.weight = ofGap(method.rsp = "p.weight"),
+    grouped.p.weight = ofGap(method.rsp = "p.weight", group.by = g),
+    tmle = ofGap(method.rsp = "tmle"),
+    ofBCF = ofGap(method.rsp = "bcf"),
+    crossvalidated = ofGap(crossvalidate = "trt")
+  )
+  responseAlone <- alist(
+    bart = ofGap(method.trt = "none"),
+    grouped = ofGap(method.trt = "none", group.by = g),
+    parametric = bartc(
       y,
       z,
-      x + f,
+      gap,
+      parametric = x,
       data = argData,
-      args.trt = list(na.action = na.fail)
-    ))),
+      method.trt = "none"
+    ),
+    ofBCF = ofGap(method.trt = "none", method.rsp = "bcf"),
+    bcf = bcf(y ~ gap, argData, treatment = z),
+    bcfOfMatrix = bcf(gaps, y, treatment = z),
+    hurdle = bartc(
+      amount,
+      z,
+      gap,
+      data = argData,
+      method.trt = "none",
+      family = "hurdle.lognormal"
+    )
+  )
+  ## glm refuses a missing confounder itself
+  whole <- alist(
+    glm = ofWhole(method.trt = "glm"),
+    glmer = ofWhole(method.trt = "glm", group.by = g)
+  )
+  adding <- function(expr, ...) as.call(c(as.list(expr), ...))
+  quietly <- function(expr) suppressMessages(argFit(expr))
+  check <- function(expr, given, info) {
+    plain <- suppressWarnings(quietly(expr))
+    warned <- argWarnings(fit <- quietly(adding(expr, given)))
+    expect_identical(
+      grep("arguments not used", warned, value = TRUE),
+      report,
+      info = info
+    )
+    expect_false(any(grepl("recycl|multiple of", warned)), info = info)
+    expect_identical(
+      extract(fit, "icate"),
+      extract(plain, "icate"),
+      info = info
+    )
+    expect_identical(fit$p.score, plain$p.score, info = info)
+  }
+  routes <- c(bothModels, responseAlone, whole)
+  for (name in names(routes)) {
+    check(routes[[name]], alist(na.action = na.omit), name)
+  }
+  for (name in names(c(bothModels, whole))) {
+    inList <- alist(args.trt = list(na.action = na.omit))
+    check(c(bothModels, whole)[[name]], inList, paste(name, "args.trt"))
+  }
+  for (name in setdiff(names(responseAlone), c("bcf", "bcfOfMatrix"))) {
+    inList <- alist(args.rsp = list(na.action = "na.exclude"))
+    check(responseAlone[[name]], inList, paste(name, "args.rsp"))
+  }
+
+  for (name in names(c(bothModels, responseAlone))) {
+    expr <- c(bothModels, responseAlone)[[name]]
+    pattern <- if (name == "subset") {
+      "'gap' is missing in"
+    } else if (name %in% c("vectors", "bcfOfMatrix")) {
+      "'gaps' is missing in 3 rows"
+    } else {
+      "'gap' is missing in 3 rows"
+    }
+    expect_error(
+      argFit(adding(expr, alist(na.action = na.fail))),
+      pattern,
+      info = name
+    )
+    if (name %in% names(bothModels)) {
+      inList <- alist(args.trt = list(na.action = "na.fail"))
+      expect_error(argFit(adding(expr, inList)), pattern, info = name)
+    }
+  }
+  ## a missing outcome is one of the response model alone, and a '.' of all
+  some <- quote(bartc(some, z, ., data = argData[c("some", "z", "x")]))
+  expect_error(
+    argFit(adding(some, alist(na.action = na.fail))),
+    "'some' is missing in 3 rows"
+  )
+  expect_warning(
+    argFit(adding(some, alist(args.trt = list(na.action = na.fail)))),
     NA
   )
-  expect_length(scores(whole), argN)
+  expect_error(
+    argFit(quote(bartc(
+      y,
+      z,
+      .,
+      data = argData[c("y", "z", "gap")],
+      na.action = na.fail
+    ))),
+    "'gap' is missing in 3 rows"
+  )
+  expect_error(
+    argFit(quote(bcf(some ~ x, argData, treatment = z, na.action = na.fail))),
+    "'some' is missing in 3 rows"
+  )
+  argData$h <- replace(argData$g, 1:2, NA)
+  for (expr in alist(
+    ofWhole(group.by = h, na.action = na.fail),
+    ofWhole(parametric = (1 | h), na.action = na.fail)
+  )) {
+    expect_warning(
+      expect_error(argFit(expr), "'h' is missing in 2 rows"),
+      NA
+    )
+  }
+  ## and nothing is missing on the rows that 'subset' keeps, or at all
+  for (expr in alist(
+    ofWhole(na.action = na.fail),
+    ofWhole(group.by = g, na.action = na.fail),
+    ofWhole(method.trt = "glm", na.action = na.fail),
+    ofGap(subset = !is.na(gap), na.action = na.fail),
+    ofGap(na.action = NULL),
+    bcf(
+      gaps[-(1:3), , drop = FALSE],
+      y[-(1:3)],
+      treatment = z[-(1:3)],
+      na.action = na.fail
+    )
+  )) {
+    expect_false(
+      any(grepl("na.action", argWarnings(argFit(expr)))),
+      info = deparse(expr)[1L]
+    )
+  }
 })
