@@ -198,9 +198,10 @@ rowsReturned <- function(frame, kept, again) {
       return(at)
     }
   }
-  ## last but one, as a function can read the last by its place. From n + 1, as
-  ## ranks would be numbers from 1
-  numbers <- n + seq_len(n)
+  ## last but one, as a function can read the last by its place. Spaced so that
+  ## ranks of these numbers, or all of them shifted or mirrored, are not among
+  ## them
+  numbers <- n + seq_len(n)^2
   columns <- as.list(frame)
   numbered <- append(
     columns,

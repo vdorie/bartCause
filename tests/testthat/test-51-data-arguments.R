@@ -1643,7 +1643,21 @@ test_that("na.action can return the rows in another order or without their names
   ## names of 1 to n that a function keeps are those of its rows
   usual <- unnamed(whole)
   expect_identical(given(halve, usual), given(NULL, halve(usual)))
-  for (action in list(sorted, remade, function(d) unnamed(halve(d)))) {
+  ## two that change the numbers of the rows into one another where they are
+  ## evenly spaced
+  moved <- function(d) {
+    d <- unnamed(d[-nrow(d), ])
+    d[names(d) != "z"] <- lapply(d[names(d) != "z"], `+`, 1)
+    d
+  }
+  mirrored <- function(d) {
+    d[names(d) != "z"] <- lapply(d[names(d) != "z"], function(x) {
+      max(x) + min(x) - x
+    })
+    unnamed(d)
+  }
+  unnamedHalf <- function(d) unnamed(halve(d))
+  for (action in list(sorted, remade, unnamedHalf, moved, mirrored)) {
     expect_error(
       given(action, whole),
       "cannot tell which rows 'na.action' returned; it should keep the row names",
