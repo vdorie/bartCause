@@ -75,8 +75,10 @@ bcf(formula, data, subset, weights, offset,
     estimated: one number or a vector with one value for each row, evaluated in
     \code{data}, like \code{weights}. If it is written with the treatment, as in
     \code{treatment = z, offset = 2 * z}, it is evaluated again at the other
-    treatment, and adds to the effect. Numbers computed beforehand, or taken from
-    elsewhere as in \code{2 * d$z}, are used as given under both treatments.
+    treatment, and adds to the effect. Write the treatment as the call has it:
+    with \code{treatment = arm == 2}, as \code{2 * (arm == 2)}. Numbers
+    computed beforehand, or taken from elsewhere as in \code{2 * d$z}, are used
+    as given under both treatments, so the effect leaves them out.
   }
   \item{treatment}{
     A binary treatment variable coded 0 and 1, or a reference to one in
@@ -230,7 +232,7 @@ bcf(formula, data, subset, weights, offset,
 
   \strong{Missing values.} \code{na.action} says what is done with them. As in
   \code{\link{lm}} and \code{\link[dbarts]{bart}}, it is a function that is
-  given a data frame and returns the one to use. It is called once, after
+  given a data frame and returns the one to use. It is applied once, after
   \code{subset} and before anything is fit, with the response, the treatment,
   the confounders, \code{p.score}, the weights and the offset. It can be:
   \describe{
@@ -256,9 +258,10 @@ bcf(formula, data, subset, weights, offset,
   }
   A function can also be given by its name. It must return a data frame with
   the columns it is given, in the same order. It can leave rows out, change
-  values and return the rows in another order, but not add or repeat rows. The
-  row names say which rows it returned. A function that changes them, or a value
-  that was not missing, is called a second time to find out. The columns \code{(weights)}, \code{(offset)} and
+  values and return the rows in another order, but not add or repeat rows. It
+  should keep the row names, which say which rows it returned. Where they do
+  not, it can be called a second time with one more column, \code{.bartcRow},
+  which it should leave as it is. The columns \code{(weights)}, \code{(offset)} and
   \code{(p.score)} have the values of those arguments. R's option
   \code{na.action} is not read.
 

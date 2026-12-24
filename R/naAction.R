@@ -168,19 +168,20 @@ sameColumn <- function(before, after) {
 }
 
 ## Which row of 'frame' each row of 'kept' is, the answer of an 'na.action' to
-## it, NA where that cannot be told. The row names say, where the rows hold what
-## those they name did. Where they do not, a column that numbers the rows does,
-## in what 'again', the same function, returns for a frame with that column. If
-## neither can say, as many rows as were given are the same ones.
+## it: by the names or the place of the rows, where they hold what those rows
+## did; by a column that numbers the rows, in what 'again', the same function,
+## returns for a frame with one; by names that are no new numbering; or as the
+## rows that na.omit leaves. Repeated where a row is, NULL where none of these
+## says.
 rowsReturned <- function(frame, kept, again) {
   n <- nrow(frame)
+  count <- nrow(kept)
   names <- attr(kept, "row.names")
-  at <- if (is.character(names)) {
-    match(names, row.names(frame))
-  } else if (length(names) == n) {
-    seq_len(n)
-  } else {
-    rep.int(NA_integer_, length(names))
+  isColumns <- function(of, columns) {
+    identical(
+      lapply(names(frame), function(name) of[[name]]),
+      lapply(names(frame), function(name) columns[[name]])
+    )
   }
   onlyFilled <- function(before, after) {
     before <- as.character(before)
@@ -188,34 +189,44 @@ rowsReturned <- function(frame, kept, again) {
     length(before) == length(after) &&
       isTRUE(all(is.na(before) | before == after))
   }
-  rows <- lapply(frame, rowsOfColumn, at)
-  if (!anyNA(at) && all(mapply(onlyFilled, rows, as.list(kept)))) {
-    return(at)
+  named <- if (is.character(names)) match(names, row.names(frame))
+  isNamed <- !is.null(named) && !anyNA(named)
+  if (isNamed || count == n) {
+    at <- if (isNamed) named else seq_len(n)
+    rows <- lapply(frame, rowsOfColumn, at)
+    if (all(mapply(onlyFilled, rows, as.list(kept)))) {
+      return(at)
+    }
   }
-  numbered <- frame
-  ## last, under a name that data.frame() keeps
-  column <- make.unique(c(names(frame), "row"))[length(frame) + 1L]
-  numbered[[column]] <- seq_len(n)
-  other <- tryCatch(as.list(again(numbered)), error = function(e) NULL)
-  number <- other[[column]]
-  columnOf <- function(name, of) of[[name]]
-  isSame <- identical(
-    lapply(names(frame), columnOf, other),
-    lapply(names(frame), columnOf, kept)
+  ## last but one, as a function can read the last by its place. From n + 1, as
+  ## ranks would be numbers from 1
+  numbers <- n + seq_len(n)
+  columns <- as.list(frame)
+  numbered <- append(
+    columns,
+    list(.bartcRow = numbers),
+    length(columns) - 1L
   )
-  if (isSame && length(number) > 0L && all(number %in% seq_len(n))) {
-    return(match(number, seq_len(n)))
+  attributes(numbered) <- c(
+    list(names = names(numbered)),
+    attributes(frame)[names(attributes(frame)) != "names"]
+  )
+  other <- tryCatch(as.list(again(numbered)), error = function(e) NULL)
+  number <- match(other[[".bartcRow"]], numbers)
+  isNumbered <- length(number) == count &&
+    !anyNA(number) &&
+    isColumns(other, kept)
+  if (isNumbered && anyDuplicated(number) == 0L) {
+    return(number)
   }
-  if (is.character(names) && !all(is.na(at))) {
-    return(at)
+  if (isNamed && !identical(names, as.character(seq_len(count)))) {
+    return(named)
   }
-  ## a function that changes every column changes the numbers, but not their
-  ## order if it kept that of the rows
-  isMoved <- is.numeric(number) && !anyNA(number) && is.unsorted(number)
-  if (length(names) == n && !isMoved) {
-    seq_len(n)
-  } else {
-    rep.int(NA_integer_, length(names))
+  whole <- stats::na.omit(frame)
+  if (count < n && isColumns(whole, kept)) {
+    match(row.names(whole), row.names(frame))
+  } else if (isNumbered) {
+    number
   }
 }
 
@@ -270,13 +281,14 @@ applyNaAction <- function(action, columns, rowNames) {
       suppressMessages(suppressWarnings(action(frame)))
     })
   })
-  did <- if (length(at) > 0L && all(is.na(at)) && length(at) <= n) {
-    "changed the row names, and its rows cannot be told without them"
-  } else if (anyNA(at) || anyDuplicated(at) > 0L) {
-    "added or repeated rows"
+  if (nrow(kept) > n || anyDuplicated(at) > 0L) {
+    refuse("each row of the data at most once, but it added or repeated rows")
   }
-  if (!is.null(did)) {
-    refuse("rows of the data it is given, each at most once, but it ", did)
+  if (is.null(at)) {
+    stop(
+      "cannot tell which rows 'na.action' returned; it should keep the row names",
+      call. = FALSE
+    )
   }
   ## in the order of the data, which all that follows has them in
   list(

@@ -243,8 +243,10 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     row, and is evaluated in \code{data}, like \code{weights}. If
     \code{offset.rsp} is written with the treatment, as in
     \code{treatment = z, offset.rsp = 2 * z}, it is evaluated again at the other
-    treatment, and adds to the effect. Numbers computed beforehand, or taken from
-    elsewhere as in \code{2 * d$z}, are used as given under both treatments.
+    treatment, and adds to the effect. Write the treatment as the call has it:
+    with \code{treatment = arm == 2}, as \code{2 * (arm == 2)}. Numbers
+    computed beforehand, or taken from elsewhere as in \code{2 * d$z}, are used
+    as given under both treatments, so the effect leaves them out.
     Compute a quantity such as \code{mean(z)} or a fitted model before the call.
     Write both names in full. For
     \code{family = "hurdle.lognormal"}, \code{offset.rsp} is for the positive
@@ -592,7 +594,7 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
 
   \code{na.action} says what is done with missing values. As in
   \code{\link{lm}} and \code{\link[dbarts]{bart}}, it is a function that is
-  given a data frame and returns the one to use. It is called once, after
+  given a data frame and returns the one to use. It is applied once, after
   \code{subset} and before anything is fit, so both models and the average use
   the rows and the values it returns. It can be:
   \describe{
@@ -620,9 +622,9 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   A function can also be given by its name, as in \code{na.action = "na.omit"}.
   It must return a data frame with the columns it is given, in the same order.
   It can leave rows out, change values and return the rows in another order,
-  but not add or repeat rows. The row names say which rows it returned. A
-  function that changes them, or a value that was not missing, is called a
-  second time to find out.
+  but not add or repeat rows. It should keep the row names, which say which
+  rows it returned. Where they do not, it can be called a second time with one
+  more column, \code{.bartcRow}, which it should leave as it is.
 
   The data frame has a column for each variable the analysis uses: the
   response, the treatment, the confounders, the variables of the

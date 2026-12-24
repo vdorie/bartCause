@@ -1298,7 +1298,7 @@ test_that("an na.action whose result cannot be used stops and says why", {
       d
     },
     ## of what changes every column, the numbers of the rows too
-    "changed the row names, and its rows cannot be told" = function(d) {
+    "cannot tell which rows 'na.action' returned" = function(d) {
       d <- na.omit(d)
       d <- d[order(d$x), ]
       as.data.frame(lapply(d, function(x) if (is.numeric(x)) x / 2 else x))
@@ -1594,10 +1594,19 @@ test_that("na.action can return the rows in another order or without their names
     d$x <- d$x + rnorm(nrow(d))
     d
   }
-  halved <- function(d) {
-    as.data.frame(lapply(d, function(x) x / 2 + (x == 1) / 2))
+  halve <- function(d) {
+    d[] <- lapply(d, function(x) x / 2 + (x == 1) / 2)
+    d
   }
-  halvedSorted <- function(d) halved(d[order(d$x), ])
+  ## one that reads all its columns, and one that makes them again
+  sorted <- function(d) {
+    d <- halve(na.omit(d))
+    unnamed(d[order(rowMeans(d)), ])
+  }
+  remade <- function(d) {
+    d <- d[order(d$x), ]
+    data.frame(y = d$y, z = d$z, x = 2 * d$x)
+  }
   given <- function(action, on = shuffled, weights = NULL) {
     set.seed(4)
     fit <- naQuietly(bquote(
@@ -1612,15 +1621,32 @@ test_that("na.action can return the rows in another order or without their names
     given(na.omit, weights = quote(w))
   )
   expect_identical(given(noisy), given(noisyNamed))
-  whole <- data[-naRows(data, c("y", "z", "x", "w")), ]
-  onHand <- whole
-  onHand[c("y", "x")] <- lapply(whole[c("y", "x")], `/`, 2)
-  expect_equal(given(halved, whole)[[1L]], given(NULL, onHand)[[1L]])
-  expect_error(
-    given(halvedSorted, whole),
-    "changed the row names, and its rows cannot be told without them",
-    fixed = TRUE
+  complete <- shuffled[-naRows(shuffled, c("y", "z", "x")), ]
+  expect_equal(
+    given(function(d) halve(na.omit(d)))[[1L]],
+    given(NULL, halve(complete))[[1L]]
   )
+  ## ranks are whole numbers, but not those of the rows
+  ranked <- function(d) {
+    d <- na.omit(d)
+    d[names(d) != "z"] <- lapply(d[names(d) != "z"], rank)
+    d
+  }
+  expect_equal(
+    given(ranked)[[1L]],
+    given(NULL, ranked(complete[c("y", "z", "x")]))[[1L]]
+  )
+  expect_identical(given(ranked)[[2L]], given(na.omit)[[2L]])
+  dropped <- function(d) na.omit(d)[c("y", "z", "x")]
+  expect_identical(given(function(d) unnamed(dropped(d))), given(na.omit))
+  whole <- data[-naRows(data, c("y", "z", "x", "w")), ]
+  for (action in list(sorted, remade, function(d) unnamed(halve(d)))) {
+    expect_error(
+      given(action, whole),
+      "cannot tell which rows 'na.action' returned; it should keep the row names",
+      fixed = TRUE
+    )
+  }
 })
 
 test_that("na.action and subset together leave the rows that both keep, in order", {
