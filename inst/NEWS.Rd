@@ -333,6 +333,11 @@
             an error about the number of rows. \code{na.fail} now stops where
             a variable of a model is missing. The default still keeps the
             rows.
+      \item A function that fills in missing values can be given as
+            \code{na.action} to \code{bartc} and \code{bcf}, as to
+            \code{lm} and \code{\link[dbarts]{bart}}. Both models and the
+            average use the values it returns. If it fills in the treatment, a
+            warning says for how many rows.
       \item A treatment given beside \code{data} as a matrix or a data frame
             of one column, as in \code{cbind(z)} or \code{d["z"]}, is fit as
             the vector it holds, where it stopped.

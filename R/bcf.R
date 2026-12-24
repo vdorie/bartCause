@@ -771,9 +771,38 @@ bcf <- function(
   } else {
     names(asBartc)[names(asBartc) == "data"] <- "response"
   }
-  omitted <- bcfRowsLeftOut(asBartc, callingEnv, if (usesFormula) formula[[2L]])
-  if (is.null(omitted$action)) {
+  written <- list(
+    call = matchedCall,
+    env = callingEnv,
+    data = if (!dataAreMissing) data
+  )
+  naAnswer <- withNaActionAppliedToBCF(
+    asBartc,
+    callingEnv,
+    if (usesFormula) formula[[2L]]
+  )
+  if (is.null(naAnswer)) {
     withoutNaAction(asBartc, callingEnv)
+  }
+  if (!is.null(naAnswer$call)) {
+    ## the values it returned are read in place of those given
+    callingEnv <- naAnswer$env
+    for (argument in c("treatment", "p.score", "weights", "offset")) {
+      matchedCall[argument] <- list(naAnswer$call[[argument]])
+    }
+    if (usesFormula) {
+      environment <- environment(formula)
+      formula <- naAnswer$call[["formula"]]
+      environment(formula) <- environment
+      if (!dataAreMissing) {
+        data <- eval(naAnswer$call[["data"]], callingEnv)
+      }
+    } else {
+      formula <- eval(naAnswer$call[["formula"]], callingEnv)
+      data <- eval(naAnswer$call[["response"]], callingEnv)
+    }
+    dataValue <- if (dataAreMissing) NULL else data
+    subsetIsMissing <- TRUE
   }
   dots <- list(...)
   dots$na.action <- NULL
@@ -854,8 +883,8 @@ bcf <- function(
     dbartsDataCall$formula <- quote(bcf.x)
   }
 
-  if (!is.null(omitted$rows)) {
-    dbartsDataCall$subset <- omitted$rows
+  if (!is.null(naAnswer$rows)) {
+    dbartsDataCall$subset <- naAnswer$rows
   } else if (!subsetIsMissing) {
     dbartsDataCall$subset <- matchedCall$subset
   }
@@ -882,16 +911,19 @@ bcf <- function(
     )
     checkOffsetRead <- function(value, z) {
       recorded$unbind()
-      frame <- if (!dataAreMissing && is.list(data)) data
-      readsTreatment <- containsTerm(matchedCall$offset, matchedCall$treatment)
+      ## as they were written, whatever an 'na.action' made of the values
+      offset <- written$call$offset
+      treatment <- written$call$treatment
+      frame <- if (is.list(written$data)) written$data
+      readsTreatment <- containsTerm(offset, treatment)
       ## dbarts looks up every name in the offset, so an argument that its value
       ## leaves out counts as read
       unread <- recorded$unread()
       ## the treatment's own name is read at both of its values
       given <- expressionsGiven(
-        matchedCall$offset,
-        callingEnv,
-        c(names(frame), if (readsTreatment) all.vars(matchedCall$treatment)),
+        offset,
+        written$env,
+        c(names(frame), if (readsTreatment) all.vars(treatment)),
         unread = unread
       )
       if (readsTreatment) {
@@ -899,8 +931,8 @@ bcf <- function(
       }
       inValues <- nameTheTreatment(
         given,
-        matchedCall$treatment,
-        callingEnv,
+        treatment,
+        written$env,
         frame
       )
       if (inValues == "given") {
@@ -912,7 +944,7 @@ bcf <- function(
         )
       }
       warnOffsetHeld(
-        if (!readsName(matchedCall$offset, as.name(name.trt))) {
+        if (!readsName(offset, as.name(name.trt))) {
           list("'offset'" = value)
         },
         z,
@@ -953,7 +985,7 @@ bcf <- function(
     keepSampler = keepSampler,
     verbose = verbose,
     seed = seed,
-    call = matchedCall,
+    call = written$call,
     checkData = if (!offsetIsMissing) checkOffsetRead
   )
 
@@ -963,22 +995,23 @@ bcf <- function(
     do.call(fitBCF, c(fitArgs, dots), quote = TRUE),
     sysCall
   )
-  if (!is.null(omitted$omitted)) {
-    result[["na.action"]] <- omitted$omitted
+  if (!is.null(naAnswer$omitted)) {
+    result[["na.action"]] <- naAnswer$omitted
   }
   result
 }
 
-## The rows that an 'na.action' given to bcf leaves out, for its call with the
-## names of bartc's arguments and the 'outcome' of its formula, NULL where that
-## is a matrix: the function given ('action'), NULL where it leaves none out,
-## the record of the rows left out ('omitted') and the positions in the data of
-## those left ('rows'), each NULL where no row is left out.
-bcfRowsLeftOut <- function(call, env, outcome) {
+## What an 'na.action' given to bcf makes of its call, with the names of bartc's
+## arguments and the 'outcome' of its formula, NULL where that is a matrix: NULL
+## where there is none to apply, else a list of the record of the rows left out
+## ('omitted') and, where it only left rows out, the positions in the data of the
+## 'rows' left, or, where it did more, the 'call' that reads the values it
+## returned and the 'env' to read it in.
+withNaActionAppliedToBCF <- function(call, env, outcome) {
   if ("na.action" %not_in% names(call)) {
     return(NULL)
   }
-  action <- naActionLeavingOut(call[["na.action"]], env)
+  action <- naActionToApply(call[["na.action"]], env)
   if (is.null(action)) {
     return(NULL)
   }
@@ -986,7 +1019,8 @@ bcfRowsLeftOut <- function(call, env, outcome) {
     outcome <- call[["response"]]
   }
   data <- if (!is.null(call[["data"]])) eval(call[["data"]], env)
-  z <- as.vector(oneColumn(resolveBCFColumn(call[["treatment"]], data, env)))
+  treatment <- call[["treatment"]]
+  z <- as.vector(oneColumn(resolveBCFColumn(treatment, data, env)))
   n <- length(z)
   rowNames <- if (is.data.frame(data)) {
     rownames(data)
@@ -998,32 +1032,82 @@ bcfRowsLeftOut <- function(call, env, outcome) {
   } else {
     normalizeBCFSubset(evalAhead(call[["subset"]], data, env), n, rowNames)
   }
-  others <- c("p.score", "weights", "offset")
-  exprs <- c(
-    structure(list(outcome), names = variableLabel(outcome, "data")),
-    modelVariables(call, env, TRUE),
-    structure(
-      lapply(others, function(name) call[[name]]),
-      names = paste0("'", others, "'")
-    )
+  if (is.null(rowNames)) {
+    rowNames <- as.character(seq_len(n))
+  }
+  others <- Filter(
+    function(name) !is.null(call[[name]]),
+    c("p.score", "weights", "offset")
   )
-  exprs <- exprs[!vapply(exprs, is.null, NA)]
-  omitted <- rowsWithMissingLeftOut(
+  variables <- c(
+    asAnalysisVariables(
+      c(
+        structure(list(outcome), names = variableLabel(outcome, "data")),
+        modelVariables(call, env, TRUE)
+      ),
+      call
+    ),
+    lapply(others, function(name) {
+      analysisVariable(
+        call[[name]],
+        paste0("'", name, "'"),
+        paste0("(", name, ")")
+      )
+    })
+  )
+  variables <- withTreatmentApart(variables, treatment)
+  answer <- naActionAnswer(
     action,
-    exprs[!duplicated(exprs)],
+    variables,
     data,
     env,
     n,
     rows,
-    if (is.null(rowNames)) as.character(rows) else rowNames[rows],
+    rowNames[rows],
     z[rows],
-    call[["treatment"]]
+    treatment
   )
-  list(
-    action = action,
-    omitted = omitted,
-    rows = if (!is.null(omitted)) rows[-omitted]
+  if (is.null(answer)) {
+    return(list())
+  }
+  result <- list(omitted = answer$omitted)
+  if (is.null(answer$values)) {
+    result$rows <- rows[answer$at]
+    return(result)
+  }
+  changed <- withValuesReturned(
+    call,
+    env,
+    data,
+    variables,
+    answer,
+    rows,
+    rowNames[rows],
+    treatment,
+    unlist(lapply(variables, function(variable) all.vars(variable$expr)))
   )
+  for (argument in c("formula", "response", "treatment", others)) {
+    if (!is.null(changed$call[[argument]])) {
+      changed$call[[argument]] <- changed$swap(changed$call[[argument]])
+    }
+  }
+  ## the fit names a treatment and a score that are expressions itself, and
+  ## refuses an offset that has such a treatment in it
+  for (argument in intersect(c("treatment", "p.score"), names(call))) {
+    if (!is.symbol(call[[argument]])) {
+      column <- changed$call[[argument]]
+      changed$call[[argument]] <- call("(", column)
+      if (argument == "treatment" && !is.null(call[["offset"]])) {
+        changed$call[["offset"]] <- swapTerms(
+          changed$call[["offset"]],
+          list(list(from = column, to = changed$call[["treatment"]]))
+        )
+      }
+    }
+  }
+  result$call <- changed$call
+  result$env <- changed$env
+  result
 }
 
 ## Evaluate a column expression against 'data' first and the caller's frame

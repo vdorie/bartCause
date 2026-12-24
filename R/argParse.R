@@ -757,7 +757,10 @@ getResponseLiteralCall <- function(
   ## a treatment written as an expression is named for it, so predict reads the
   ## expression from newdata rather than a column of the variable it names; a
   ## variable, d$z as well as z, is "z"
-  treatmentCall <- matchedCall$treatment
+  treatmentCall <- attr(treatment, "written")
+  if (is.null(treatmentCall)) {
+    treatmentCall <- matchedCall$treatment
+  }
   treatmentName <- if (
     is.call(treatmentCall) &&
       !is.element(
@@ -1344,9 +1347,10 @@ testUnused <- "the response model's test rows are the data's own; use 'predict' 
 
 ## The call of a fit of bartc's or bcf's without 'na.action', which none of them
 ## is given: the effects are averages over every row modeled, so no fit may
-## leave one out by itself, and one of bartc's or bcf's own that leaves rows out
-## has done so for every fit (withRowsLeftOut). na.fail stops where a variable
-## of the model is missing on those rows, and any other is said to be unused.
+## leave one out by itself, and one of bartc's or bcf's own has been applied for
+## every fit (withNaActionApplied). na.fail stops where a variable of the model
+## is missing on those rows, na.pass is what a fit does, and any other is said to
+## be unused.
 ## The propensity model's call has the 'outcome' too, which is no variable of
 ## it.
 withoutNaAction <- function(call, env, outcome = TRUE) {
@@ -1363,18 +1367,16 @@ withoutNaAction <- function(call, env, outcome = TRUE) {
         call. = FALSE
       )
     }
-  } else if (!is.null(action)) {
+  } else if (
+    !is.null(action) &&
+      !identical(action, stats::na.pass) &&
+      !identical(action, "na.pass")
+  ) {
     warnArgumentsNotUsed(c(
-      na.action = if (
-        identical(action, stats::na.pass) || identical(action, "na.pass")
-      ) {
-        "no row is left out for a missing value; leave rows out with 'subset'"
-      } else {
-        paste0(
-          "one model alone leaves out no row; to leave rows out of the whole ",
-          "analysis, give 'na.action' to 'bartc' itself"
-        )
-      }
+      na.action = paste0(
+        "it is not applied to one model alone; to apply it to the whole ",
+        "analysis, give 'na.action' to 'bartc' itself"
+      )
     ))
   }
   call[["na.action"]] <- NULL

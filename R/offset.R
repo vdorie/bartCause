@@ -308,7 +308,8 @@ namesTestOffset <- function(names) {
 ## give one for each part. 'treatment' is the treatment as the fits read it,
 ## 'recoded' whether they read it coded from a factor, and 'written' the call as
 ## matched and its frame. Where the model is not 'fit' nothing reads the offset,
-## and it is neither evaluated nor checked. Returns NULL without one, which an
+## and it is neither evaluated nor checked. 'added' are the columns of data that
+## are not the caller's, which hold what else the call reads. Returns NULL without one, which an
 ## offset of NULL is, else the expression ('expr'), a list( ) call where each
 ## part has its own, whether the argument gave it ('byArgument') and, for the
 ## outcome's, the values on the rows modeled of those that do not read the
@@ -323,7 +324,8 @@ resolveOffset <- function(
   recoded = FALSE,
   written = NULL,
   hurdle = FALSE,
-  fit = TRUE
+  fit = TRUE,
+  added = character()
 ) {
   source <- offsetArguments[[model]]
   given <- list(argument = matchedCall[[source$argument]])
@@ -438,7 +440,8 @@ resolveOffset <- function(
         written,
         byArgument,
         if (isParts) names(exprs)[i],
-        recorded$unread()
+        setdiff(recorded$unread(), added),
+        added
       )
     }
     held <- !vapply(exprs, readsName, NA, treatment)
@@ -606,7 +609,7 @@ checkOffset <- function(value, label, n, rows) {
 ## would be the same at both, and the effect off by all it adds. 'expr' is what
 ## the fit reads and 'written' the call as matched and its frame; 'part' is the
 ## part of a hurdle fit it is for, and 'unread' the names its evaluation did not
-## read. Returns whether it is taken from something made with the treatment.
+## read, 'added' the columns that are not the caller's. Returns whether it is taken from something made with the treatment.
 checkOffsetOfTreatment <- function(
   expr,
   label,
@@ -616,7 +619,8 @@ checkOffsetOfTreatment <- function(
   written,
   byArgument,
   part = NULL,
-  unread = character()
+  unread = character(),
+  added = character()
 ) {
   columns <- intersect(all.vars(treatment), names(data))
   readsTreatment <- containsTerm(expr, treatment) ||
@@ -624,7 +628,7 @@ checkOffsetOfTreatment <- function(
   canBeRead <- !recoded && is.symbol(treatment) && is.data.frame(data)
   values <- offsetInValues(
     written,
-    names(data),
+    setdiff(names(data), added),
     byArgument,
     part,
     is.language(expr),

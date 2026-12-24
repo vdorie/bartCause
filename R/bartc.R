@@ -144,19 +144,21 @@ bartc <- function(
       )
     }
   )
-  ## an 'na.action' that leaves rows out does so here, once, for every fit and
-  ## average, before the treatment's levels in use are read
-  leftOut <- withRowsLeftOut(
+  ## an 'na.action' is applied here, once, for every fit and average, before the
+  ## treatment's levels in use are read
+  naAnswer <- withNaActionApplied(
     matchedCall,
     callingEnv,
     args.rsp,
     args.trt,
     method.trt,
-    isTRUE(p.scoreAsCovariate) || any(method.rsp[1L] %in% c("tmle", "p.weight"))
+    isTRUE(p.scoreAsCovariate) ||
+      any(method.rsp[1L] %in% c("tmle", "p.weight")),
+    forwarded$written
   )
-  if (!is.null(leftOut)) {
-    matchedCall <- leftOut$call
-    callingEnv <- leftOut$env
+  if (!is.null(naAnswer)) {
+    matchedCall <- naAnswer$call
+    callingEnv <- naAnswer$env
   }
   ## a two-level factor treatment is fit as 0/1, its second level treated, so
   ## every route and sampler reads the same numbers; its levels are kept for
@@ -220,7 +222,11 @@ bartc <- function(
   ## a fit's call with each '.' written out, of the response model or, where
   ## 'propensity', of the model whose response is the treatment
   withDot <- function(call, env, propensity = FALSE) {
-    read <- c(all.vars(matchedCall[["response"]]), unlist(madeOf))
+    read <- c(
+      all.vars(matchedCall[["response"]]),
+      unlist(madeOf),
+      naAnswer$added
+    )
     treatment <- if (is.symbol(matchedCall[["treatment"]])) {
       as.character(matchedCall[["treatment"]])
     }
@@ -336,7 +342,8 @@ bartc <- function(
     hurdle = identical(
       offRouteFamily(givenResponseFamily(matchedCall, args.rsp), callingEnv),
       "hurdle.lognormal"
-    )
+    ),
+    added = naAnswer$added
   )
   ## an estimand that the weights and the treatment leave no weight is refused
   ## before anything is fit; a common support rule that leaves none, after
@@ -515,8 +522,8 @@ bartc <- function(
     )
   }
   if (is.numeric(method.trt)) {
-    method.trt <- if (!is.null(leftOut$scores)) {
-      leftOut$scores
+    method.trt <- if (!is.null(naAnswer$scores)) {
+      naAnswer$scores
     } else {
       givenScoresOnRowsKept(method.trt, matchedCall, callingEnv)
     }
@@ -955,16 +962,20 @@ bartc <- function(
   if (is.null(result[["call"]])) {
     result[["call"]] <- NULL
   }
-  if (!is.null(leftOut$omitted)) {
-    result[["na.action"]] <- leftOut$omitted
+  if (!is.null(naAnswer$omitted)) {
+    result[["na.action"]] <- naAnswer$omitted
     ## fitted puts these rows back, in the group their treatment says
-    if (inherits(leftOut$omitted, "exclude")) {
+    if (inherits(naAnswer$omitted, "exclude")) {
       result[["trt.excluded"]] <- treatmentOfRowsLeftOut(
-        matchedCall,
-        callingEnv,
-        leftOut$rows
+        naAnswer$excluded,
+        codedTreatment$levels
       )
     }
+  }
+  ## the expressions that predict reads on new rows for the columns made of the
+  ## values an 'na.action' returned
+  if (length(naAnswer$read) > 0L) {
+    result[["readColumns"]] <- naAnswer$read
   }
   if (method.trt == "given" && !is.null(samples.p.score)) {
     result[["samples.p.score"]] <- samples.p.score

@@ -190,9 +190,8 @@ bcf(formula, data, subset, weights, offset,
     Additional arguments passed to \code{\link[dbarts]{dbarts}} or
     \code{\link[dbarts]{dbartsControl}}, such as \code{family} or
     \code{n.thin}, or \code{factors}, how \code{\link[dbarts]{dbarts}} reads a
-    factor. \code{na.action = na.omit} or \code{na.exclude} leaves out the
-    rows with a missing value (see \sQuote{Missing values} below), and
-    \code{na.fail} stops where a variable of the model is missing. Unlike
+    factor. \code{na.action} says what is done with missing values (see
+    \sQuote{Missing values} below). Unlike
     \code{mu.interactions}/\code{tau.interactions}/
     \code{tau.blocks} above, anything passed through \code{\dots} is
     evaluated before \code{dbarts} sees it, so a forest constraint reaching
@@ -234,17 +233,33 @@ bcf(formula, data, subset, weights, offset,
   \code{"tau"}, \code{"glue"} and \code{"icate"} remain on the latent scale.
   A binary fit has no \code{sigma} or \code{first.sigma} element at all.
 
-  \strong{Missing values.} By default a row missing a confounder is kept, the
-  trees routing its missing value, and a missing response stops. With
-  \code{na.action = na.omit}, a row that is missing the response, the
-  treatment, a confounder, \code{p.score}, a weight or an offset is removed
-  before anything is fit, after \code{subset}, so an average of the effects is
-  over the complete rows. \code{na.exclude} fits the same rows, and
-  \code{fitted} and \code{residuals} then have a value for each row that
-  \code{subset} keeps, \code{NA} for the rows left out. \code{extract} gives the
-  draws of the rows fit. Another function that returns the data frame it is
-  given with rows left out can be used too. R's option \code{na.action} is not
-  read.
+  \strong{Missing values.} \code{na.action} says what is done with them. As in
+  \code{\link{lm}} and \code{\link[dbarts]{bart}}, it is a function that is
+  given a data frame and returns the one to use. It is called once, after
+  \code{subset} and before anything is fit, with the response, the treatment,
+  the confounders, \code{p.score}, the weights and the offset. It can be:
+  \describe{
+    \item{not given, or \code{NULL}}{A row missing a confounder is kept, the
+      trees routing its missing value. A missing response or treatment stops.}
+    \item{\code{na.pass}}{The same as not giving it.}
+    \item{\code{na.omit}}{Rows with a missing value are left out, so an average
+      of the effects is over the complete rows.}
+    \item{\code{na.exclude}}{The same fit as \code{na.omit}, but
+      \code{fitted} and \code{residuals} have a value for each row that
+      \code{subset} keeps, with \code{NA} for the rows left out.
+      \code{extract} gives the draws of the rows fit.}
+    \item{\code{na.fail}}{Stops if a value is missing.}
+    \item{\code{\link[dbarts:na.keepPredictors]{dbarts::na.keepPredictors}}}{Leaves
+      out the rows with a missing response and keeps those that are missing
+      only a predictor.}
+    \item{another function that leaves rows out}{The rows it returns are fit.}
+    \item{a function that fills in values}{The values it returns are used, as
+      if they had been observed. Where it fills in the treatment, a warning
+      says for how many rows.}
+  }
+  A function can also be given by its name. It must return a data frame with
+  the columns it is given, in the same order. R's option \code{na.action} is
+  not read.
 
   \code{fitted} returns posterior means and \code{extract} the draws. The types
   are:

@@ -270,6 +270,7 @@ predict.bartcFit <-
         newdata
       }
     )
+    x.new <- withReadColumns(x.new, object[["readColumns"]])
     x.new <- withGroupColumns(x.new, object[["groupColumns"]])
 
     if (!is.null(offset)) {
