@@ -142,8 +142,6 @@ getGLMTreatmentFit <- function(
     shownFamily <- read$shown
   }
 
-  offset <- glmCall[["offset"]]
-  glmCall <- withOffsetForEachRow(glmCall, evalEnv)
   refuseMissingInGLMFrame(glmCall, evalEnv)
 
   ## weights that are not counts are a binomial glm's pseudo-likelihood, as a
@@ -174,12 +172,7 @@ getGLMTreatmentFit <- function(
     fit = glmFit,
     p.score = fitted(glmFit),
     samples = NULL,
-    groupColumns = NULL,
-    offset = glmOffsetRecord(
-      offset,
-      eval(glmCall[["data"]], evalEnv),
-      environment(formula(glmFit))
-    )
+    groupColumns = NULL
   )
 }
 
@@ -675,7 +668,6 @@ getBartTreatmentFit <- function(
     bartCall <- own$call
     evalEnv <- own$env
     groupColumns <- own$columns
-    bartCall <- withOffsetForEachRow(bartCall, evalEnv)
   }
 
   bartFit <- withCutsRefused(
@@ -699,8 +691,7 @@ getBartTreatmentFit <- function(
       fit = bartFit,
       p.score = apply(samples, length(dim(samples)), mean),
       samples = samples,
-      groupColumns = groupColumns,
-      offset = NULL
+      groupColumns = groupColumns
     )
 
   if (crossvalidate) {

@@ -987,6 +987,7 @@ test_that("each form of a call is fit as on data prepared by hand", {
     offsetOfTreatment = bartc(y, z, x, data = D, offset.rsp = 2 * z),
     offsetAndMore = bartc(y, z, x + o, data = D, offset.rsp = 2 * z + o),
     dollarOffset = bartc(y, z, x, data = D, offset.rsp = 2 * D$z + o),
+    offsetAtBoth = bartc(y, z, x, data = D, offset.rsp = (1 + z) * o),
     scores = bartc(y, z, x, data = D, method.trt = D$s, weights = w),
     p.weight = bartc(
       D$y,
@@ -1030,7 +1031,7 @@ test_that("each form of a call is fit as on data prepared by hand", {
   }
   ## a filled value of an expression is not that of the filled variables, so
   ## those are filled where only one form of the variable is read
-  offsetsAtOther <- "dollarOffset"
+  offsetsAtOther <- "offsetAtBoth"
   ownValues <- c(
     "weights",
     "offsetAndMore",
@@ -1039,6 +1040,7 @@ test_that("each form of a call is fit as on data prepared by hand", {
     "dollarWeights",
     "weightedVectors",
     "offsetOfTreatment",
+    "dollarOffset",
     "bcf",
     "bcfScore"
   )
@@ -1055,7 +1057,7 @@ test_that("each form of a call is fit as on data prepared by hand", {
     }
     ## one that fills in a variable alone, and leaves out what is still missing;
     ## an argument that reads the treatment has its own value, still missing
-    readsZ <- name %in% c(setdiff(ownValues, "weights"), "dollarOffset")
+    readsZ <- name %in% c(setdiff(ownValues, "weights"), offsetsAtOther)
     for (variable in c("x", "z")) {
       fillOne <- function(d) {
         isOne <- grepl(paste0("(^|[^a-z(])", variable, "$"), names(d))
@@ -1087,7 +1089,7 @@ test_that("each form of a call is fit as on data prepared by hand", {
     if (name %in% offsetsAtOther) {
       expect_error(
         fitOn(expr, data, na.action = fill),
-        "fills it in at only one. It is still missing at rows 8, 11, 20;",
+        "fills it in at only one. It is still missing at row 8;",
         info = name
       )
     } else if (name %not_in% ownValues) {
@@ -1173,18 +1175,16 @@ test_that("weights and offsets are what na.action returns for them", {
   )))
   expect_equal(naDraws(fit)[1:2], naDraws(byHand)[1:2])
 
-  ## the treatment has to be a column for that
-  expect_error(
-    naQuietly(quote(bartc(
-      y,
-      z == 1,
-      x,
-      data = data,
-      offset.rsp = 2 * (z == 1),
-      na.action = twiceZ
-    ))),
-    "the treatment must then be a 0/1 or logical column of the data frame"
-  )
+  ## also where the treatment is an expression
+  ofExpression <- naQuietly(quote(bartc(
+    y,
+    z == 1,
+    x,
+    data = data,
+    offset.rsp = 2 * (z == 1),
+    na.action = twiceZ
+  )))
+  expect_equal(naDraws(ofExpression)[1:2], naDraws(fit)[1:2])
 })
 
 test_that("na.action finds rows by the names they have in the data", {

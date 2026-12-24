@@ -152,7 +152,8 @@ getStan4BartResponseFit <- function(
   data,
   subset,
   weights,
-  offset,
+  offset = NULL,
+  offset.other = NULL,
   estimand,
   group.by = NULL,
   use.ranef = TRUE,
@@ -166,7 +167,6 @@ getStan4BartResponseFit <- function(
   responseIsMissing <- missing(response)
   confoundersAreMissing <- missing(confounders)
   weightsAreMissing <- missing(weights)
-  offsetIsMissing <- missing(offset)
   dataAreMissing <- missing(data)
 
   matchedCall <- match.call()
@@ -194,16 +194,12 @@ getStan4BartResponseFit <- function(
   estimand <- estimand[1L]
 
   ## stan4bart's model-frame builder reaches back into its caller's frame for
-  ## 'weights' and 'offset', which is this one, so the promises are resolved
-  ## against the data here rather than forced where the user's expressions
-  ## cannot be evaluated
+  ## 'weights', which is this one, so the promise is resolved against the data
+  ## here rather than forced where the user's expression cannot be evaluated
   if (weightsAreMissing) {
     weights <- NULL
   } else if (!dataAreMissing) {
     weights <- eval(matchedCall$weights, envir = data, enclos = callingEnv)
-  }
-  if (!offsetIsMissing && !dataAreMissing) {
-    offset <- eval(matchedCall$offset, envir = data, enclos = callingEnv)
   }
 
   ## stan4bart reads its weights as precisions, and has no reading of them as
@@ -295,15 +291,6 @@ getStan4BartResponseFit <- function(
   withOutcome <- withOutcomeAsColumn(stan4bartCall, evalEnv)
   stan4bartCall <- withOutcome$call
   evalEnv <- withOutcome$env
-  ## stan4bart takes one number for every row only where it is written out for
-  ## each, here on whatever rows the treatment's column has
-  if (!offsetIsMissing && length(offset) == 1L) {
-    stan4bartCall$offset <- call(
-      "rep_len",
-      stan4bartCall$offset,
-      call("length", as.symbol(treatmentName))
-    )
-  }
   ## a row missing its group is at a group of its own
   own <- withOwnGroups(stan4bartCall, evalEnv)
   stan4bartCall <- own$call
@@ -337,24 +324,17 @@ getStan4BartResponseFit <- function(
     }
     testEnv[[testName]] <- rbind(flipped, modeled[missingRows, , drop = FALSE])
     stan4bartCall$test <- as.symbol(testName)
-    ## 'treatment' would read the counterfactual rows' offset itself
-    offset.test <- offsetOfTestRows(
-      stan4bartCall[["offset"]],
-      environment(stan4bartCall[[2L]]),
-      dataValue,
-      treatmentName,
+    evalEnv <- testEnv
+  }
+  if (!is.null(offset)) {
+    evalEnv <- new.env(parent = evalEnv)
+    evalEnv$.bartc.offset.test <- offsetOfTestRows(
+      offset,
+      offset.other,
       rows,
       missingRows
     )
-    if (!is.null(offset.test)) {
-      offsetName <- "offset_test"
-      while (offsetName %in% c(testName, all.vars(stan4bartCall))) {
-        offsetName <- paste0(offsetName, "_")
-      }
-      testEnv[[offsetName]] <- offset.test
-      stan4bartCall$offset_test <- as.symbol(offsetName)
-    }
-    evalEnv <- testEnv
+    stan4bartCall$offset_test <- quote(.bartc.offset.test)
   }
 
   extraArgs <- matchedCall[
@@ -435,7 +415,8 @@ getBartResponseFit <- function(
   data,
   subset,
   weights,
-  offset,
+  offset = NULL,
+  offset.other = NULL,
   estimand,
   group.by = NULL,
   use.ranef = TRUE,
@@ -648,24 +629,16 @@ getBartResponseFit <- function(
   ))
   testEnv[[testName]] <- testRows
   dbartsDataCall$test <- as.symbol(testName)
-  offsetEnv <- environment(dbartsDataCall[[2L]])
   ## dbarts reads an offset for each part of a hurdle fit from a formula and its
   ## data, and holds the positive part's alone in a data object
-  offsetParts <- if (isListCall(dbartsDataCall[["offset"]])) {
-    as.list(dbartsDataCall[["offset"]])[-1L]
+  offset.test <- if (!is.null(offset)) {
+    offsetOfTestRows(offset, offset.other, callSubset, missingRows)
   }
-  if (!is.null(offsetParts)) {
+  if (!is.null(offset)) {
     dbartsDataCall$offset <- NULL
-    dbartsDataCall$offset <- offsetParts[["positive"]]
+    dbartsDataCall$offset <- asParts(offset)[["positive"]]
+    dbartsDataCall$offset.test <- asParts(offset.test)[["positive"]]
   }
-  dbartsDataCall$offset.test <- offsetOfTestRows(
-    dbartsDataCall[["offset"]],
-    offsetEnv,
-    dataValue,
-    treatmentName,
-    callSubset,
-    missingRows
-  )
   responseData <- eval(dbartsDataCall, envir = testEnv)
 
   ## redirect to pull in any args passed
@@ -711,21 +684,13 @@ getBartResponseFit <- function(
   evalEnv <- new.env(parent = callingEnv)
   evalEnv[["responseData"]] <- responseData
 
-  if (!is.null(offsetParts)) {
+  if (is.list(offset)) {
     dataName <- uniqueName("data", matchedCall, callingEnv)
     testName <- uniqueName("test", matchedCall, callingEnv)
-    offsetTestName <- uniqueName("offset.test", matchedCall, callingEnv)
     evalEnv[[dataName]] <- dataValue
     evalEnv[[testName]] <- testRows
-    evalEnv[[offsetTestName]] <- lapply(
-      offsetParts,
-      offsetOfTestRows,
-      offsetEnv,
-      dataValue,
-      treatmentName,
-      callSubset,
-      missingRows
-    )
+    evalEnv$.bartc.offset <- offset
+    evalEnv$.bartc.offset.test <- offset.test
     bartCall$formula <- dbartsDataCall[[2L]]
     bartCall$data <- as.symbol(dataName)
     bartCall$test <- as.symbol(testName)
@@ -734,18 +699,9 @@ getBartResponseFit <- function(
     }
     bartCall$weights <- dbartsDataCall$weights
     bartCall$factors <- dbartsDataCall$factors
-    ## parts that are vectors go by a name, which keeps them out of the call
-    bartCall$offset <- if (
-      !any(vapply(offsetParts, is.language, NA)) &&
-        any(lengths(offsetParts) > 1L)
-    ) {
-      offsetName <- uniqueName("offset", matchedCall, callingEnv)
-      evalEnv[[offsetName]] <- offsetParts
-      as.symbol(offsetName)
-    } else {
-      as.call(c(list(quote(list)), offsetParts))
-    }
-    bartCall$offset.test <- as.symbol(offsetTestName)
+    ## by a name, which keeps the values out of the call
+    bartCall$offset <- quote(.bartc.offset)
+    bartCall$offset.test <- quote(.bartc.offset.test)
   }
 
   #responseIsBinary <- unique(responseData@y)
@@ -841,7 +797,8 @@ getBCFResponseFit <- function(
   data,
   subset,
   weights,
-  offset,
+  offset = NULL,
+  offset.other = NULL,
   estimand,
   group.by = NULL,
   use.ranef = TRUE,
@@ -986,6 +943,7 @@ getBCFResponseFit <- function(
         z = z,
         treatmentName = treatmentName,
         p.scoreName = p.scoreName,
+        offset.effect = offsetEffect(offset, offset.other, z),
         call = matchedCall
       ),
       fitArgs

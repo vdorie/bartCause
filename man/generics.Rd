@@ -84,11 +84,12 @@ refit(object, newresp, \dots)
   }
   \item{offset}{
     The response model's offset for the rows of \code{newdata}, one number or one for each row, used at both
-    treatments. It is needed when the fit's \code{offset.rsp} was given as a plain vector, which has values for the
-    training rows only, and is used in place of that vector. An offset written in the columns of the fit's
-    \code{data} is read from \code{newdata}, and one given here adds to it. The propensity score does not read it,
-    so it is not used by \code{type = "p.score"}. For a \code{family = "hurdle.lognormal"} fit it is the
-    positive part's, or \code{list(zero = , positive = )} gives one for each part.
+    treatments. An \code{offset.rsp} written in the columns of the fit's \code{data} is evaluated in
+    \code{newdata}, and one given here adds to it. One that was computed beforehand has no values for new rows, so
+    \code{offset} is then needed and is used in its place. It is not used for the propensity score: where
+    \code{offset.trt} was computed beforehand, \code{predict} stops. For a
+    \code{family = "hurdle.lognormal"} fit it is the positive part's, or \code{list(zero = , positive = )} gives
+    one for each part.
   }
   \item{commonSup.rule, commonSup.cut}{As in \code{\link{bartc}}.}
   \item{\dots}{

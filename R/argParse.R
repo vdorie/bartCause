@@ -59,7 +59,7 @@ getGroupBy <- function(data, subset, group.by) {
 
 ## The equation that 'expr' gives (parametricEquation), read ahead of the fits:
 ## they are left the random numbers and the warnings of its evaluation.
-equationAhead <- function(expr, env, argument) {
+equationAhead <- function(expr, env) {
   if (is.null(expr) || "." %in% all.vars(expr)) {
     return(expr)
   }
@@ -68,7 +68,6 @@ equationAhead <- function(expr, env, argument) {
   }
   ## a symbol can be an argument of the caller's, which is evaluated once
   value <- if (is.symbol(expr)) read() else withSeedKept(read())
-  refuseOffsetTermRead(argument, value)
   if (is.language(value)) {
     value
   } else if (is.character(value) && length(value) == 1L) {
@@ -87,7 +86,7 @@ namesRead <- function(call, env, except = character()) {
     call[[argument]] <- NULL
   }
   equations <- lapply(c("confounders", "parametric"), function(argument) {
-    all.vars(equationAhead(call[[argument]], env, argument))
+    all.vars(equationAhead(call[[argument]], env))
   })
   unique(c(all.vars(call), unlist(equations)))
 }
@@ -196,7 +195,7 @@ withDotWrittenOut <- function(call, env, madeOf, treatment = character()) {
     return(call)
   }
   for (argument in c("confounders", "parametric")) {
-    expr <- equationAhead(call[[argument]], env, argument)
+    expr <- equationAhead(call[[argument]], env)
     if (!is.language(expr) || "." %not_in% all.vars(expr)) {
       next
     }
@@ -321,7 +320,6 @@ getTreatmentDataCall <- function(
       matchedCall$confounders <- str2lang(confounders.literal)
     }
   }
-  refuseOffsetTermRead("confounders", matchedCall$confounders)
   if (!is.null(matchedCall[["parametric"]])) {
     tryResult <- tryCatch(
       parametric.literal <- parametric,
@@ -335,7 +333,6 @@ getTreatmentDataCall <- function(
         matchedCall$parametric <- str2lang(parametric.literal)
       }
     }
-    refuseOffsetTermRead("parametric", matchedCall$parametric)
   }
 
   groupIsPresent <- !is.null(matchedCall[["group.by"]])
@@ -410,7 +407,6 @@ getResponseDataCall <- function(
       matchedCall$confounders <- str2lang(confounders.literal)
     }
   }
-  refuseOffsetTermRead("confounders", matchedCall$confounders)
   if (!is.null(matchedCall[["parametric"]])) {
     tryResult <- tryCatch(
       parametric.literal <- parametric,
@@ -424,7 +420,6 @@ getResponseDataCall <- function(
         matchedCall$parametric <- str2lang(parametric.literal)
       }
     }
-    refuseOffsetTermRead("parametric", matchedCall$parametric)
   }
 
   if (is.null(matchedCall$p.score)) {
@@ -613,7 +608,6 @@ getTreatmentLiteralCall <- function(
   treatmentName <- "z"
 
   if (is.null(matchedCall[["parametric"]])) {
-    refuseOffsetTermRead("confounders", confounders)
     confounderNames <- colnames(confounders)
 
     if (is.null(confounderNames)) {
@@ -646,8 +640,6 @@ getTreatmentLiteralCall <- function(
       formula[[3L]][[2L]] <- sumOf(lapply(confounderNames, as.name))
     }
   } else {
-    refuseOffsetTermRead("confounders", confounders)
-    refuseOffsetTermRead("parametric", parametric)
     confounderNames <- colnames(confounders)
     parametricNames <- colnames(parametric)
 
@@ -774,7 +766,6 @@ getResponseLiteralCall <- function(
   }
 
   if (is.null(matchedCall[["parametric"]])) {
-    refuseOffsetTermRead("confounders", confounders)
     confounderNames <- colnames(confounders)
 
     if (is.null(confounderNames)) {
@@ -828,8 +819,6 @@ getResponseLiteralCall <- function(
       formula[[3L]][[2L]] <- sumOf(lapply(modelNames, as.name))
     }
   } else {
-    refuseOffsetTermRead("confounders", confounders)
-    refuseOffsetTermRead("parametric", parametric)
     confounderNames <- colnames(confounders)
     parametricNames <- colnames(parametric)
 
@@ -1448,13 +1437,17 @@ modelVariables <- function(call, env, outcome) {
 }
 
 ## What a message calls the variable that 'expr' reads: a variable's name in
-## full, any other expression as describeOffset has it, and a value, which has
-## no name, by the 'argument' it was given as.
+## full, any other expression as written, cut where it is long, and a value,
+## which has no name, by the 'argument' it was given as.
 variableLabel <- function(expr, argument) {
   if (is.symbol(expr)) {
     paste0("'", as.character(expr), "'")
   } else if (is.language(expr)) {
-    describeOffset(expr)
+    shown <- paste0(deparse(expr, width.cutoff = 500L), collapse = "")
+    if (nchar(shown) > 60L) {
+      shown <- paste0(substr(shown, 1L, 57L), "...")
+    }
+    paste0("'", shown, "'")
   } else {
     paste0("'", argument, "'")
   }

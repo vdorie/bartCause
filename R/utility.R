@@ -160,19 +160,9 @@ resolveForwardedDots <- function(call, env) {
 
   ## without 'data' the arguments are read as they are, as promises in the
   ## frame they were written in; only the stored call is given the expressions
-  if (!"data" %in% names(call)) {
-    written <- list()
-    for (i in which(isDots) + 1L) {
-      index <- as.integer(substring(as.character(call[[i]]), 3L))
-      if (index <= length(given)) {
-        written[names(call)[i]] <- list(given[[index]])
-      }
-    }
-    return(list(call = call, env = env, written = written))
-  }
-
+  hasData <- "data" %in% names(call)
   bound <- new.env(parent = env)
-  columns <- names(eval(call[["data"]], env))
+  columns <- if (hasData) names(eval(call[["data"]], env))
   ## the names in the arguments the function wrote itself are the function's, as
   ## those of the forwarded ones are
   taken <- c(columns, unlist(lapply(given, all.vars)), all.vars(call))
@@ -182,16 +172,29 @@ resolveForwardedDots <- function(call, env) {
     if (index > length(given)) {
       next
     }
+    argument <- names(call)[i]
     expr <- given[[index]]
+    written[argument] <- list(expr)
+    ownNames <- columns
+    ## an offset written with the treatment names it as the call then does
+    if (
+      argument == "offset.rsp" &&
+        is.language(written$treatment) &&
+        readsTerm(expr, written$treatment)
+    ) {
+      swap <- list(from = written$treatment, to = call[["treatment"]])
+      expr <- swapTerms(expr, list(swap))
+      ownNames <- c(columns, all.vars(swap$to))
+    }
     vars <- all.vars(expr)
-    if (names(call)[i] != "data" && any(vars %in% columns)) {
-      writer <- forwardingWriter(env, expr)
-      outside <- Filter(function(v) exists(v, writer), setdiff(vars, columns))
+    if (argument != "data" && any(vars %in% ownNames)) {
+      writer <- forwardingWriter(env, given[[index]])
+      outside <- Filter(function(v) exists(v, writer), setdiff(vars, ownNames))
       ## each argument's variables get names of their own, as two writers can use one name
       ## and are kept out of the way of the columns and of every name written
       renamed <- list()
       for (v in outside) {
-        name <- paste0(".", names(call)[i], ".", v)
+        name <- paste0(".", argument, ".", v)
         while (name %in% c(taken, ls(bound, all.names = TRUE))) {
           name <- paste0(name, ".")
         }
@@ -199,20 +202,21 @@ resolveForwardedDots <- function(call, env) {
         renamed[[v]] <- as.name(name)
         generated[[name]] <- as.name(v)
       }
-      written[names(call)[i]] <- list(expr)
       call[i] <- list(do.call(substitute, list(expr, renamed)))
-    } else {
-      written[names(call)[i]] <- list(expr)
+    } else if (hasData) {
       name <- if (is.name(expr)) {
         as.character(expr)
       } else {
-        paste0(".", names(call)[i])
+        paste0(".", argument)
       }
       bindLazily(name, eval, call[[i]], bound, env)
       call[[i]] <- as.name(name)
     }
   }
-  list(call = call, env = bound, written = written, generated = generated)
+  if (hasData || length(generated) > 0L) {
+    env <- bound
+  }
+  list(call = call, env = env, written = written, generated = generated)
 }
 
 ## a fit's own stored call, with the names generated for reading it put back
@@ -655,4 +659,61 @@ withBartcCall <- function(expr, call) {
       stop(e)
     }
   )
+}
+
+isListCall <- function(expr) {
+  is.call(expr) && identical(expr[[1L]], quote(list))
+}
+
+## An expression that a fit evaluates itself, evaluated ahead of it: the fit's
+## own evaluation gives the random numbers and the warnings it would have
+## given. Where the expression is an argument that a function was given, which
+## is evaluated once, those of this evaluation are what the fit would have had.
+evalAhead <- function(expr, data, env) {
+  warnings <- list()
+  read <- function() {
+    warnings <<- list()
+    withCallingHandlers(eval(expr, data, env), warning = function(w) {
+      warnings[[length(warnings) + 1L]] <<- w
+      invokeRestart("muffleWarning")
+    })
+  }
+  seed <- .GlobalEnv[[".Random.seed"]]
+  value <- read()
+  seedAfter <- .GlobalEnv[[".Random.seed"]]
+  if (length(warnings) == 0L && identical(seed, seedAfter)) {
+    return(value)
+  }
+  given <- warnings
+  read()
+  if (
+    length(warnings) == 0L &&
+      identical(seedAfter, .GlobalEnv[[".Random.seed"]])
+  ) {
+    for (w in given) {
+      warning(w)
+    }
+  } else {
+    restoreSeed(seed)
+  }
+  value
+}
+
+## The treatment a row did not get, for a logical or 0/1 one
+otherTreatment <- function(z) if (is.logical(z)) !z else 1 - z
+
+## Sets the state of R's random numbers to 'seed', NULL where there was none
+restoreSeed <- function(seed) {
+  if (!is.null(seed)) {
+    .GlobalEnv[[".Random.seed"]] <- seed
+  } else {
+    suppressWarnings(rm(list = ".Random.seed", envir = .GlobalEnv))
+  }
+}
+
+## Evaluates 'expr' with R's random numbers left as they were
+withSeedKept <- function(expr) {
+  seed <- .GlobalEnv[[".Random.seed"]]
+  on.exit(restoreSeed(seed))
+  expr
 }

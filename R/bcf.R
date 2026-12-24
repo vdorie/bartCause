@@ -137,6 +137,7 @@ fitBCF <- function(
   z,
   treatmentName,
   p.scoreName = NULL,
+  offset.effect = NULL,
   moderators = NULL,
   n.trees = 200L,
   base = 0.95,
@@ -160,8 +161,7 @@ fitBCF <- function(
   seed = NULL,
   call = NULL,
   ...,
-  keepSampler = FALSE,
-  checkData = NULL
+  keepSampler = FALSE
 ) {
   n.samples <- coerceOrError(n.samples, "integer")[1L]
   n.burn <- coerceOrError(n.burn, "integer")[1L]
@@ -264,11 +264,6 @@ fitBCF <- function(
   }
 
   responseData <- withDenseIndicators(eval(dbartsDataCall, envir = fitEnv))
-  ## a check of the caller's that waits until the data has been evaluated, of
-  ## the offset and the treatment on the rows modeled
-  if (!is.null(checkData)) {
-    checkData(responseData@offset, z[subset])
-  }
   n.obs <- nrow(responseData@x)
 
   ## the moderator exclusion. The treatment reaches the model through the
@@ -556,7 +551,8 @@ fitBCF <- function(
 
   ## the counterfactual is a swap of the amplitude the treatment forest is
   ## multiplied by; the response shift cancels out of the difference, and so
-  ## does the offset unless it reads the treatment, so only the scale survives:
+  ## does the offset but for what it adds under treatment, 'offset.effect', so
+  ## only the scale survives:
   ##   mu.hat.cf = train + response.scale * (b_{1-z} - b_z) * tau
   ## and b_{1-z} - b_z is (1 - 2z) * (b.1 - b.0)
   tau.internal <- sliceBCFForest(samples$forestFits, 2L)
@@ -565,13 +561,7 @@ fitBCF <- function(
   mu.hat.obs <- samples$train
   mu.hat.cf <- mu.hat.obs +
     response.scale * outer(1 - 2 * trt, b.1 - b.0) * tau.internal
-  offset.effect <- offsetTreatmentEffect(
-    dbartsDataCall[["offset"]],
-    if (usesFormula) dataValue,
-    treatmentName,
-    length(z),
-    evalEnv
-  )[subset]
+  offset.effect <- offset.effect[subset]
   if (!is.null(offset.effect)) {
     mu.hat.cf <- mu.hat.cf + (1 - 2 * trt) * offset.effect
   }
@@ -706,7 +696,6 @@ bcf <- function(
   dataAreMissing <- missing(data)
   subsetIsMissing <- missing(subset)
   weightsAreMissing <- missing(weights)
-  offsetIsMissing <- missing(offset)
 
   ## where the cores cannot be counted the default is NA, which dbarts takes
   ## as one thread when it is the default and refuses when it is stated
@@ -778,11 +767,7 @@ bcf <- function(
   } else {
     names(asBartc)[names(asBartc) == "data"] <- "response"
   }
-  written <- list(
-    call = matchedCall,
-    env = callingEnv,
-    data = if (!dataAreMissing) data
-  )
+  written <- matchedCall
   naAnswer <- withNaActionAppliedToBCF(
     asBartc,
     callingEnv,
@@ -832,14 +817,14 @@ bcf <- function(
   } else {
     colnames(as.matrix(formula))
   }
-  for (argument in c("weights", "offset", "subset")) {
+  for (argument in c("weights", "subset")) {
     reservedNames <- c(reservedNames, all.vars(matchedCall[[argument]]))
   }
-  name.trt <- resolveBCFName(written$call$treatment, "z", reservedNames)
+  name.trt <- resolveBCFName(written$treatment, "z", reservedNames)
   name.p.score <- if (is.null(pihat)) {
     NULL
   } else {
-    resolveBCFName(written$call$p.score, "ps", c(reservedNames, name.trt))
+    resolveBCFName(written$p.score, "ps", c(reservedNames, name.trt))
   }
 
   fitEnv <- new.env(parent = callingEnv)
@@ -895,70 +880,35 @@ bcf <- function(
   if (!weightsAreMissing) {
     dbartsDataCall$weights <- matchedCall$weights
   }
-  if (!offsetIsMissing) {
-    ## one that names the treatment by an expression is not read at its other
-    ## value, which is set by name
-    if (
-      !is.symbol(written$call$treatment) &&
-        containsTerm(written$call$offset, written$call$treatment)
-    ) {
-      refuseOffsetOfTreatment("given by its name, as in treatment = z")
+  offset.effect <- NULL
+  if (!is.null(matchedCall$offset)) {
+    columns <- if (!dataAreMissing && is.list(data)) data
+    if (!subsetIsMissing) {
+      fitEnv[["bcf.rows"]] <- eval(matchedCall$subset, columns, callingEnv)
+      dbartsDataCall$subset <- quote(bcf.rows)
     }
-    ## nor is one where either came through the arguments or the '...' of a
-    ## function that calls this one, whose names are not in this call. What
-    ## those were given is known once the offset is evaluated, with the data.
-    recorded <- recordingReads(
-      list(matchedCall$offset),
-      callingEnv,
-      callingEnv,
-      into = fitEnv
+    rows <- normalizeBCFSubset(
+      fitEnv[["bcf.rows"]],
+      length(z),
+      if (usesFormula) rownames(columns) else rownames(formula)
     )
-    checkOffsetRead <- function(value, z) {
-      recorded$unbind()
-      ## as they were written, whatever an 'na.action' made of the values
-      offset <- written$call$offset
-      treatment <- written$call$treatment
-      frame <- if (is.list(written$data)) written$data
-      readsTreatment <- containsTerm(offset, treatment)
-      ## dbarts looks up every name in the offset, so an argument that its value
-      ## leaves out counts as read
-      unread <- recorded$unread()
-      ## the treatment's own name is read at both of its values
-      given <- expressionsGiven(
-        offset,
-        written$env,
-        c(names(frame), if (readsTreatment) all.vars(treatment)),
-        unread = unread
-      )
-      if (readsTreatment) {
-        given <- given[-1L]
-      }
-      inValues <- nameTheTreatment(
-        given,
-        treatment,
-        written$env,
-        frame
-      )
-      if (inValues == "given") {
-        stop(
-          "'offset' uses the treatment, so its value is needed at both treatments; ",
-          "write both in the call to 'bcf' itself, the treatment by its name, ",
-          "as in treatment = z, offset = 2 * z",
-          call. = FALSE
-        )
-      }
-      warnOffsetHeld(
-        if (!readsName(offset, as.name(name.trt))) {
-          list("'offset'" = value)
-        },
-        z,
-        function(labels) {
-          "in the call to 'bcf' itself, as in treatment = z, offset = 2 * z"
-        },
-        if (inValues == "made") "'offset'"
-      )
+    offset <- offsetAtBoth(
+      matchedCall$offset,
+      "'offset'",
+      ## the fit says what is wrong with any other
+      if (all(z[rows] %in% c(0, 1))) {
+        offsetTreatment(matchedCall$treatment, z, rows)
+      },
+      columns,
+      callingEnv,
+      length(z),
+      rows
+    )
+    if (!is.null(offset)) {
+      fitEnv[["bcf.offset"]] <- offset$is
+      dbartsDataCall$offset <- quote(bcf.offset)
+      offset.effect <- offsetEffect(offset$is, offset$other, z)
     }
-    dbartsDataCall$offset <- matchedCall$offset
   }
 
   fitArgs <- list(
@@ -967,6 +917,7 @@ bcf <- function(
     z = z,
     treatmentName = name.trt,
     p.scoreName = name.p.score,
+    offset.effect = offset.effect,
     moderators = moderators,
     n.trees = n.trees,
     base = base,
@@ -989,8 +940,7 @@ bcf <- function(
     keepSampler = keepSampler,
     verbose = verbose,
     seed = seed,
-    call = written$call,
-    checkData = if (!offsetIsMissing) checkOffsetRead
+    call = written
   )
 
   ## quote = TRUE: the data call and the matched call are language objects, and

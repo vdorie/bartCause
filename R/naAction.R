@@ -447,11 +447,11 @@ withChangedVariables <- function(
   isArgument <- !vapply(lapply(variables, `[[`, "path"), is.null, NA)
   isTreatment <- !isArgument & vapply(exprs, identical, NA, treatment)
   z <- newValues[[which(isTreatment)[1L]]]
-  readsTerm <- function(expr, terms) {
-    any(vapply(terms, function(term) containsTerm(expr, term), NA))
+  readsAny <- function(expr, terms) {
+    any(vapply(terms, function(term) readsTerm(expr, term), NA))
   }
   isRead <- isChanged |
-    vapply(exprs, readsTerm, NA, exprs[isChanged & !isArgument])
+    vapply(exprs, readsAny, NA, exprs[isChanged & !isArgument])
   ## one number for every row is that of the data as they then are
   isRead <- isRead & vapply(values, function(x) is.list(x) || NROW(x) > 1L, NA)
 
@@ -495,7 +495,7 @@ withChangedVariables <- function(
     if (isTreatment[i]) {
       newTreatment <- to
     } else if (
-      !isTRUE(variables[[i]]$isObserved) && readsTerm(expr, list(treatment))
+      !isTRUE(variables[[i]]$isObserved) && readsTerm(expr, treatment)
     ) {
       ## its value at the treatment a row did not get is read again
       if (!is.numeric(value) && !is.logical(value) || !is.null(dim(value))) {
@@ -519,7 +519,8 @@ withChangedVariables <- function(
       read[c(name, as.character(observed))] <- c(NA_real_, -1)
     } else if (
       is.language(expr) &&
-        !(is.data.frame(data) && holdsTrainingRows(expr, data, env))
+        !(is.data.frame(data) &&
+          holdsTrainingRows(expr, names(data), nrow(data), env))
     ) {
       read[[name]] <- stats::makepredictcall(values[[i]], expr)
     }
@@ -533,16 +534,10 @@ withChangedVariables <- function(
     call[["data"]] <- as.symbol(bind("data", newData))
   }
 
+  ofOffsets <- offsetTreatment(newTreatment, z, places)
   for (label in names(offsets)) {
-    if (!is.symbol(treatment) || label != "'offset'" && !is.data.frame(data)) {
-      refuseOffsetOfTreatment(
-        "a 0/1 or logical column of the data frame given as 'data'",
-        label
-      )
-    }
-    flipped <- as.list(newData)
-    flipped[[as.character(treatment)]] <- otherTreatment(z)
-    other <- is.na(eval(offsets[[label]], flipped, env)) & !is.na(z)
+    other <- evalOffsetAtOther(offsets[[label]], ofOffsets, newData, env)
+    other <- is.na(other) & !is.na(z)
     if (any(other[places])) {
       stop(
         label,
@@ -563,7 +558,7 @@ withChangedVariables <- function(
     for (name in intersect(names(given), c(equations, columns))) {
       expr <- given[[name]]
       if (name %in% equations) {
-        expr <- equationAhead(expr, env, name)
+        expr <- equationAhead(expr, env)
       }
       given[name] <- list(swapTerms(expr, swaps))
     }
@@ -592,11 +587,22 @@ swapTerms <- function(e, swaps) {
       return(swap$to)
     }
   }
-  if (is.call(e) && !identical(e[[1L]], quote(`function`))) {
-    for (i in seq_along(e)[-1L]) {
-      if (!identical(e[[i]], quote(expr = ))) {
-        e[i] <- list(swapTerms(e[[i]], swaps))
-      }
+  if (!is.call(e)) {
+    return(e)
+  }
+  parts <- seq_along(e)[-1L]
+  if (identical(e[[1L]], quote(`function`))) {
+    ## in the body, which can read what the arguments are not named for
+    own <- names(e[[2L]])
+    isOwn <- function(swap) any(all.vars(swap$from) %in% own)
+    swaps <- Filter(Negate(isOwn), swaps)
+    parts <- 3L
+  } else if (is.symbol(e[[1L]]) && as.character(e[[1L]]) %in% c("$", "@")) {
+    parts <- 2L
+  }
+  for (i in parts) {
+    if (!identical(e[[i]], quote(expr = ))) {
+      e[i] <- list(swapTerms(e[[i]], swaps))
     }
   }
   e

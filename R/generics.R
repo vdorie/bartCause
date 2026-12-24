@@ -430,16 +430,26 @@ predict.bartcFit <-
       ## dbarts >= 1.0-0 keeps the one-chain margin predict() used to drop
       dropSingleChainDim(mu, object$n.chains, 2L)
     }
+    ## the arguments of predict with the response model's offset on the new rows,
+    ## each at one of the treatments 'z', those of each after another's
+    withNewOffset <- function(predictArgs, z) {
+      at <- lapply(z, function(z) {
+        offsetOnNewRows(object$offsets$rsp, predictArgs[[2L]], z, offset)
+      })
+      predictArgs[["offset"]] <- if (is.list(at[[1L]])) {
+        do.call(Map, c(list(c), at))
+      } else {
+        unlist(at)
+      }
+      predictArgs
+    }
     ## the response model's predictions with every row given each of 'values' as
     ## its treatment, set in its column (FALSE or TRUE where the treatment was fit
     ## as a logical), in one call so that a new group's effects are drawn once for
     ## a row under every treatment; each keeps the names of the rows of newdata
     predictAtTreatments <- function(predictArgs, values) {
       x <- predictArgs[[2L]]
-      predictArgs[["offset"]] <- repeatNewRowsOffset(
-        predictArgs[["offset"]],
-        length(values)
-      )
+      predictArgs <- withNewOffset(predictArgs, values)
       predictArgs[[2L]] <- do.call(
         rbind,
         lapply(values, function(value) {
@@ -451,12 +461,7 @@ predict.bartcFit <-
           x
         })
       )
-      mu <- responseDraws(
-        withBartcOffsetMessage(
-          do.call("predict", predictArgs),
-          written = object$call[["offset.rsp"]]
-        )
-      )
+      mu <- responseDraws(do.call("predict", predictArgs))
       blocks <- lapply(seq_along(values) - 1L, function(i) {
         rows <- i * nrow(x) + seq_len(nrow(x))
         if (length(dim(mu)) > 2L) {
@@ -501,8 +506,7 @@ predict.bartcFit <-
             p.score <- predictGLMScores(
               object$fit.trt,
               x.new.g,
-              object$glmOffset,
-              object$call[["offset.trt"]],
+              offsetOnNewRows(object$offsets$trt, x.new.g),
               ...
             )
           } else {
@@ -512,8 +516,7 @@ predict.bartcFit <-
             p.score <- predictGLMScores(
               object$fit.trt,
               x.new.g,
-              object$glmOffset,
-              object$call[["offset.trt"]],
+              offsetOnNewRows(object$offsets$trt, x.new.g),
               ...
             )
           }
@@ -521,8 +524,7 @@ predict.bartcFit <-
           p.score <- predictGLMScores(
             object$fit.trt,
             x.new,
-            object$glmOffset,
-            object$call[["offset.trt"]],
+            offsetOnNewRows(object$offsets$trt, x.new),
             ...
           )
         }
@@ -561,17 +563,21 @@ predict.bartcFit <-
             formula(object$fit.trt),
             fittedGroupLevels(object$fit.trt)
           )
-          p.score <- withBartcOffsetMessage(
-            predict(object$fit.trt, x.new.trt, combine_chains = FALSE, ...),
-            "propensity",
-            object$call[["offset.trt"]]
+          p.score <- predict(
+            object$fit.trt,
+            x.new.trt,
+            offset = offsetOnNewRows(object$offsets$trt, x.new.trt),
+            combine_chains = FALSE,
+            ...
           )
           p.score <- aperm(p.score, c(3L, 2L, 1L))
         } else {
-          p.score <- withBartcOffsetMessage(
-            predict(object$fit.trt, x.new.trt, combineChains = FALSE, ...),
-            "propensity",
-            object$call[["offset.trt"]]
+          p.score <- predict(
+            object$fit.trt,
+            x.new.trt,
+            offset = offsetOnNewRows(object$offsets$trt, x.new.trt),
+            combineChains = FALSE,
+            ...
           )
           ## dbarts >= 1.0-0 keeps the one-chain margin predict() used to drop
           p.score <- dropSingleChainDim(p.score, object$n.chains, 2L)
@@ -612,10 +618,6 @@ predict.bartcFit <-
       predictArgs <- list(object$fit.rsp, x.new.g, combineChains = FALSE, ...)
     } else {
       predictArgs <- list(object$fit.rsp, x.new, combineChains = FALSE, ...)
-    }
-
-    if (!is.null(offset)) {
-      predictArgs[["offset"]] <- offset
     }
 
     if (
@@ -659,11 +661,9 @@ predict.bartcFit <-
         )
       }
 
+      z <- as.numeric(x.new[[object$name.trt]])
       mu <- responseDraws(
-        withBartcOffsetMessage(
-          do.call("predict", predictArgs),
-          written = object$call[["offset.rsp"]]
-        )
+        do.call("predict", withNewOffset(predictArgs, list(z)))
       )
 
       if (type == "y") {
