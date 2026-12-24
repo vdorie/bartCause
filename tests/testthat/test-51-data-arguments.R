@@ -1086,7 +1086,7 @@ test_that("each form of a call is fit as on data prepared by hand", {
     if (name %in% offsetsAtOther) {
       expect_error(
         fitOn(expr, data, na.action = fill),
-        "at the treatment not given is missing at row",
+        "fills it in at only one. It is still missing at rows 8, 11, 20;",
         info = name
       )
     } else if (name %not_in% ownValues) {
@@ -1184,6 +1184,46 @@ test_that("weights and offsets are what na.action returns for them", {
     ))),
     "the treatment must then be a 0/1 or logical column of the data frame"
   )
+})
+
+test_that("na.action finds rows by the names they have in the data", {
+  data <- argData[c("y", "z", "x")]
+  matrixOf <- function(d) as.matrix(d["x"])
+  without <- function(d) d[!rownames(d) %in% c("5", "9"), ]
+  forms <- alist(
+    bartc(y, z, x, data = D),
+    bartc(D$y, D$z, D$x),
+    bcf(y ~ x, D, treatment = z),
+    bcf(matrixOf(D), D$y, treatment = D$z)
+  )
+  values <- function(fit) {
+    if (inherits(fit, "bartcFit")) {
+      lapply(naDraws(fit), as.vector)
+    } else {
+      as.vector(fit$mu.hat.cf)
+    }
+  }
+  numbers <- list(NULL, 4:argN)
+  for (expr in forms) {
+    for (rows in numbers) {
+      D <- data
+      byName <- expr
+      byName$na.action <- quote(without)
+      byName$subset <- rows
+      fit <- naQuietly(byName)
+      expect_identical(names(fit$na.action), c("5", "9"))
+      D <- data[setdiff(if (is.null(rows)) seq_len(argN) else rows, c(5, 9)), ]
+      expect_identical(values(fit), values(naQuietly(expr)))
+    }
+  }
+  ## names of the user's own
+  row.names(data) <- paste0("id", seq_len(argN))
+  without <- function(d) d[rownames(d) != "id7", ]
+  D <- data
+  for (expr in forms[c(1L, 3L)]) {
+    expr$na.action <- quote(without)
+    expect_identical(c(naQuietly(expr)$na.action), c(id7 = 7L))
+  }
 })
 
 test_that("a value filled in for one variable is none of another made of it", {

@@ -167,17 +167,18 @@ sameColumn <- function(before, after) {
     identical(levels(before), levels(after))
 }
 
-## What 'action' returns for 'columns', a named list with the outcome first:
-## those columns, 'at', the positions of its rows, and 'exclude', whether it
-## records those it left out as na.exclude does. They are rows of the data it is
-## given, in their order, and it stops where they are not.
-applyNaAction <- function(action, columns) {
+## What 'action' returns for 'columns', a named list with the outcome first, of
+## the rows 'rowNames': those columns, 'at', the positions of its rows, and
+## 'exclude', whether it records those it left out as na.exclude does. They are
+## rows of the data it is given, in their order, and it stops where they are not.
+applyNaAction <- function(action, columns, rowNames) {
   n <- NROW(columns[[1L]])
   frame <- structure(
     columns,
     names = make.unique(names(columns)),
-    ## told apart from rows that a function numbers anew
-    row.names = paste0("row", seq_len(n)),
+    ## as text, also where they are numbers, to be told apart from those of rows
+    ## that a function numbers anew
+    row.names = make.unique(as.character(rowNames)),
     class = "data.frame"
   )
   ## an action can read which column is the outcome, as na.keepPredictors does
@@ -209,19 +210,23 @@ applyNaAction <- function(action, columns) {
   }
 
   returned <- lapply(seq_along(frame), function(j) kept[[j]])
-  at <- match(row.names(kept), row.names(frame))
-  ## one that makes the data frame again from its columns numbers the rows, which
-  ## are then its own if it filled in values and changed no other
   onlyFilled <- function(before, after) {
     before <- as.character(before)
     after <- as.character(after)
     length(before) == length(after) && all(is.na(before) | before == after)
   }
-  if (
-    identical(row.names(kept), as.character(seq_len(n))) &&
+  keptNames <- attr(kept, "row.names")
+  at <- if (is.character(keptNames)) {
+    match(keptNames, row.names(frame))
+  } else if (
+    ## one that makes the data frame again from its columns numbers the rows,
+    ## which are then its own if it filled in values and changed no other
+    identical(as.integer(keptNames), seq_len(n)) &&
       isTRUE(all(mapply(onlyFilled, columns, returned)))
   ) {
-    at <- seq_len(n)
+    seq_len(n)
+  } else {
+    rep.int(NA_integer_, nrow(kept))
   }
   did <- if (length(at) > 0L && all(is.na(at)) && length(at) <= n) {
     "changed the row names, which say which rows they are"
@@ -360,7 +365,7 @@ callAfterNaAction <- function(
   }
   before <- unlist(unname(ofVariables), recursive = FALSE)
   given <- lapply(before, rowsOfColumn, rows)
-  answer <- applyNaAction(action, given)
+  answer <- applyNaAction(action, given, rowNames[rows])
   at <- answer$at
   of <- rep.int(seq_along(variables), lengths(ofVariables))
 
@@ -541,11 +546,12 @@ withChangedVariables <- function(
     if (any(other[places])) {
       stop(
         label,
-        " uses the treatment, and its value at the treatment not given is ",
-        "missing at ",
+        " uses the treatment, so its value is needed at both treatments, and ",
+        "'na.action' fills it in at only one. It is still missing at ",
         listRows(places[other[places]]),
-        "; 'na.action' gives its value at one treatment alone, so fill in the ",
-        "variables it uses before the call",
+        "; fill in the variables it uses in the data, or leave the ",
+        if (sum(other[places]) == 1L) "row" else "rows",
+        " out",
         call. = FALSE
       )
     }
