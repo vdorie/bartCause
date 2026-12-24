@@ -189,14 +189,19 @@ rowsReturned <- function(frame, kept, again) {
     length(before) == length(after) &&
       isTRUE(all(is.na(before) | before == after))
   }
+  holds <- function(at) {
+    rows <- lapply(frame, rowsOfColumn, at)
+    all(mapply(onlyFilled, rows, as.list(kept)))
+  }
   named <- if (is.character(names)) match(names, row.names(frame))
   isNamed <- !is.null(named) && !anyNA(named)
-  if (isNamed || count == n) {
-    at <- if (isNamed) named else seq_len(n)
-    rows <- lapply(frame, rowsOfColumn, at)
-    if (all(mapply(onlyFilled, rows, as.list(kept)))) {
-      return(at)
-    }
+  at <- if (isNamed) {
+    named
+  } else if (count == n) {
+    seq_len(n)
+  }
+  if (!is.null(at) && holds(at)) {
+    return(at)
   }
   ## last but one, as a function can read the last by its place. Spaced so that
   ## ranks of these numbers, or all of them shifted or mirrored, are not among
@@ -213,12 +218,23 @@ rowsReturned <- function(frame, kept, again) {
     attributes(frame)[names(attributes(frame)) != "names"]
   )
   other <- tryCatch(as.list(again(numbered)), error = function(e) NULL)
-  number <- match(other[[".bartcRow"]], numbers)
-  isNumbered <- length(number) == count &&
-    !anyNA(number) &&
-    isColumns(other, kept)
-  if (isNumbered && anyDuplicated(number) == 0L) {
+  ## as text first, as a function can have made a matrix of text of the frame
+  number <- as.character(other[[".bartcRow"]])
+  number <- match(suppressWarnings(as.numeric(number)), numbers)
+  isNumbered <- length(number) == count && !anyNA(number)
+  isRepeated <- anyDuplicated(number) > 0L
+  if (isNumbered && !isRepeated && holds(number)) {
     return(number)
+  }
+  ## the numbers can change what a function fills in from every column, so the
+  ## two calls have to agree only where the rows do not hold what came back
+  isNumbered <- isNumbered && isColumns(other, kept)
+  if (isNumbered && !isRepeated) {
+    if (!isNamed || identical(named, number)) {
+      return(number)
+    }
+    ## numbers that moved with the values, unless the names are new ones
+    return(if (!all(grepl("^[0-9]+$", names))) named)
   }
   ## a function that numbers its rows anew leaves 1 to k, which are to be trusted
   ## only as the names of every row, unchanged

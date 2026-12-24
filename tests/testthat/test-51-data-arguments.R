@@ -1637,12 +1637,31 @@ test_that("na.action can return the rows in another order or without their names
     given(NULL, ranked(complete[c("y", "z", "x")]))[[1L]]
   )
   expect_identical(given(ranked)[[2L]], given(na.omit)[[2L]])
+  ## what it fills in depends on every column, that of the numbers too
+  filled <- function(d) {
+    d <- d[!is.na(d$y) & !is.na(d$z), ]
+    d$x[is.na(d$x)] <- mean(unlist(d), na.rm = TRUE)
+    d
+  }
+  expect_identical(given(function(d) unnamed(filled(d))), given(filled))
   dropped <- function(d) na.omit(d)[c("y", "z", "x")]
   expect_identical(given(function(d) unnamed(dropped(d))), given(na.omit))
   whole <- data[-naRows(data, c("y", "z", "x", "w")), ]
   ## names of 1 to n that a function keeps are those of its rows
   usual <- unnamed(whole)
   expect_identical(given(halve, usual), given(NULL, halve(usual)))
+  ## each value but the outcome's is that of the row above, and so is the number
+  ## of the row; the names say which rows these are where they cannot be new
+  ## numbers
+  lagged <- function(d) {
+    d[-1L] <- lapply(d[-1L], function(x) c(NA, x[-length(x)]))
+    d[-1L, ]
+  }
+  worded <- whole
+  row.names(worded) <- paste0("r", seq_len(nrow(whole)))
+  fit <- given(lagged, worded)
+  expect_equal(fit[[1L]], given(NULL, lagged(worded))[[1L]])
+  expect_identical(as.vector(fit[[2L]]), 1L)
   ## two that change the numbers of the rows into one another where they are
   ## evenly spaced
   moved <- function(d) {
@@ -1657,9 +1676,9 @@ test_that("na.action can return the rows in another order or without their names
     unnamed(d)
   }
   unnamedHalf <- function(d) unnamed(halve(d))
-  for (action in list(sorted, remade, unnamedHalf, moved, mirrored)) {
+  for (action in list(sorted, remade, unnamedHalf, moved, mirrored, lagged)) {
     expect_error(
-      given(action, whole),
+      given(action, usual),
       "cannot tell which rows 'na.action' returned; it should keep the row names",
       fixed = TRUE
     )
