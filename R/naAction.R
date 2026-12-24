@@ -171,9 +171,9 @@ sameColumn <- function(before, after) {
 ## it: by the names or the place of the rows, where they hold what those rows
 ## did; by the numbers that 'again', the same function, returns for a frame that
 ## has them, where the rows do; by the names, where a call with names of our own
-## says the same rows or finds none by them; by the numbers, where the values came
-## back the same; or as the rows that na.omit leaves. Repeated where a row is,
-## NULL where none of these says.
+## keeps those or finds no such rows by them; by the numbers, where the values
+## came back the same; or as the rows that na.omit leaves. Repeated where a row
+## is, NULL where none of these says.
 rowsReturned <- function(frame, kept, again) {
   n <- nrow(frame)
   count <- nrow(kept)
@@ -214,11 +214,12 @@ rowsReturned <- function(frame, kept, again) {
   if (isAmong(at) && holds(at)) {
     return(at)
   }
-  ## a function that finds rows by their names finds others, or rows of NA, or
-  ## fails, where it is given ours; 1 to k can be names it set again
+  ## a function that returns ours keeps the names, even if it orders ours another
+  ## way; one that finds rows by their names finds others, or rows of NA, or
+  ## fails, by ours, but 1 to k can be names it set again
   labels <- paste0(".bartcRow", seq_len(n))
   third <- numbered(labels)
-  isByName <- identical(match(attr(third, "row.names"), labels), named) ||
+  isByName <- isAmong(match(attr(third, "row.names"), labels)) ||
     (NROW(third) != count || anyNA(third[[".bartcRow"]])) &&
       !identical(names, as.character(seq_len(count)))
   if (isAmong(named) && isByName) {

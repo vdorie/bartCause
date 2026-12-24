@@ -1710,17 +1710,29 @@ test_that("na.action can return the rows in another order or without their names
     d
   }
   expect_identical(given(putBack, usual), given(NULL, usual))
-  ## nor are names that were sorted by themselves
-  expect_error(
+  ## a function that sorts by the names keeps them, though ours sort another way:
+  ## with each value but the outcome's that of the row above, or halved
+  dates <- usual
+  row.names(dates) <- as.character(as.Date("2024-01-01") + seq_len(nrow(dates)))
+  sortedLag <- function(d) {
+    d <- d[order(rownames(d)), ]
+    d[-1L] <- lapply(d[-1L], function(x) c(NA, x[-length(x)]))
+    d[-1L, ]
+  }
+  fit <- given(sortedLag, dates)
+  expect_identical(fit[[1L]], given(NULL, sortedLag(dates))[[1L]])
+  expect_identical(as.vector(fit[[2L]]), 1L)
+  expect_identical(
     given(
-      function(d) {
-        row.names(d) <- sort(rownames(d))
-        halve(d)
-      },
+      function(d) halve(d[order(as.integer(rownames(d))), ]),
       usual[rev(seq_len(nrow(usual))), ]
     ),
-    "cannot tell which rows 'na.action' returned; it should keep the row names",
-    fixed = TRUE
+    given(NULL, halve(usual[rev(seq_len(nrow(usual))), ]))
+  )
+  ## so does one whose order the numbers of the rows change
+  expect_identical(
+    given(sorted, usual)[[1L]],
+    given(NULL, sorted(usual)[row.names(usual), ])[[1L]]
   )
   ## some left out, and new names of 1 to k, which are not those of its rows
   renumbered <- function(d) {
@@ -1764,7 +1776,6 @@ test_that("na.action can return the rows in another order or without their names
   }
   unnamedHalf <- function(d) unnamed(halve(d))
   for (action in list(
-    sorted,
     sortedUnnamed,
     remade,
     unnamedHalf,
