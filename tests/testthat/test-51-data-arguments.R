@@ -1696,6 +1696,32 @@ test_that("na.action can return the rows in another order or without their names
     as.vector(fit[[2L]]),
     setdiff(seq_len(nrow(usual)), as.integer(ids))
   )
+  ## rows left out by their names, and the names set again
+  leaves <- function(d) d[!rownames(d) %in% c("5", "9"), ]
+  expect_identical(
+    given(function(d) unnamed(leaves(d)), usual),
+    given(leaves, usual)
+  )
+  ## the names put back on rows that were sorted, which are not theirs
+  putBack <- function(d) {
+    names <- rownames(d)
+    d <- d[order(d$x), ]
+    row.names(d) <- names
+    d
+  }
+  expect_identical(given(putBack, usual), given(NULL, usual))
+  ## nor are names that were sorted by themselves
+  expect_error(
+    given(
+      function(d) {
+        row.names(d) <- sort(rownames(d))
+        halve(d)
+      },
+      usual[rev(seq_len(nrow(usual))), ]
+    ),
+    "cannot tell which rows 'na.action' returned; it should keep the row names",
+    fixed = TRUE
+  )
   ## some left out, and new names of 1 to k, which are not those of its rows
   renumbered <- function(d) {
     d <- without(d)

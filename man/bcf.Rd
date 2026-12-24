@@ -259,11 +259,11 @@ bcf(formula, data, subset, weights, offset,
   A function can also be given by its name. It must return a data frame with
   the columns it is given, in the same order. It can leave rows out, change
   values and return the rows in another order, but not add or repeat rows. It
-  should keep the row names, which say which rows it returned, and may be called
-  twice, the second time with other row names and one more column,
-  \code{.bartcRow}, which it should leave as it is. The columns \code{(weights)}, \code{(offset)} and
-  \code{(p.score)} have the values of those arguments. R's option
-  \code{na.action} is not read.
+  should keep the row names, which say which rows it returned. It may be called
+  up to three times, after the first with one more column, \code{.bartcRow},
+  which it should leave as it is, and the third time with other row names. The
+  columns \code{(weights)}, \code{(offset)} and \code{(p.score)} have the values
+  of those arguments. R's option \code{na.action} is not read.
 
   \code{fitted} returns posterior means and \code{extract} the draws. The types
   are:

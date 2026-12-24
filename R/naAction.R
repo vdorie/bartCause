@@ -169,9 +169,10 @@ sameColumn <- function(before, after) {
 
 ## Which row of 'frame' each row of 'kept' is, the answer of an 'na.action' to
 ## it: by the names or the place of the rows, where they hold what those rows
-## did; by the names or the numbers that 'again', the same function, returns for
-## a frame that has them; by the names alone, where that call finds other rows by
-## them, or none; or as the rows that na.omit leaves. Repeated where a row is,
+## did; by the numbers that 'again', the same function, returns for a frame that
+## has them, where the rows do; by the names, where a call with names of our own
+## says the same rows or finds none by them; by the numbers, where the values came
+## back the same; or as the rows that na.omit leaves. Repeated where a row is,
 ## NULL where none of these says.
 rowsReturned <- function(frame, kept, again) {
   n <- nrow(frame)
@@ -196,37 +197,36 @@ rowsReturned <- function(frame, kept, again) {
   if (length(at) == count && holds(at)) {
     return(at)
   }
-  ## names that no function gives its rows, and numbers spaced so that their
-  ## ranks, or all of them shifted or mirrored, are not among them; last but one,
-  ## as a function can read the last column by its place
-  labels <- paste0(".bartcRow", seq_len(n))
+  ## spaced so that their ranks, or all of them shifted or mirrored, are not among
+  ## them; last but one, as a function can read the last column by its place
   numbers <- n + seq_len(n)^2
-  other <- structure(
-    append(as.list(frame), list(.bartcRow = numbers), length(frame) - 1L),
-    row.names = labels,
-    class = "data.frame",
-    terms = attr(frame, "terms")
-  )
-  other <- tryCatch(again(other), error = function(e) NULL)
-  ## where a function keeps the names, those of both calls say the same rows
-  at <- match(attr(other, "row.names"), labels)
-  if (isAmong(at) && identical(at, named)) {
-    return(at)
+  numbered <- function(names) {
+    given <- structure(
+      append(as.list(frame), list(.bartcRow = numbers), length(frame) - 1L),
+      row.names = names,
+      class = "data.frame",
+      terms = attr(frame, "terms")
+    )
+    tryCatch(again(given), error = function(e) NULL)
   }
-  ## the numbers can change what a function fills in from every column, so the
-  ## two calls have to agree only where the rows do not hold what came back
-  number <- other[[".bartcRow"]]
-  at <- match(number, numbers)
-  isSame <- identical(valuesOf(other), valuesOf(kept))
-  if (isAmong(at) && (holds(at) || (isSame && anyDuplicated(at) == 0L))) {
+  second <- numbered(row.names(frame))
+  at <- match(second[[".bartcRow"]], numbers)
+  if (isAmong(at) && holds(at)) {
     return(at)
   }
   ## a function that finds rows by their names finds others, or rows of NA, or
   ## fails, where it is given ours; 1 to k can be names it set again
-  isByName <- NROW(other) != count || anyNA(number)
-  isRenumbered <- identical(names, as.character(seq_len(count)))
-  if (isByName && isAmong(named) && !isRenumbered) {
+  labels <- paste0(".bartcRow", seq_len(n))
+  third <- numbered(labels)
+  isByName <- identical(match(attr(third, "row.names"), labels), named) ||
+    (NROW(third) != count || anyNA(third[[".bartcRow"]])) &&
+      !identical(names, as.character(seq_len(count)))
+  if (isAmong(named) && isByName) {
     return(named)
+  }
+  isSame <- identical(valuesOf(second), valuesOf(kept))
+  if (isAmong(at) && anyDuplicated(at) == 0L && isSame) {
+    return(at)
   }
   whole <- stats::na.omit(frame)
   if (identical(valuesOf(whole), valuesOf(kept))) {
