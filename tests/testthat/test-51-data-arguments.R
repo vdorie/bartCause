@@ -1273,7 +1273,7 @@ test_that("na.action leaves out rows of a sparse matrix but does not change it",
   plain <- naQuietly(quote(bcf(whole, byHand$y, treatment = byHand$z)))
   expect_identical(fit$mu.hat.cf, plain$mu.hat.cf)
   shifted <- function(d) {
-    d[[3L]] <- d[[3L]] + 1
+    d[["x"]] <- d[["x"]] + 1
     d
   }
   expect_error(
