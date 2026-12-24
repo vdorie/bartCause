@@ -515,6 +515,9 @@ test_that("predict evaluates an offset on new rows, or asks for one", {
       )
     }
   }
+  ## as the log of no exposure is
+  draws <- predict(fits[[1L]], new, type = "mu.1", offset = c(-Inf, 0, 0))
+  expect_true(all(draws[, 1L] == -Inf) && all(is.finite(draws[, -1L])))
   expect_error(
     predict(fits[[1L]], new[names(new) != "o"], type = "mu.1"),
     "'offset.rsp' has no value for the rows of 'newdata', which lacks 'o'; give predict an 'offset'",
