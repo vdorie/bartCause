@@ -623,8 +623,8 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   It must return a data frame with the columns it is given, in the same order.
   It can leave rows out, change values and return the rows in another order,
   but not add or repeat rows. It should keep the row names, which say which
-  rows it returned, and may be called twice, the second time with one more
-  column, \code{.bartcRow}, which it should leave as it is.
+  rows it returned, and may be called twice, the second time with other row
+  names and one more column, \code{.bartcRow}, which it should leave as it is.
 
   The data frame has a column for each variable the analysis uses: the
   response, the treatment, the confounders, the variables of the

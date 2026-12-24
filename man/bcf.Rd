@@ -260,8 +260,8 @@ bcf(formula, data, subset, weights, offset,
   the columns it is given, in the same order. It can leave rows out, change
   values and return the rows in another order, but not add or repeat rows. It
   should keep the row names, which say which rows it returned, and may be called
-  twice, the second time with one more column, \code{.bartcRow}, which it should
-  leave as it is. The columns \code{(weights)}, \code{(offset)} and
+  twice, the second time with other row names and one more column,
+  \code{.bartcRow}, which it should leave as it is. The columns \code{(weights)}, \code{(offset)} and
   \code{(p.score)} have the values of those arguments. R's option
   \code{na.action} is not read.
 
