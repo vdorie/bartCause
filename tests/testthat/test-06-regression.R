@@ -43,11 +43,11 @@ test_that("bart on p.score matches old", {
     n.threads = 1L,
     n.trees = 5L
   )
-  # snapshot refreshed for dbarts latents-first (a sweep draws the probit
-  # latents before its trees, which moves the propensity score's draws);
-  # noise-dominated 5-tree/5-sample fit (true tau ~ 0.27) - the pin is a
-  # draw-stream tripwire, not an estimate
-  expect_equal(fitted(fit, "cate"), 0.489157970406779)
+  # snapshot refreshed for dbarts f57a7782f (its exponential draws are made
+  # another way, which moves the probit latents and so the propensity score's
+  # draws); noise-dominated 5-tree/5-sample fit (true tau ~ 0.27) - the pin is
+  # a draw-stream tripwire, not an estimate
+  expect_equal(fitted(fit, "cate"), 0.13344282329765)
 })
 
 test_that("bart w/p.weighting matches old", {
@@ -67,11 +67,11 @@ test_that("bart w/p.weighting matches old", {
     n.threads = 1L,
     n.trees = 5L
   )
-  # snapshot refreshed for dbarts latents-first (a sweep draws the probit
-  # latents before its trees, which moves the propensity score's draws);
-  # noise-dominated 5-tree/5-sample fit (true tau ~ 0.27) - the pin is a
-  # draw-stream tripwire, not an estimate
-  expect_equal(fitted(fit, "pate"), 0.48101100454164)
+  # snapshot refreshed for dbarts f57a7782f (its exponential draws are made
+  # another way, which moves the probit latents and so the propensity score's
+  # draws); noise-dominated 5-tree/5-sample fit (true tau ~ 0.27) - the pin is
+  # a draw-stream tripwire, not an estimate
+  expect_equal(fitted(fit, "pate"), 0.165363428372085)
 })
 
 test_that("bart w/TMLE matches old", {
@@ -106,20 +106,22 @@ test_that("bart w/TMLE matches old", {
     # dbarts's BayesTree-style door (bartBT), so this value tracks that
     # door's tree-move mixture as well as bart's; moved since dbarts 093dd035
     # by d1de9ad1 (a probit forest is rescaled once a sweep), f946d728 (the
-    # default rule's one cut per gap is weighted by its width) and
-    # latents-first (a sweep draws the probit latents before its trees), and
-    # recorded after all three. Skipped on CRAN. Noise-dominated fit (true tau ~ 0.27). Only
-    # the installed tmle branch (2.1.x) was regenerated; older-tmle branches
-    # below are historical.
+    # default rule's one cut per gap is weighted by its width), latents-first
+    # (a sweep draws the probit latents before its trees) and f57a7782f (its
+    # exponential draws are made another way), and recorded after all four.
+    # Skipped on CRAN. Noise-dominated fit (true tau ~ 0.27). Only the
+    # installed tmle branch (2.1.x) was regenerated; older-tmle branches below
+    # are historical.
     #
     # The value was recorded on arm64 macOS. The BART draws feeding tmle are
     # the same on x86_64 (their means agree to 7 digits), but tmle's targeting
     # step reads random numbers (for fixed inputs its ATT estimate of one draw
     # moves by about 0.1 with the seed), and with 5 draws the pate moves with
-    # it: 0.909 there, 0.834 on x86_64 Linux with other package versions,
-    # 0.999 on CI's Linux. Elsewhere the pate is only checked to be finite.
+    # it: before f57a7782f, 0.909 there, 0.834 on x86_64 Linux with other
+    # package versions, 0.999 on CI's Linux. Elsewhere the pate is only checked
+    # to be finite.
     if (Sys.info()[["sysname"]] == "Darwin" && R.version$arch == "aarch64") {
-      expect_equal(fitted(fit, "pate"), 0.908890409673835)
+      expect_equal(fitted(fit, "pate"), 0.537971072310162)
     } else {
       expect_true(is.finite(fitted(fit, "pate")))
     }
