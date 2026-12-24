@@ -86,7 +86,9 @@ refit(object, newresp, \dots)
     The response model's offset for the rows of \code{newdata}, one number or one for each row, used at both
     treatments. An \code{offset.rsp} written in the columns of the fit's \code{data} is evaluated in
     \code{newdata}, and one given here adds to it. One that was computed beforehand has no values for new rows, so
-    \code{offset} is then needed and is used in its place. It is not used for the propensity score: where
+    \code{offset} is then needed and is used in its place. That is so also for one with a part written with the
+    treatment, as in \code{10 * z + held}: use \code{type = "mu.0"} and \code{"mu.1"}, each with its own whole
+    offset. It is not used for the propensity score: where
     \code{offset.trt} was computed beforehand, \code{predict} stops. For a
     \code{family = "hurdle.lognormal"} fit it is the positive part's, or \code{list(zero = , positive = )} gives
     one for each part.

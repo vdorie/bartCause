@@ -177,19 +177,31 @@ offsetAtBoth <- function(
 ## An offset's value with one number for each of the 'n' rows, or that of each
 ## part of a hurdle fit, list(zero = , positive = ), either of which can be left
 ## out. Stops where it is no such thing or has no number on one of 'rows'.
-checkedOffset <- function(value, label, n, rows, hurdle = FALSE) {
+## 'ofNew' says so in a message where they are rows of newdata, on which an
+## offset can be infinite, as the log of no exposure is.
+checkedOffset <- function(
+  value,
+  label,
+  n,
+  rows = seq_len(n),
+  hurdle = FALSE,
+  ofNew = NULL
+) {
   isList <- is.list(value) && !is.data.frame(value)
   if (hurdle && isList) {
     parts <- hurdleOffsetParts(value)
     labels <- sprintf("the %s part's %s", names(parts), label)
     return(
-      if (length(parts) > 0L) Map(checkedOffset, parts, labels, n, list(rows))
+      if (length(parts) > 0L) {
+        Map(checkedOffset, parts, labels, n, list(rows), FALSE, list(ofNew))
+      }
     )
   }
   if (!is.numeric(value) || !is.null(dim(value))) {
     stop(
       label,
       " must be one number or a numeric vector with one value for each row",
+      ofNew,
       if (isList && grepl(".rsp'", label, fixed = TRUE)) {
         paste0(
           "; an offset for each part of a family = \"hurdle.lognormal\" fit is ",
@@ -202,7 +214,9 @@ checkedOffset <- function(value, label, n, rows, hurdle = FALSE) {
   if (length(value) %not_in% c(1L, n)) {
     stop(
       label,
-      " must be one number or have one value for each row (",
+      " must be one number or have one value for each row",
+      ofNew,
+      " (",
       n,
       "), but its length is ",
       length(value),
@@ -210,13 +224,16 @@ checkedOffset <- function(value, label, n, rows, hurdle = FALSE) {
     )
   }
   value <- rep_len(as.double(value), n)
-  bad <- rows[!is.finite(value[rows])]
+  isBad <- if (is.null(ofNew)) Negate(is.finite) else is.na
+  bad <- rows[isBad(value[rows])]
   if (length(bad) > 0L) {
     stop(
       label,
       if (anyNA(value[bad])) " is missing at " else " is infinite at ",
       listRows(bad),
-      "; give every row a value, or leave the rows out with subset",
+      ofNew,
+      "; give every row a value, or leave the rows out",
+      if (is.null(ofNew)) " with subset",
       call. = FALSE
     )
   }
@@ -401,36 +418,6 @@ offsetOfTestRows <- function(is, other, rows, missingRows) {
 ## What an offset adds under treatment over control, NULL where that is nothing
 offsetEffect <- function(is, other, z) {
   if (!identical(is, other)) (other - is) * (1 - 2 * z)
-}
-
-## The offset that predict is given for the 'n' rows of newdata, checked
-checkNewRowsOffset <- function(offset, n, hurdle, label = "'offset'") {
-  if (hurdle && is.list(offset) && !is.data.frame(offset)) {
-    parts <- hurdleOffsetParts(offset)
-    labels <- sprintf("the %s part's 'offset'", names(parts))
-    return(
-      if (length(parts) > 0L) Map(checkNewRowsOffset, parts, n, FALSE, labels)
-    )
-  }
-  if (!is.numeric(offset) || length(offset) %not_in% c(1L, n)) {
-    stop(
-      label,
-      " must be one number or have one value for each row of 'newdata' (",
-      n,
-      ")",
-      call. = FALSE
-    )
-  }
-  if (anyNA(offset)) {
-    stop(
-      label,
-      " is missing at ",
-      listRows(which(is.na(offset))),
-      " of 'newdata'; give every row a value, or leave the rows out",
-      call. = FALSE
-    )
-  }
-  as.vector(offset)
 }
 
 ## An offset as a list of its parts: one that is no list is the positive part's,

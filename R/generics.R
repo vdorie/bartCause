@@ -274,10 +274,12 @@ predict.bartcFit <-
     x.new <- withGroupColumns(x.new, object[["groupColumns"]])
 
     if (!is.null(offset)) {
-      offset <- checkNewRowsOffset(
+      offset <- checkedOffset(
         offset,
+        "'offset'",
         nrow(x.new),
-        inherits(object$fit.rsp, "bartHurdle")
+        hurdle = inherits(object$fit.rsp, "bartHurdle"),
+        ofNew = " of 'newdata'"
       )
       if (type == "p.score") {
         warnArgumentsNotUsed(c(

@@ -203,6 +203,7 @@ test_that("the fits read the offset as dbarts does", {
 })
 
 test_that("a column, a vector and args.rsp's offset are one fit on every route", {
+  x2 <- offData$x2
   routes <- alist(
     bartc(y, z, x1, data = offData),
     bartc(y, z, x1, data = offData, group.by = g, use.ranef = FALSE),
@@ -212,6 +213,7 @@ test_that("a column, a vector and args.rsp's offset are one fit on every route",
     bartc(yb, z, x1, data = offData),
     bartc(count, z, x1, data = offData, family = "nbinom"),
     bartc(y, z, x1, data = offData, subset = x2 > -1),
+    bartc(y, z, x1, data = offData, subset = x2 > -1, method.rsp = "bcf"),
     bartc(y, z, x1, data = offData, commonSup.rule = "sd")
   )
   if (hasStan4bart) {
@@ -239,7 +241,37 @@ test_that("a column, a vector and args.rsp's offset are one fit on every route",
       expect_equal(offDraws(fit), offDraws(fits[[1L]]), info = deparse1(route))
       expect_equal(fit$est, fits[[1L]]$est)
     }
+    ## written with the treatment, by a different amount in each row, the
+    ## outcome at the other one differs from that of the same numbers by it
+    if (identical(route[[2L]], quote(y))) {
+      held <- given(alist(offset.rsp = 2 * x2 * offData$z + o))
+      written <- given(alist(offset.rsp = 2 * x2 * z + o))
+      adds <- 2 * if (is.null(route$subset)) x2 else x2[x2 > -1]
+      adds <- adds * (1 - 2 * written$trt)
+      draws <- offDraws(held)
+      draws[[2L]] <- draws[[2L]] + rep(adds, each = nrow(draws[[2L]]))
+      expect_equal(offDraws(written), draws, info = deparse1(route))
+    }
   }
+  held <- offFit(quote(bcf(
+    y ~ x1,
+    offData,
+    subset = x2 > -1,
+    treatment = z,
+    offset = 2 * x2 * offData$z + o
+  )))
+  written <- offFit(quote(bcf(
+    y ~ x1,
+    offData,
+    subset = x2 > -1,
+    treatment = z,
+    offset = 2 * x2 * z + o
+  )))
+  effects <- extract(held, "icate")
+  expect_equal(
+    extract(written, "icate"),
+    effects + rep(2 * x2[x2 > -1], each = nrow(effects))
+  )
   bare <- offFit(quote(
     bartc(offData$y, offData$z, cbind(offData$x1), offset.rsp = offValues)
   ))
@@ -440,8 +472,13 @@ test_that("a function that calls bartc forwards an offset or evaluates its own",
 
 test_that("predict evaluates an offset on new rows, or asks for one", {
   half <- offValues / 2
+  inList <- list(o = offValues)
   new <- offData[c(5, 9, 30), ]
   fits <- list(
+    offFit(
+      quote(bartc(y, zl, x1, data = offData, offset.rsp = 2 * zl + o)),
+      keepTrees = TRUE
+    ),
     offFit(
       quote(bartc(y, z, x1, data = offData, offset.rsp = 2 * z + o)),
       keepTrees = TRUE
@@ -484,12 +521,13 @@ test_that("predict evaluates an offset on new rows, or asks for one", {
     fixed = TRUE
   )
 
-  for (given in alist(offValues, half + o)) {
+  for (given in alist(offValues, inList$o, half + o)) {
     fit <- offFit(
       bquote(bartc(y, z, x1, data = offData, offset.rsp = .(given))),
       keepTrees = TRUE
     )
-    ## also where newdata has as many rows as the data
+    ## also where newdata has as many rows as the data, and a column of the
+    ## name right of $
     for (rows in list(new, offData)) {
       expect_error(
         predict(fit, rows, type = "mu.1"),
