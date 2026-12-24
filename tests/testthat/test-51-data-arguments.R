@@ -1030,9 +1030,9 @@ test_that("each form of a call is fit as on data prepared by hand", {
   }
   ## a filled value of an expression is not that of the filled variables, so
   ## those are filled where only one form of the variable is read
-  offsetsAtOther <- "dollarOffset"
   ownValues <- c(
     "weights",
+    "dollarOffset",
     "offsetAndMore",
     "byTreatment",
     "ofTreatment",
@@ -1055,7 +1055,7 @@ test_that("each form of a call is fit as on data prepared by hand", {
     }
     ## one that fills in a variable alone, and leaves out what is still missing;
     ## an argument that reads the treatment has its own value, still missing
-    readsZ <- name %in% c(setdiff(ownValues, "weights"), "dollarOffset")
+    readsZ <- name %in% setdiff(ownValues, "weights")
     for (variable in c("x", "z")) {
       fillOne <- function(d) {
         isOne <- grepl(paste0("(^|[^a-z(])", variable, "$"), names(d))
@@ -1084,13 +1084,7 @@ test_that("each form of a call is fit as on data prepared by hand", {
         info = name
       )
     }
-    if (name %in% offsetsAtOther) {
-      expect_error(
-        fitOn(expr, data, na.action = fill),
-        "fills it in at only one. It is still missing at rows 8, 11, 20;",
-        info = name
-      )
-    } else if (name %not_in% ownValues) {
+    if (name %not_in% ownValues) {
       expect_identical(
         fitOn(expr, data, na.action = fill),
         fitOn(expr, fill(data)),
@@ -1154,36 +1148,44 @@ test_that("weights and offsets are what na.action returns for them", {
     quote(bcf(y ~ x, treatment = z, weights = w, offset = o)),
     quote(bcf(y ~ x, treatment = z, weights = own, offset = held))
   )
-  ## at the treatment a row did not get, the offset is read again
-  twiceZ <- function(d) {
-    d$x[is.na(d$x)] <- 0
-    d[["(offset.rsp)"]] <- d[["(offset.rsp)"]] + 1
-    d
-  }
-  fit <- naQuietly(quote(
-    bartc(y, z, x, data = data, offset.rsp = 2 * z, na.action = twiceZ)
-  ))
-  onHand$was <- onHand$z
-  byHand <- naQuietly(quote(bartc(
-    y,
-    z,
-    x,
-    data = onHand,
-    offset.rsp = 2 * z + (z == was)
-  )))
-  expect_equal(naDraws(fit)[1:2], naDraws(byHand)[1:2])
-
-  ## the treatment has to be a column for that
-  expect_error(
-    naQuietly(quote(bartc(
+  ## an offset with the treatment has a column for each treatment, and either is
+  ## the function's to change: 'was' equals the treatment and does not hold it
+  onHand$was <- onHand$z + 2
+  for (at in c("(offset.rsp)", "(offset.rsp.other)")) {
+    addTo <- function(d) {
+      d$x[is.na(d$x)] <- 0
+      d[[at]] <- d[[at]] + 1
+      d
+    }
+    byHand <- naQuietly(bquote(bartc(
       y,
-      z == 1,
+      z,
       x,
-      data = data,
-      offset.rsp = 2 * (z == 1),
-      na.action = twiceZ
-    ))),
-    "the treatment must then be a 0/1 or logical column of the data frame"
+      data = onHand,
+      offset.rsp = 2 * z + ((z + 2 == was) == .(at == "(offset.rsp)"))
+    )))
+    for (expr in alist(
+      bartc(y, z, x, offset.rsp = 2 * z),
+      bartc(y, z, x, offset.rsp = 2 * data$z),
+      bartc(y, z == 1, x, offset.rsp = 2 * (z == 1)),
+      bartc(y, z, x, args.rsp = list(offset = 2 * z))
+    )) {
+      expr[c("data", "na.action")] <- alist(data, addTo)
+      fit <- naQuietly(expr)
+      expect_equal(
+        lapply(naDraws(fit)[1:2], as.vector),
+        lapply(naDraws(byHand)[1:2], as.vector),
+        info = paste(at, deparse(expr)[1L])
+      )
+    }
+  }
+  ## a row without its value at the other treatment is one that is not complete
+  data$k <- data$o
+  offsetOfBoth <- quote(bartc(y, z, x, offset.rsp = ifelse(z == 1, k, 0)))
+  offsetOfBoth[c("data", "na.action")] <- alist(data, na.omit)
+  expect_identical(
+    as.vector(naQuietly(offsetOfBoth)$na.action),
+    which(!complete.cases(data[c("y", "z", "x", "k")]))
   )
 })
 

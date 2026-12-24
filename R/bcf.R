@@ -772,13 +772,11 @@ bcf <- function(
   } else {
     names(asBartc)[names(asBartc) == "data"] <- "response"
   }
-  written <- list(
-    call = matchedCall,
-    env = callingEnv
-  )
+  written <- list(call = matchedCall, env = callingEnv)
   naAnswer <- withNaActionAppliedToBCF(
     asBartc,
     callingEnv,
+    written,
     if (usesFormula) formula[[2L]]
   )
   if (is.null(naAnswer)) {
@@ -910,12 +908,7 @@ bcf <- function(
       checkOffset(offset, "'offset'", n, rows)
       both <- offsetAtBoth(
         values,
-        list(
-          expr = written$call$offset,
-          treatment = written$call$treatment,
-          env = written$env,
-          data = frame
-        ),
+        offsetWritten(written, "offset", data = frame),
         z,
         n,
         rows,
@@ -971,9 +964,10 @@ bcf <- function(
 }
 
 ## The call to bcf, with the names of bartc's arguments, put through its
-## 'na.action' (callAfterNaAction), NULL where it has none to apply. 'outcome'
-## is that of its formula, NULL where that is a matrix.
-withNaActionAppliedToBCF <- function(call, env, outcome) {
+## 'na.action' (callAfterNaAction), NULL where it has none to apply. 'written' is
+## the call to bcf as matched and its frame, and 'outcome' that of its formula,
+## NULL where that is a matrix.
+withNaActionAppliedToBCF <- function(call, env, written, outcome) {
   if ("na.action" %not_in% names(call)) {
     return(NULL)
   }
@@ -996,6 +990,7 @@ withNaActionAppliedToBCF <- function(call, env, outcome) {
       isObserved(argumentColumns(call[["weights"]], "weights")),
       argumentColumns(call[["offset"]], "offset")
     ),
+    written,
     if (is.null(call[["data"]])) rownames(eval(call[["formula"]], env))
   )
 }

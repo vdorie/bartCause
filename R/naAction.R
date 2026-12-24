@@ -58,6 +58,11 @@ modelColumns <- function(exprs) {
   ))
 }
 
+## Whether a variable is an offset of the outcome's, given as an argument
+isOutcomeOffset <- function(variable) {
+  !is.null(variable$path) && !isTRUE(variable$isObserved)
+}
+
 ## The columns of an argument that is no variable of a model, as weights are:
 ## one named "(weights)" whatever it reads, or one for each part of the list( )
 ## of a hurdle fit's offsets. 'path' says where the call has it.
@@ -305,7 +310,9 @@ refuseRowsLeft <- function(columns, labels, z, after, treatment) {
 
 ## The 'call' and the 'env' to read it in, with the 'variables' of an analysis
 ## (modelColumns and argumentColumns, the outcome first) put through 'action' on
-## the rows that 'subset' keeps. Where it leaves rows out, 'subset' is the
+## the rows that 'subset' keeps. An outcome's offset that differs at the treatment
+## a row did not get has a second column with its value there, read from the call
+## 'written', as matched, in its frame. Where it leaves rows out, 'subset' is the
 ## positions of those left. A variable whose value it changed has the new one
 ## under its own name, in a copy of the data or a child of 'env'; an expression
 ## or an argument is a variable of its own there, which the call names instead.
@@ -321,6 +328,7 @@ callAfterNaAction <- function(
   call,
   env,
   variables,
+  written,
   rowNames = NULL,
   scores = NULL
 ) {
@@ -344,7 +352,29 @@ callAfterNaAction <- function(
   }
 
   values <- lapply(variables, function(variable) {
-    tryCatch(evalAhead(variable$expr, data, env), error = function(e) NULL)
+    seed <- .GlobalEnv[[".Random.seed"]]
+    value <- tryCatch(evalAhead(variable$expr, data, env), error = function(e) {
+      NULL
+    })
+    if (!isOutcomeOffset(variable) || !is.numeric(value) || NROW(value) != n) {
+      return(value)
+    }
+    from <- offsetWritten(
+      written,
+      variable$path,
+      list(expr = variable$expr, env = env),
+      data
+    )
+    given <- structure(list(as.double(value)), names = variable$label)
+    other <- offsetsAtOther(given, from, as.vector(read$z), rows, seed)$other
+    if (is.null(other) || allNear(other[[1L]][rows], given[[1L]][rows])) {
+      return(value)
+    }
+    structure(
+      list(value, other[[1L]]),
+      names = c(variable$name, sub(")$", ".other)", variable$name)),
+      isAtBoth = TRUE
+    )
   })
   if (!is.null(scores)) {
     values <- c(values, list(rowsOfColumn(scores, match(seq_len(n), rows))))
@@ -355,7 +385,8 @@ callAfterNaAction <- function(
   }
   ofVariables <- Map(
     function(value, variable) {
-      columnsOf(value, n, variable$name, !is.data.frame(data))
+      isOwnNamed <- !is.data.frame(data) || isOutcomeOffset(variable)
+      columnsOf(value, n, variable$name, isOwnNamed)
     },
     values,
     variables
@@ -452,6 +483,9 @@ withChangedVariables <- function(
   }
   isRead <- isChanged |
     vapply(exprs, readsTerm, NA, exprs[isChanged & !isArgument])
+  ## an offset at both treatments has the new ones where any was filled in
+  isAtBoth <- !vapply(lapply(values, attr, "isAtBoth"), is.null, NA)
+  isRead <- isRead | (isAtBoth & any(isChanged & isTreatment))
   ## one number for every row is that of the data as they then are
   isRead <- isRead & vapply(values, function(x) is.list(x) || NROW(x) > 1L, NA)
 
@@ -470,7 +504,7 @@ withChangedVariables <- function(
   }
   newData <- data
   observed <- NULL
-  swaps <- offsets <- read <- list()
+  swaps <- read <- list()
   ## the treatment goes first, since what reads it names it as it then is
   for (i in order(!isTreatment)[isRead[order(!isTreatment)]]) {
     expr <- exprs[[i]]
@@ -490,13 +524,14 @@ withChangedVariables <- function(
       attr(value, "written") <- expr
       name <- make.names(paste0(deparse(expr), collapse = ""))
     }
+    if (isAtBoth[i]) {
+      value <- structure(as.double(value[[1L]]), other = as.double(value[[2L]]))
+    }
     name <- bind(name, value)
     to <- as.symbol(name)
     if (isTreatment[i]) {
       newTreatment <- to
-    } else if (
-      !isTRUE(variables[[i]]$isObserved) && readsTerm(expr, list(treatment))
-    ) {
+    } else if (!isArgument[i] && readsTerm(expr, list(treatment))) {
       ## its value at the treatment a row did not get is read again
       if (!is.numeric(value) && !is.logical(value) || !is.null(dim(value))) {
         stop(
@@ -512,13 +547,11 @@ withChangedVariables <- function(
       }
       expr <- swapTerms(expr, list(list(from = treatment, to = newTreatment)))
       to <- bquote(ifelse(.(newTreatment) == .(observed), .(to), .(expr)))
-      if (isArgument[i]) {
-        offsets[[variables[[i]]$label]] <- list(expr = to, i = i)
-      }
       ## no new row has a value that was returned
       read[c(name, as.character(observed))] <- c(NA_real_, -1)
     } else if (
-      is.language(expr) &&
+      !isAtBoth[i] &&
+        is.language(expr) &&
         !(is.data.frame(data) && holdsTrainingRows(expr, data, env))
     ) {
       read[[name]] <- stats::makepredictcall(values[[i]], expr)
@@ -531,30 +564,6 @@ withChangedVariables <- function(
   }
   if (!identical(newData, data)) {
     call[["data"]] <- as.symbol(bind("data", newData))
-  }
-
-  for (label in names(offsets)) {
-    flipped <- as.list(newData)
-    flipped[[as.character(newTreatment)]] <- otherTreatment(z)
-    expr <- offsets[[label]]$expr
-    other <- as.double(eval(expr, flipped, env))
-    call[[variables[[offsets[[label]]$i]]$path]] <- structure(
-      as.double(eval(expr, newData, env)),
-      other = other
-    )
-    other <- is.na(other) & !is.na(z)
-    if (any(other[places])) {
-      stop(
-        label,
-        " uses the treatment, so its value is needed at both treatments, and ",
-        "'na.action' fills it in at only one. It is still missing at ",
-        listRows(places[other[places]]),
-        "; fill in the variables it uses in the data, or leave the ",
-        if (sum(other[places]) == 1L) "row" else "rows",
-        " out",
-        call. = FALSE
-      )
-    }
   }
 
   swapIn <- function(given) {
@@ -619,13 +628,15 @@ withReadColumns <- function(x, read) {
 }
 
 ## The call to bartc put through its 'na.action' (callAfterNaAction), NULL where
-## it has none to apply. 'args.rsp', 'args.trt', 'method.trt' and 'useScores',
-## whether the response model or its average reads propensity scores that are
-## given, say which variables the analysis uses. 'scores' of the result are the
-## given ones on the rows left.
+## it has none to apply. 'written' is the call as matched and its frame.
+## 'args.rsp', 'args.trt', 'method.trt' and 'useScores', whether the response
+## model or its average reads propensity scores that are given, say which
+## variables the analysis uses. 'scores' of the result are the given ones on the
+## rows left.
 withNaActionApplied <- function(
   matchedCall,
   env,
+  written,
   args.rsp,
   args.trt,
   method.trt,
@@ -717,6 +728,7 @@ withNaActionApplied <- function(
     call,
     env,
     c(columns, arguments),
+    written,
     scores = if (useScores) onRows
   )
   if (!is.null(scores) && !is.null(result$at)) {

@@ -149,6 +149,7 @@ bartc <- function(
   naAnswer <- withNaActionApplied(
     matchedCall,
     callingEnv,
+    list(call = writtenCall, env = writtenEnv),
     args.rsp,
     args.trt,
     method.trt,

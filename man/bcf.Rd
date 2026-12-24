@@ -257,7 +257,9 @@ bcf(formula, data, subset, weights, offset,
   the columns it is given, and with rows it is given, both in the same order. It
   can leave rows out and change values, but not add, repeat or reorder rows, and
   it must keep the row names. The columns \code{(weights)}, \code{(offset)} and
-  \code{(p.score)} have the values of those arguments. R's option
+  \code{(p.score)} have the values of those arguments, and
+  \code{(offset.other)} those of an offset that uses the treatment at the
+  treatment a row did not get. R's option
   \code{na.action} is not read.
 
   \code{fitted} returns posterior means and \code{extract} the draws. The types

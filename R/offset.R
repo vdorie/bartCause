@@ -459,27 +459,14 @@ resolveOffset <- function(
 
   treatment <- asGiven$call[["treatment"]]
   z <- tryCatch(eval(treatment, data, asGiven$env), error = function(e) NULL)
-  from <- list(
-    expr = written$call[["offset.rsp"]],
-    parts = if (isParts) parts,
-    treatment = written$call[["treatment"]],
-    env = written$env,
-    data = data
+  from <- offsetWritten(
+    written,
+    if (byArgument) "offset.rsp" else c("args.rsp", "offset"),
+    list(expr = result$expr, env = env),
+    data
   )
-  if (!byArgument) {
-    list <- written$call[["args.rsp"]]
-    if (isListCall(list)) {
-      names(list) <- offsetNameInFull(names(list))
-      from$expr <- list[["offset"]]
-    } else if (is.language(result$expr)) {
-      ## an element that is itself an expression
-      from$expr <- result$expr
-      from$env <- env
-    } else {
-      from$expr <- list
-      from$element <- "offset"
-      from["data"] <- list(NULL)
-    }
+  if (isParts) {
+    from$parts <- parts
   }
   both <- offsetAtBoth(values, from, z, n, rows, seed)
   isReadByFit <- function(expr, value, other) {
@@ -636,6 +623,35 @@ offsetAtBoth <- function(values, written, z, n, rows, seed) {
     shared = shared,
     held = lapply(value[isHeld], function(x) x[rows])
   )
+}
+
+## What offsetsAtOther reads of an outcome's offset that the call 'written' has at
+## 'path', the name of its argument or args.rsp's with the element of it. 'read'
+## is what the fit reads, with the frame it is read in.
+offsetWritten <- function(written, path, read, data) {
+  from <- list(
+    expr = written$call[[path[1L]]],
+    treatment = written$call[["treatment"]],
+    env = written$env,
+    data = data
+  )
+  if (path[1L] != "args.rsp") {
+    return(from)
+  }
+  if (length(path) > 2L) {
+    from$parts <- path[3L]
+  }
+  if (isListCall(from$expr)) {
+    names(from$expr) <- offsetNameInFull(names(from$expr))
+    from$expr <- from$expr[["offset"]]
+  } else if (is.language(read$expr)) {
+    ## an element that is itself an expression
+    from[c("expr", "env")] <- read
+  } else {
+    from$element <- "offset"
+    from["data"] <- list(NULL)
+  }
+  from
 }
 
 ## 'values' at the treatment that each of 'rows' did not get ('other'), and

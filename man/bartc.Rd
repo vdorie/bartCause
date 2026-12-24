@@ -634,8 +634,8 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   out, and each is read as \code{offset.rsp} is.
 
   An offset in \code{args.rsp} or \code{args.trt}, each part of a hurdle's
-  list included, can name the columns of \code{data} or the treatment only
-  where the \code{list()} is written in the call to \code{bartc} itself.
+  list included, can name the columns of \code{data} only where the
+  \code{list()} is written in the call to \code{bartc} itself.
   Through a function that calls \code{bartc} with its \code{\dots}, use
   \code{offset.rsp} or \code{offset.trt}, or give plain vectors.
 
@@ -690,9 +690,9 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   The weights and the offsets are columns named \code{(weights)},
   \code{(weights.rsp)}, \code{(offset.rsp)} and \code{(offset.trt)}. A matrix
   or data frame of confounders gives one column for each of its own. An
-  \code{offset.rsp} that uses the treatment is needed at both treatments, and a
-  function gives its value at one. If the other one is then missing the call
-  stops; fill in the variables it uses before the call.
+  \code{offset.rsp} that uses the treatment has a second column,
+  \code{(offset.rsp.other)}, with its value at the treatment the row did not
+  get.
 
   \code{summary} prints the number of rows used and the number left out, and
   \code{\link[stats]{na.action}} of the fit gives which they are. R's option
