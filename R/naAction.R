@@ -167,10 +167,63 @@ sameColumn <- function(before, after) {
     identical(levels(before), levels(after))
 }
 
+## Which row of 'frame' each row of 'kept' is, the answer of an 'na.action' to
+## it, NA where that cannot be told. The row names say, where the rows hold what
+## those they name did. Where they do not, a column that numbers the rows does,
+## in what 'again', the same function, returns for a frame with that column. If
+## neither can say, as many rows as were given are the same ones.
+rowsReturned <- function(frame, kept, again) {
+  n <- nrow(frame)
+  names <- attr(kept, "row.names")
+  at <- if (is.character(names)) {
+    match(names, row.names(frame))
+  } else if (length(names) == n) {
+    seq_len(n)
+  } else {
+    rep.int(NA_integer_, length(names))
+  }
+  onlyFilled <- function(before, after) {
+    before <- as.character(before)
+    after <- as.character(after)
+    length(before) == length(after) &&
+      isTRUE(all(is.na(before) | before == after))
+  }
+  rows <- lapply(frame, rowsOfColumn, at)
+  if (!anyNA(at) && all(mapply(onlyFilled, rows, as.list(kept)))) {
+    return(at)
+  }
+  numbered <- frame
+  ## last, under a name that data.frame() keeps
+  column <- make.unique(c(names(frame), "row"))[length(frame) + 1L]
+  numbered[[column]] <- seq_len(n)
+  other <- tryCatch(as.list(again(numbered)), error = function(e) NULL)
+  number <- other[[column]]
+  columnOf <- function(name, of) of[[name]]
+  isSame <- identical(
+    lapply(names(frame), columnOf, other),
+    lapply(names(frame), columnOf, kept)
+  )
+  if (isSame && length(number) > 0L && all(number %in% seq_len(n))) {
+    return(match(number, seq_len(n)))
+  }
+  if (is.character(names) && !all(is.na(at))) {
+    return(at)
+  }
+  ## a function that changes every column changes the numbers, but not their
+  ## order if it kept that of the rows
+  isMoved <- is.numeric(number) && !anyNA(number) && is.unsorted(number)
+  if (length(names) == n && !isMoved) {
+    seq_len(n)
+  } else {
+    rep.int(NA_integer_, length(names))
+  }
+}
+
 ## What 'action' returns for 'columns', a named list with the outcome first, of
 ## the rows 'rowNames': those columns, 'at', the positions of its rows, and
 ## 'exclude', whether it records those it left out as na.exclude does. They are
-## rows of the data it is given, in their order, and it stops where they are not.
+## rows of the data it is given, put in their order, and it stops where they are
+## not.
 applyNaAction <- function(action, columns, rowNames) {
   n <- NROW(columns[[1L]])
   frame <- structure(
@@ -183,6 +236,7 @@ applyNaAction <- function(action, columns, rowNames) {
   )
   ## an action can read which column is the outcome, as na.keepPredictors does
   attr(frame, "terms") <- stats::terms(outcome ~ 1)
+  seed <- .GlobalEnv[[".Random.seed"]]
   kept <- action(frame)
   refuse <- function(...) stop("'na.action' must return ", ..., call. = FALSE)
   if (!is.data.frame(kept)) {
@@ -210,38 +264,24 @@ applyNaAction <- function(action, columns, rowNames) {
   }
 
   returned <- lapply(seq_along(frame), function(j) kept[[j]])
-  onlyFilled <- function(before, after) {
-    before <- as.character(before)
-    after <- as.character(after)
-    length(before) == length(after) && all(is.na(before) | before == after)
-  }
-  keptNames <- attr(kept, "row.names")
-  at <- if (is.character(keptNames)) {
-    match(keptNames, row.names(frame))
-  } else if (
-    ## one that makes the data frame again from its columns numbers the rows,
-    ## which are then its own if it filled in values and changed no other
-    identical(as.integer(keptNames), seq_len(n)) &&
-      isTRUE(all(mapply(onlyFilled, columns, returned)))
-  ) {
-    seq_len(n)
-  } else {
-    rep.int(NA_integer_, nrow(kept))
-  }
+  at <- rowsReturned(frame, kept, function(frame) {
+    withSeedKept({
+      restoreSeed(seed)
+      suppressMessages(suppressWarnings(action(frame)))
+    })
+  })
   did <- if (length(at) > 0L && all(is.na(at)) && length(at) <= n) {
-    "changed the row names, which say which rows they are"
-  } else if (anyNA(at)) {
-    ## a repeated row has a name of its own, as row names are unique
+    "changed the row names, and its rows cannot be told without them"
+  } else if (anyNA(at) || anyDuplicated(at) > 0L) {
     "added or repeated rows"
-  } else if (is.unsorted(at)) {
-    "changed their order"
   }
   if (!is.null(did)) {
-    refuse("rows of the data it is given, in the same order, but it ", did)
+    refuse("rows of the data it is given, each at most once, but it ", did)
   }
+  ## in the order of the data, which all that follows has them in
   list(
-    columns = returned,
-    at = at,
+    columns = lapply(returned, rowsOfColumn, order(at)),
+    at = sort(at),
     exclude = inherits(attr(kept, "na.action"), "exclude")
   )
 }

@@ -618,9 +618,11 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
       with a warning that says for how many rows it was filled in.}
   }
   A function can also be given by its name, as in \code{na.action = "na.omit"}.
-  It must return a data frame with the columns it is given, and with rows it is
-  given, both in the same order. It can leave rows out and change values, but
-  not add, repeat or reorder rows, and it must keep the row names.
+  It must return a data frame with the columns it is given, in the same order.
+  It can leave rows out, change values and return the rows in another order,
+  but not add or repeat rows. The row names say which rows it returned. A
+  function that changes them, or a value that was not missing, is called a
+  second time to find out.
 
   The data frame has a column for each variable the analysis uses: the
   response, the treatment, the confounders, the variables of the

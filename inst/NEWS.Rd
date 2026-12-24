@@ -336,8 +336,9 @@
       \item A function that fills in missing values can be given as
             \code{na.action} to \code{bartc} and \code{bcf}, as to
             \code{lm} and \code{\link[dbarts]{bart}}. Both models and the
-            average use the values it returns. If it fills in the treatment, a
-            warning says for how many rows.
+            average use the values it returns, and the rows can come back in
+            another order. If it fills in the treatment, a warning says for
+            how many rows.
       \item \code{n.cuts} can have one value for each of your own
             predictors. It was refused. The treatment and the propensity
             score, which \code{bartc} and \code{bcf} add, get the default

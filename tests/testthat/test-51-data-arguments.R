@@ -1076,16 +1076,19 @@ test_that("each form of a call is fit as on data prepared by hand", {
         info = paste(name, variable)
       )
     }
-    turned <- function(d) d[rev(seq_len(nrow(d))), ]
+    turned <- function(d) na.omit(d[rev(seq_len(nrow(d))), ])
     longer <- function(d) rbind(d, d[1:2, ])
     D <- data
-    for (action in c(turned, longer)) {
-      expect_error(
-        naQuietly(as.call(c(as.list(expr), na.action = action))),
-        "changed their order|added or repeated rows",
-        info = name
-      )
-    }
+    expect_identical(
+      fitOn(expr, data, na.action = turned),
+      fitOn(expr, byHand),
+      info = name
+    )
+    expect_error(
+      naQuietly(as.call(c(as.list(expr), na.action = longer))),
+      "added or repeated rows",
+      info = name
+    )
     if (name %in% offsetsAtOther) {
       expect_error(
         fitOn(expr, data, na.action = fill),
@@ -1289,17 +1292,16 @@ test_that("an na.action whose result cannot be used stops and says why", {
     "added 'new'" = function(d) cbind(d, new = 1),
     "added or repeated rows" = function(d) rbind(d, d[1:3, ]),
     "added or repeated rows" = function(d) d[c(1L, 1L, 2:60), ],
-    "but it changed their order" = function(d) d[60:1, ],
-    "but it changed their order" = function(d) d[c(5:60, 1:4), ],
-    "changed the row names" = function(d) {
-      d <- d[60:1, ]
+    "added or repeated rows" = function(d) {
+      d <- na.omit(d)[c(1:20, 1:20), ]
       row.names(d) <- NULL
       d
     },
-    "changed the row names" = function(d) {
+    ## of what changes every column, the numbers of the rows too
+    "changed the row names, and its rows cannot be told" = function(d) {
       d <- na.omit(d)
-      row.names(d) <- NULL
-      d
+      d <- d[order(d$x), ]
+      as.data.frame(lapply(d, function(x) if (is.numeric(x)) x / 2 else x))
     },
     "left out 'x' and added 'X'" = function(d) {
       names(d)[names(d) == "x"] <- "X"
@@ -1529,6 +1531,96 @@ test_that("a confounder that is not in 'data' is cut to the rows modeled", {
       info = deparse(pair[[1L]])[1L]
     )
   }
+})
+
+test_that("na.action can return the rows in another order or without their names", {
+  data <- naData()[c("y", "z", "x", "x2", "w", "o")]
+  data$z[11] <- 0
+  fill <- function(d) {
+    d$x[is.na(d$x)] <- 0
+    d$y[is.na(d$y)] <- 0
+    na.omit(d)
+  }
+  unnamed <- function(d) {
+    row.names(d) <- NULL
+    d
+  }
+  asOmit <- list(
+    function(d) na.omit(d[order(d$x), ]),
+    function(d) unnamed(na.omit(d)),
+    function(d) unnamed(na.omit(d[order(d$x), ])),
+    function(d) do.call(rbind, lapply(split(d, d$z), na.omit))
+  )
+  asFill <- list(
+    function(d) do.call(rbind, unname(lapply(split(d, d$z), fill))),
+    function(d) do.call(rbind, lapply(split(d, d$z), fill))
+  )
+  for (expr in alist(
+    bartc(y, z, x + x2, data = data, weights = w, offset.rsp = z + o),
+    bcf(y ~ x + x2, data, treatment = z, weights = w, offset = o)
+  )) {
+    fitOn <- function(action) {
+      fit <- naQuietly(as.call(c(as.list(expr), na.action = action)))
+      c(
+        lapply(unclass(fit)[c("mu.hat.obs", "mu.hat.cf")], as.vector),
+        list(fit$trt, fit$na.action)
+      )
+    }
+    for (action in asOmit) {
+      expect_identical(fitOn(action), fitOn(na.omit))
+    }
+    for (action in asFill) {
+      expect_identical(fitOn(action), fitOn(fill))
+    }
+  }
+  ## a function that numbers the rows with text, whose names are then those of
+  ## other rows, on data whose names are out of order
+  names <- c(60:1)
+  shuffled <- data
+  row.names(shuffled) <- names
+  numbered <- function(d) {
+    d <- na.omit(d)
+    row.names(d) <- as.character(seq_len(nrow(d)))
+    d
+  }
+  ## one that keeps no names and changes values, the same at each call
+  noisy <- function(d) {
+    d <- unnamed(na.omit(d))
+    d$x <- d$x + rnorm(nrow(d))
+    d
+  }
+  noisyNamed <- function(d) {
+    d <- na.omit(d)
+    d$x <- d$x + rnorm(nrow(d))
+    d
+  }
+  halved <- function(d) {
+    as.data.frame(lapply(d, function(x) x / 2 + (x == 1) / 2))
+  }
+  halvedSorted <- function(d) halved(d[order(d$x), ])
+  given <- function(action, on = shuffled, weights = NULL) {
+    set.seed(4)
+    fit <- naQuietly(bquote(
+      bartc(y, z, x, data = on, weights = .(weights), na.action = action)
+    ))
+    after <- stats::runif(1L)
+    list(naDraws(fit), fit$na.action, after)
+  }
+  expect_identical(given(numbered), given(na.omit))
+  expect_identical(
+    given(numbered, weights = quote(w)),
+    given(na.omit, weights = quote(w))
+  )
+  expect_identical(given(noisy), given(noisyNamed))
+  whole <- data[-naRows(data, c("y", "z", "x", "w")), ]
+  onHand <- whole
+  onHand[c("y", "x")] <- lapply(whole[c("y", "x")], `/`, 2)
+  expect_equal(given(halved, whole)[[1L]], given(NULL, onHand)[[1L]])
+  expect_error(
+    given(halvedSorted, whole),
+    "changed the row names, and its rows cannot be told without them",
+    fixed = TRUE
+  )
 })
 
 test_that("na.action and subset together leave the rows that both keep, in order", {
