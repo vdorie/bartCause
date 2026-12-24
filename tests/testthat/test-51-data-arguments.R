@@ -1729,7 +1729,31 @@ test_that("na.action can return the rows in another order or without their names
     ),
     given(NULL, halve(usual[rev(seq_len(nrow(usual))), ]))
   )
-  ## so does one whose order the numbers of the rows change
+  ## one that sets them again does not, though they are given ones: the numbers
+  ## tell, or nothing does
+  worded <- usual
+  row.names(worded) <- paste0("r", seq_len(nrow(worded)))
+  wordedAgain <- function(change) {
+    function(d) {
+      d <- change(d[order(d$x), ])
+      row.names(d) <- paste0("r", seq_len(nrow(d)))
+      d
+    }
+  }
+  doubledX <- function(d) {
+    d$x <- 2 * d$x
+    d
+  }
+  expect_identical(
+    given(wordedAgain(doubledX), worded),
+    given(NULL, doubledX(worded))
+  )
+  expect_error(
+    given(wordedAgain(halve), worded),
+    "cannot tell which rows 'na.action' returned; it should keep the row names",
+    fixed = TRUE
+  )
+  ## one whose order the numbers of the rows change keeps them
   expect_identical(
     given(sorted, usual)[[1L]],
     given(NULL, sorted(usual)[row.names(usual), ])[[1L]]
