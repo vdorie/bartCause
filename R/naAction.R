@@ -169,85 +169,59 @@ sameColumn <- function(before, after) {
 
 ## Which row of 'frame' each row of 'kept' is, the answer of an 'na.action' to
 ## it: by the names or the place of the rows, where they hold what those rows
-## did; by a column that numbers the rows, in what 'again', the same function,
-## returns for a frame with one; by names that are no new numbering; or as the
-## rows that na.omit leaves. Repeated where a row is, NULL where none of these
-## says.
+## did; by the names or the numbers that 'again', the same function, returns for
+## a frame that has them; or as the rows that na.omit leaves. Repeated where a
+## row is, NULL where none of these says.
 rowsReturned <- function(frame, kept, again) {
   n <- nrow(frame)
   count <- nrow(kept)
-  names <- attr(kept, "row.names")
-  isColumns <- function(of, columns) {
-    identical(
-      lapply(names(frame), function(name) of[[name]]),
-      lapply(names(frame), function(name) columns[[name]])
-    )
-  }
-  onlyFilled <- function(before, after) {
-    before <- as.character(before)
-    after <- as.character(after)
-    length(before) == length(after) &&
-      isTRUE(all(is.na(before) | before == after))
-  }
+  valuesOf <- function(of) lapply(names(frame), function(name) of[[name]])
+  isAmong <- function(at) length(at) == count && !anyNA(at)
   holds <- function(at) {
-    rows <- lapply(frame, rowsOfColumn, at)
-    all(mapply(onlyFilled, rows, as.list(kept)))
+    all(mapply(
+      function(before, after) {
+        before <- as.character(rowsOfColumn(before, at))
+        after <- as.character(after)
+        length(before) == length(after) &&
+          isTRUE(all(is.na(before) | before == after))
+      },
+      as.list(frame),
+      as.list(kept)
+    ))
   }
-  named <- if (is.character(names)) match(names, row.names(frame))
-  isNamed <- !is.null(named) && !anyNA(named)
-  at <- if (isNamed) {
-    named
-  } else if (count == n) {
-    seq_len(n)
-  }
-  if (!is.null(at) && holds(at)) {
+  names <- attr(kept, "row.names")
+  named <- match(if (is.character(names)) names, row.names(frame))
+  at <- if (isAmong(named)) named else seq_len(n)
+  if (length(at) == count && holds(at)) {
     return(at)
   }
-  ## last but one, as a function can read the last by its place. Spaced so that
-  ## ranks of these numbers, or all of them shifted or mirrored, are not among
-  ## them
+  ## names that no function gives its rows, and numbers spaced so that their
+  ## ranks, or all of them shifted or mirrored, are not among them; last but one,
+  ## as a function can read the last column by its place
+  labels <- paste0(".bartcRow", seq_len(n))
   numbers <- n + seq_len(n)^2
-  columns <- as.list(frame)
-  numbered <- append(
-    columns,
-    list(.bartcRow = numbers),
-    length(columns) - 1L
+  other <- structure(
+    append(as.list(frame), list(.bartcRow = numbers), length(frame) - 1L),
+    row.names = labels,
+    class = "data.frame",
+    terms = attr(frame, "terms")
   )
-  attributes(numbered) <- c(
-    list(names = names(numbered)),
-    attributes(frame)[names(attributes(frame)) != "names"]
-  )
-  other <- tryCatch(as.list(again(numbered)), error = function(e) NULL)
-  ## as text first, as a function can have made a matrix of text of the frame
-  number <- as.character(other[[".bartcRow"]])
-  number <- match(suppressWarnings(as.numeric(number)), numbers)
-  isNumbered <- length(number) == count && !anyNA(number)
-  isRepeated <- anyDuplicated(number) > 0L
-  if (isNumbered && !isRepeated && holds(number)) {
-    return(number)
+  other <- tryCatch(again(other), error = function(e) NULL)
+  ## where a function keeps the names, those of both calls say the same rows
+  at <- match(attr(other, "row.names"), labels)
+  if (isAmong(at) && identical(at, named)) {
+    return(at)
   }
   ## the numbers can change what a function fills in from every column, so the
   ## two calls have to agree only where the rows do not hold what came back
-  isNumbered <- isNumbered && isColumns(other, kept)
-  if (isNumbered && !isRepeated) {
-    if (!isNamed || identical(named, number)) {
-      return(number)
-    }
-    ## numbers that moved with the values, unless the names are new ones
-    return(if (!all(grepl("^[0-9]+$", names))) named)
-  }
-  ## a function that numbers its rows anew leaves 1 to k, which are to be trusted
-  ## only as the names of every row, unchanged
-  isRenumbered <- identical(names, as.character(seq_len(count))) &&
-    !identical(names, row.names(frame))
-  if (isNamed && !isRenumbered) {
-    return(named)
+  at <- match(other[[".bartcRow"]], numbers)
+  isSame <- identical(valuesOf(other), valuesOf(kept))
+  if (isAmong(at) && (holds(at) || (isSame && anyDuplicated(at) == 0L))) {
+    return(at)
   }
   whole <- stats::na.omit(frame)
-  if (count < n && isColumns(whole, kept)) {
+  if (identical(valuesOf(whole), valuesOf(kept))) {
     match(row.names(whole), row.names(frame))
-  } else if (isNumbered) {
-    number
   }
 }
 

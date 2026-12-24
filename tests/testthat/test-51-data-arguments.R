@@ -1598,11 +1598,13 @@ test_that("na.action can return the rows in another order or without their names
     d[] <- lapply(d, function(x) x / 2 + (x == 1) / 2)
     d
   }
-  ## one that reads all its columns, and one that makes them again
+  ## one whose order comes from all its columns, and one that makes them again
   sorted <- function(d) {
-    d <- halve(na.omit(d))
-    unnamed(d[order(rowMeans(d)), ])
+    d <- d[order(rowMeans(d)), ]
+    d$x <- 2 * d$x
+    d
   }
+  sortedUnnamed <- function(d) unnamed(sorted(d))
   remade <- function(d) {
     d <- d[order(d$x), ]
     data.frame(y = d$y, z = d$z, x = 2 * d$x)
@@ -1644,24 +1646,51 @@ test_that("na.action can return the rows in another order or without their names
     d
   }
   expect_identical(given(function(d) unnamed(filled(d))), given(filled))
+  expect_equal(
+    given(function(d) halve(filled(d)))[[1L]],
+    given(NULL, halve(filled(shuffled[c("y", "z", "x")])))[[1L]]
+  )
+  ## one that reads which column is the outcome
+  gap <- shuffled[!is.na(shuffled$y) & !is.na(shuffled$z), c("y", "z", "x")]
+  keptX <- function(d) halve(dbarts::na.keepPredictors(d))
+  expect_equal(given(keptX)[[1L]], given(NULL, halve(gap))[[1L]])
+  ## no row left out, the names lost and the columns made again
+  refilled <- function(d) data.frame(y = d$y, z = d$z, x = fill(d)$x)
+  row.names(gap) <- rev(seq_len(nrow(gap)))
+  expect_identical(given(refilled, gap), given(fill, gap))
   dropped <- function(d) na.omit(d)[c("y", "z", "x")]
   expect_identical(given(function(d) unnamed(dropped(d))), given(na.omit))
   whole <- data[-naRows(data, c("y", "z", "x", "w")), ]
-  ## names of 1 to n that a function keeps are those of its rows
   usual <- unnamed(whole)
   expect_identical(given(halve, usual), given(NULL, halve(usual)))
+  ## what is left is named 1 to k, by a function that keeps the names
+  short <- usual[c("y", "z", "x")]
+  short$y[nrow(usual)] <- NA
+  shorter <- function(d) halve(na.omit(d))
+  fit <- given(shorter, short)
+  expect_identical(fit[[1L]], given(NULL, shorter(short))[[1L]])
+  expect_identical(as.vector(fit[[2L]]), nrow(usual))
   ## each value but the outcome's is that of the row above, and so is the number
-  ## of the row; the names say which rows these are where they cannot be new
-  ## numbers
+  ## of the row
   lagged <- function(d) {
     d[-1L] <- lapply(d[-1L], function(x) c(NA, x[-length(x)]))
     d[-1L, ]
   }
-  worded <- whole
-  row.names(worded) <- paste0("r", seq_len(nrow(whole)))
-  fit <- given(lagged, worded)
-  expect_equal(fit[[1L]], given(NULL, lagged(worded))[[1L]])
+  fit <- given(lagged, usual)
+  expect_identical(fit[[1L]], given(NULL, lagged(usual))[[1L]])
   expect_identical(as.vector(fit[[2L]]), 1L)
+  ## the same, with the first row kept: it has the number of the second
+  laggedAll <- function(d) {
+    d[-1L] <- lapply(d[-1L], function(x) x[c(1L, seq_len(length(x) - 1L))])
+    unnamed(d)
+  }
+  ## the last column by its place
+  doubled <- function(d) {
+    d <- na.omit(d)
+    d[[ncol(d)]] <- 2 * d[[ncol(d)]]
+    d
+  }
+  expect_identical(given(function(d) unnamed(doubled(d))), given(doubled))
   ## two that change the numbers of the rows into one another where they are
   ## evenly spaced
   moved <- function(d) {
@@ -1676,7 +1705,15 @@ test_that("na.action can return the rows in another order or without their names
     unnamed(d)
   }
   unnamedHalf <- function(d) unnamed(halve(d))
-  for (action in list(sorted, remade, unnamedHalf, moved, mirrored, lagged)) {
+  for (action in list(
+    sorted,
+    sortedUnnamed,
+    remade,
+    unnamedHalf,
+    moved,
+    mirrored,
+    laggedAll
+  )) {
     expect_error(
       given(action, usual),
       "cannot tell which rows 'na.action' returned; it should keep the row names",
