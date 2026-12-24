@@ -122,15 +122,6 @@ refuseKForBCF <- function(argNames) {
   }
 }
 
-## Evaluates 'expr' with dbarts storing the indicator columns of a factor, under
-## factors = "indicators", as numbers like the others: it stores those of a rare
-## level sparse, which a model of several forests does not read
-withDenseIndicators <- function(expr) {
-  previous <- options(dbarts.sparseIndicators = "dense")
-  on.exit(options(previous))
-  expr
-}
-
 fitBCF <- function(
   dbartsDataCall,
   evalEnv,
@@ -263,7 +254,7 @@ fitBCF <- function(
     )
   }
 
-  responseData <- withDenseIndicators(eval(dbartsDataCall, envir = fitEnv))
+  responseData <- eval(dbartsDataCall, envir = fitEnv)
   n.obs <- nrow(responseData@x)
 
   ## the moderator exclusion. The treatment reaches the model through the

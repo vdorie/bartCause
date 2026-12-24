@@ -166,6 +166,77 @@ test_that("bcf reads factors, with a rare level and with moderators", {
   expect_true("f.b" %in% names(used))
 })
 
+test_that("a bcf fit of a factor of many rare levels is that with them dense", {
+  skip_if_not_installed("Matrix")
+  previous <- options(dbarts.sparseIndicators = "auto")
+  on.exit(options(previous))
+  ## two rows a level, so every indicator column is rare enough to be sparse
+  many <- data.frame(
+    x = rnorm(210L),
+    f = factor(rep_len(sprintf("l%03d", 1:105), 210L)),
+    z = rep_len(c(0, 0, 1, 1, 1), 210L)
+  )
+  many$y <- many$x + many$z + rnorm(210L)
+  isSparse <- function(data) {
+    ofDbarts <- function(name) getFromNamespace(name, "dbarts")
+    ofDbarts("predictorSourceIsSparse")(ofDbarts("dataPredictors")(data))
+  }
+  stored <- function(storage, expr) {
+    options(dbarts.sparseIndicators = storage)
+    fit <- argFit(expr)
+    expect_identical(getOption("dbarts.sparseIndicators"), storage)
+    fit
+  }
+  newRows <- many[1:7, ]
+  for (expr in expression(
+    bcf(y ~ x + f, many, treatment = z, factors = "indicators"),
+    bartc(
+      y,
+      z,
+      x + f,
+      data = many,
+      method.rsp = "bcf",
+      factors = "indicators",
+      keepTrees = TRUE
+    ),
+    bartc(
+      many$y,
+      many$z,
+      many[c("x", "f")],
+      method.rsp = "bcf",
+      factors = "indicators",
+      keepTrees = TRUE
+    )
+  )) {
+    info <- deparse(expr)[1L]
+    isBCF <- identical(expr[[1L]], quote(bcf))
+    fit <- stored("auto", expr)
+    dense <- stored("dense", expr)
+    data <- if (isBCF) "data" else "data.rsp"
+    expect_true(isSparse(fit[[data]]), info = info)
+    expect_false(isSparse(dense[[data]]), info = info)
+    ## sparse and dense storage can add the same rows in another order, so the
+    ## draws agree only up to rounding
+    for (type in if (isBCF) c("mu", "tau") else c("mu.0", "icate")) {
+      expect_equal(
+        extract(fit, type),
+        extract(dense, type),
+        tolerance = 1e-8,
+        info = info
+      )
+    }
+    ## bcf predicts no outcome at new rows, only the propensity score
+    if (!isBCF) {
+      expect_equal(
+        predict(fit, newRows, type = "p.score"),
+        predict(dense, newRows, type = "p.score"),
+        tolerance = 1e-8,
+        info = info
+      )
+    }
+  }
+})
+
 test_that("a variable named test is not taken for the other treatment's rows", {
   effect <- function() {
     argFit(quote(bartc(y, z, x + f, data = argData, method.trt = "none")))
