@@ -199,10 +199,10 @@ resolveForwardedDots <- function(call, env) {
           name <- paste0(name, ".")
         }
         bindLazily(name, get, v, bound, writer)
-        renamed[[v]] <- as.name(name)
+        renamed[[v]] <- list(from = as.name(v), to = as.name(name))
         generated[[name]] <- as.name(v)
       }
-      call[i] <- list(do.call(substitute, list(expr, renamed)))
+      call[i] <- list(swapTerms(expr, renamed))
     } else if (hasData) {
       name <- if (is.name(expr)) {
         as.character(expr)

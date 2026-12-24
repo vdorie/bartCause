@@ -389,6 +389,24 @@ test_that("a function that calls bartc forwards an offset or evaluates its own",
   }
   direct <- quote(bartc(y, z, x1, data = offData, offset.rsp = 2 * z + o))
   numbers <- quote(bartc(y, z, x1, data = offData, offset.rsp = twoZ + o))
+  ## the name right of $ is not that of a variable
+  inList <- list(d = offData)
+  offSame(quote(inside(offset.rsp = 2 * inList$d$z + o)), numbers)
+  d <- offData
+  offSame(
+    quote(through(y, z, x1, data = d, offset.rsp = 2 * inList$d$z + d$o)),
+    quote(bartc(y, z, x1, data = d, offset.rsp = twoZ + o))
+  )
+  offSame(
+    quote(through(
+      y,
+      z,
+      x1,
+      data = d,
+      offset.rsp = sapply(z, function(v, by = held) 2 * v)
+    )),
+    quote(bartc(y, z, x1, data = d, offset.rsp = 2 * z))
+  )
   offSame(quote(inside(offset.rsp = 2 * z + o)), direct)
   offSame(
     quote(through(y, z, x1, data = offData, offset.rsp = 2 * z + o)),

@@ -580,7 +580,9 @@ withChangedVariables <- function(
 }
 
 ## 'e' with each expression in it that 'swaps' has, a list of an expression
-## ('from') and what is read in its place ('to') each, replaced.
+## ('from') and what is read in its place ('to') each, replaced. The name of a
+## function called, that right of $ or @, and an argument of a function written
+## out in 'e' are no variables, and stay.
 swapTerms <- function(e, swaps) {
   for (swap in swaps) {
     if (identical(e, swap$from)) {
@@ -590,12 +592,14 @@ swapTerms <- function(e, swaps) {
   if (!is.call(e)) {
     return(e)
   }
-  parts <- seq_along(e)[-1L]
+  parts <- if (is.call(e[[1L]])) seq_along(e) else seq_along(e)[-1L]
   if (identical(e[[1L]], quote(`function`))) {
-    ## in the body, which can read what the arguments are not named for
-    own <- names(e[[2L]])
-    isOwn <- function(swap) any(all.vars(swap$from) %in% own)
+    own <- e[[2L]]
+    isOwn <- function(swap) any(all.vars(swap$from) %in% names(own))
     swaps <- Filter(Negate(isOwn), swaps)
+    ## the defaults, as the arguments of a call
+    defaults <- swapTerms(as.call(c(quote(list), as.list(own))), swaps)
+    e[2L] <- list(as.pairlist(as.list(defaults)[-1L]))
     parts <- 3L
   } else if (is.symbol(e[[1L]]) && as.character(e[[1L]]) %in% c("$", "@")) {
     parts <- 2L
