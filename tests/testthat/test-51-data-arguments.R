@@ -1840,4 +1840,10 @@ test_that("n.cuts can have one value for each of the caller's predictors", {
     grouped(c(inOrder, 100L)),
     grouped(c(byName, .default = 100))
   )
+  expect_error(grouped(inOrder), "predictors is 4, with 'group.by' the last")
+  ## one that counts the added columns too is refused
+  for (expr in routes[c("glm", "none", "bcf")]) {
+    expr$n.cuts <- rep(5L, if (identical(expr$method.trt, "glm")) 5L else 4L)
+    expect_error(naQuietly(expr), "number of predictors is 3;")
+  }
 })

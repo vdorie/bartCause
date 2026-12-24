@@ -755,7 +755,8 @@ getBartResponseFit <- function(
     bartCall[["n.cuts"]] <- cutsWithAddedColumns(
       eval(bartCall[["n.cuts"]], evalEnv),
       colnames(responseData@x),
-      c(treatmentName, p.scoreName)
+      c(treatmentName, p.scoreName),
+      !is.null(matchedCall[["group.by"]])
     )
   }
 

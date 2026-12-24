@@ -1629,10 +1629,11 @@ refuseDataGivenByPosition <- function(matchedCall, env) {
 }
 
 ## 'n.cuts' for a design with 'columns', of which 'added' are the treatment and
-## the propensity score. A vector counts the caller's predictors, which do not
-## include those two, so they get the default of dbarts, as they do beside
-## counts given by name. One value for every column is dbarts's to read.
-cutsWithAddedColumns <- function(n.cuts, columns, added) {
+## the propensity score. A vector counts the caller's predictors, the last being
+## the group where 'hasGroup', and not those two, which get the default of
+## dbarts, as they do beside counts given by name. One value for every column is
+## dbarts's to read.
+cutsWithAddedColumns <- function(n.cuts, columns, added, hasGroup = FALSE) {
   default <- 100L
   isAdded <- columns %in% added
   if (!is.null(names(n.cuts))) {
@@ -1642,7 +1643,7 @@ cutsWithAddedColumns <- function(n.cuts, columns, added) {
     left <- setdiff(columns[isAdded], names(n.cuts))
     return(c(n.cuts, structure(rep.int(default, length(left)), names = left)))
   }
-  if (length(n.cuts) %in% c(0L, 1L, length(columns))) {
+  if (length(n.cuts) <= 1L) {
     return(n.cuts)
   }
   if (length(n.cuts) != sum(!isAdded)) {
@@ -1651,6 +1652,7 @@ cutsWithAddedColumns <- function(n.cuts, columns, added) {
       length(n.cuts),
       " values, but the number of predictors is ",
       sum(!isAdded),
+      if (hasGroup) ", with 'group.by' the last",
       "; give one value, or one for each predictor",
       call. = FALSE
     )
@@ -1658,4 +1660,27 @@ cutsWithAddedColumns <- function(n.cuts, columns, added) {
   counts <- rep.int(default, length(columns))
   counts[!isAdded] <- n.cuts
   counts
+}
+
+## Evaluates 'expr', the fit of a propensity model, whose columns are all the
+## caller's predictors, with dbarts's refusal of a wrong count of 'n.cuts' in the
+## words of cutsWithAddedColumns
+withCutsRefused <- function(expr, hasGroup) {
+  tryCatch(expr, error = function(e) {
+    counted <- " but the model has ([0-9]+) predictor columns?;.*"
+    if (
+      !grepl(
+        paste0("^'n.cuts' has [0-9]+ values", counted),
+        conditionMessage(e)
+      )
+    ) {
+      stop(e)
+    }
+    said <- paste0(
+      ", but the number of predictors is \\1",
+      if (hasGroup) ", with 'group.by' the last",
+      "; give one value, or one for each predictor"
+    )
+    stop(sub(counted, said, conditionMessage(e)), call. = FALSE)
+  })
 }

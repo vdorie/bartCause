@@ -660,7 +660,10 @@ getBartTreatmentFit <- function(
   }
 
   if (crossvalidate) {
-    bartCall <- optimizeBARTCall(bartCall, evalEnv)
+    bartCall <- withCutsRefused(
+      optimizeBARTCall(bartCall, evalEnv),
+      !is.null(matchedCall[["group.by"]])
+    )
   }
 
   ## a row missing its group is fit at a group of its own, its treatment, the
@@ -675,7 +678,10 @@ getBartTreatmentFit <- function(
     bartCall <- withOffsetForEachRow(bartCall, evalEnv)
   }
 
-  bartFit <- eval(bartCall, envir = evalEnv)
+  bartFit <- withCutsRefused(
+    eval(bartCall, envir = evalEnv),
+    !is.null(matchedCall[["group.by"]])
+  )
   if (!is.null(shownFamily) && !is.null(bartFit[["call"]])) {
     bartFit[["call"]][["family"]] <- shownFamily
   }
