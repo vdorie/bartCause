@@ -152,9 +152,7 @@ bartc <- function(
     args.rsp,
     args.trt,
     method.trt,
-    isTRUE(p.scoreAsCovariate) ||
-      any(method.rsp[1L] %in% c("tmle", "p.weight")),
-    forwarded$written
+    isTRUE(p.scoreAsCovariate) || any(method.rsp[1L] %in% c("tmle", "p.weight"))
   )
   if (!is.null(naAnswer)) {
     matchedCall <- naAnswer$call
@@ -222,11 +220,7 @@ bartc <- function(
   ## a fit's call with each '.' written out, of the response model or, where
   ## 'propensity', of the model whose response is the treatment
   withDot <- function(call, env, propensity = FALSE) {
-    read <- c(
-      all.vars(matchedCall[["response"]]),
-      unlist(madeOf),
-      naAnswer$added
-    )
+    read <- c(all.vars(matchedCall[["response"]]), unlist(madeOf))
     treatment <- if (is.symbol(matchedCall[["treatment"]])) {
       as.character(matchedCall[["treatment"]])
     }
@@ -342,8 +336,7 @@ bartc <- function(
     hurdle = identical(
       offRouteFamily(givenResponseFamily(matchedCall, args.rsp), callingEnv),
       "hurdle.lognormal"
-    ),
-    added = naAnswer$added
+    )
   )
   ## an estimand that the weights and the treatment leave no weight is refused
   ## before anything is fit; a common support rule that leaves none, after

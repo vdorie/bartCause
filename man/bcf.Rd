@@ -251,18 +251,23 @@ bcf(formula, data, subset, weights, offset,
       \code{fitted} and \code{residuals} have a value for each row that
       \code{subset} keeps, with \code{NA} for the rows left out.
       \code{extract} gives the draws of the rows fit.}
-    \item{\code{na.fail}}{Stops if a value is missing.}
+    \item{\code{na.fail}}{Stops if a value is missing, except in
+      \code{p.score}.}
     \item{\code{\link[dbarts:na.keepPredictors]{dbarts::na.keepPredictors}}}{Leaves
       out the rows with a missing response and keeps those that are missing
-      only a predictor.}
+      only a predictor. \code{fitted} and \code{residuals} have \code{NA} for
+      the rows left out. A missing treatment, weight or offset still stops.}
     \item{another function that leaves rows out}{The rows it returns are fit.}
     \item{a function that fills in values}{The values it returns are used, as
       if they had been observed. Where it fills in the treatment, a warning
       says for how many rows.}
   }
   A function can also be given by its name. It must return a data frame with
-  the columns it is given, in the same order. R's option \code{na.action} is
-  not read.
+  the columns it is given, and with rows it is given, both in the same order. It
+  can leave rows out and change values, but not add, repeat or reorder rows, and
+  it must keep the row names. The columns \code{(weights)}, \code{(offset)} and
+  \code{(p.score)} have the values of those arguments. R's option
+  \code{na.action} is not read.
 
   \code{fitted} returns posterior means and \code{extract} the draws. The types
   are:

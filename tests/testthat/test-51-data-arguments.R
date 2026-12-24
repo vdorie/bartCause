@@ -740,7 +740,6 @@ test_that("a function that fills in values fits what filling them in by hand doe
     glm = bartc(y, z, x + f, method.trt = "glm", weights = w, offset.trt = o),
     none = bartc(y, z, x + f, method.trt = "none"),
     weights.rsp = bartc(y, z, x, weights = w, weights.rsp = w, offset.rsp = o),
-    ofTreatment = bartc(y, z, x, offset.rsp = 2 * z + o),
     inList = bartc(y, z, x, args.trt = list(confounders = x2 + f, offset = o)),
     fixed = bartc(y, z, x, group.by = g, use.ranef = FALSE),
     grouped = bartc(y, z, x, group.by = g),
@@ -751,7 +750,8 @@ test_that("a function that fills in values fits what filling them in by hand doe
     ofBCF = bartc(y, z, x + f, method.rsp = "bcf"),
     expression = bartc(y, z == 1, x + x2),
     bcf = bcf(y ~ x + f, treatment = z, weights = w, offset = o, p.score = s),
-    bcfOfTreatment = bcf(y ~ x, treatment = z, offset = 2 * z + o),
+    ofTreatment = bartc(y, z, x, weights = 1 + z, offset.rsp = 2 * z),
+    bcfOfTreatment = bcf(y ~ x, treatment = z, offset = 2 * z, weights = 1 + z),
     bcfExpression = bcf(y ~ x, treatment = z == 1)
   )
   draws <- function(fit) {
@@ -835,7 +835,7 @@ test_that("na.action is applied once, to every variable the analysis uses", {
     data = data,
     subset = 1:50,
     weights = w,
-    offset.rsp = z + o,
+    offset.rsp = o,
     group.by = g,
     na.action = action
   )))
@@ -843,9 +843,9 @@ test_that("na.action is applied once, to every variable the analysis uses", {
   expect_identical(length(seen), 2L)
   expect_identical(
     sort(names(seen[[1L]])),
-    sort(c("y", "z", "log(4 + x)", "f", "g", "(weights)", "o"))
+    sort(c("y", "z", "log(4 + x)", "f", "g", "(weights)", "(offset.rsp)"))
   )
-  expect_identical(row.names(seen[[1L]]), row.names(data)[1:50])
+  expect_identical(nrow(seen[[1L]]), 50L)
   expect_identical(names(seen[[2L]]), c("y", "z", "x"))
 })
 
@@ -918,19 +918,6 @@ test_that("a treatment that na.action fills in gives a warning that counts rows"
     expr$na.action <- quote(na.omit)
     expect_identical(warned(expr), character())
   }
-  ## none where the rows are left out and numbered anew
-  renumbered <- function(d) {
-    d <- d[complete.cases(d), ]
-    row.names(d) <- NULL
-    d
-  }
-  fit <- quote(bartc(y, z, x, data = data, na.action = renumbered))
-  expect_identical(warned(fit), character())
-  expect_identical(
-    as.vector(naQuietly(fit)$na.action),
-    naRows(data, c("y", "z", "x"))
-  )
-
   between <- function(d) {
     d <- withMode(d)
     d$z[11] <- 0.5
@@ -974,12 +961,305 @@ test_that("na.action can fill in values and leave rows out or missing", {
   )
 })
 
+test_that("each form of a call is fit as on data prepared by hand", {
+  skip_if_not_installed("stan4bart")
+  skip_if_not_installed("lme4")
+  data <- naData()
+  data$z[20] <- NA
+  data$unused <- data$amount <- NULL
+  data$one <- as.numeric(data$z == 1)
+  ## what a call reads, each a column that 'byHand' changes as the function does
+  given <- alist(
+    formula = bartc(y, z, x + f, data = D),
+    vectors = bartc(D$y, D$z, D$x),
+    matrix = bartc(D$y, D$z, as.matrix(D[c("x", "x2")])),
+    beside = bartc(y, z, x2, data = D, weights = D$w, group.by = D$g),
+    dot = bartc(y, z, ., data = D[c("y", "z", "x", "f", "x2")]),
+    parametric = bartc(y, z, x, parametric = x2 + (1 | g), data = D),
+    ofTreatment = bartc(y, z, x, parametric = x2 + I(2 * z), data = D),
+    weights = bartc(y, z, x, data = D, weights = w, weights.rsp = 1 / w),
+    byTreatment = bartc(y, z, x, data = D, weights = ifelse(z == 1, 1, w)),
+    dollarWeights = bartc(y, z, x, data = D, weights = 1 + D$z * D$w),
+    weightedVectors = bartc(D$y, D$z, D$x, weights = 1 + D$z),
+    alsoConfounder = bartc(y, z, w, data = D, weights = w),
+    offsets = bartc(y, z, x, data = D, offset.rsp = o, offset.trt = D$o),
+    offsetOfTreatment = bartc(y, z, x, data = D, offset.rsp = 2 * z),
+    offsetAndMore = bartc(y, z, x + o, data = D, offset.rsp = 2 * z + o),
+    dollarOffset = bartc(y, z, x, data = D, offset.rsp = 2 * D$z + o),
+    scores = bartc(y, z, x, data = D, method.trt = D$s, weights = w),
+    p.weight = bartc(
+      D$y,
+      D$z,
+      D["x"],
+      method.trt = D$s,
+      method.rsp = "p.weight"
+    ),
+    glm = bartc(y, z, x + f, data = D, method.trt = "glm", weights = w),
+    bcf = bcf(y ~ x + f, D, treatment = z, weights = 1 + z, offset = 2 * z),
+    bcfScore = bcf(y ~ x, D, treatment = z, p.score = 0.3 + 0.2 * z),
+    bcfVectors = bcf(as.matrix(D["x"]), D$y, treatment = D$z, weights = D$w)
+  )
+  rows <- function(columns) naRows(data, columns)
+  reads <- lapply(given, function(expr) {
+    named <- all.names(expr)
+    strings <- function(e) {
+      if (is.call(e)) {
+        unlist(lapply(as.list(e)[-1L], strings))
+      } else if (is.character(e)) {
+        e
+      }
+    }
+    intersect(c(named, strings(expr)), names(data))
+  })
+  fill <- function(d) {
+    d[] <- lapply(d, function(x) {
+      x[is.na(x)] <- if (is.factor(x)) levels(x)[1L] else 1
+      x
+    })
+    d
+  }
+  draws <- function(fit) {
+    if (inherits(fit, "bartcFit")) {
+      return(lapply(naDraws(fit), as.vector))
+    }
+    lapply(unclass(fit)[c("mu.hat.obs", "mu.hat.cf", "y", "trt")], as.vector)
+  }
+  fitOn <- function(expr, D, ...) {
+    draws(naQuietly(as.call(c(as.list(expr), ...))))
+  }
+  ## a filled value of an expression is not that of the filled variables, so
+  ## those are filled where only one form of the variable is read
+  offsetsAtOther <- "dollarOffset"
+  ownValues <- c(
+    "weights",
+    "offsetAndMore",
+    "byTreatment",
+    "ofTreatment",
+    "dollarWeights",
+    "weightedVectors",
+    "offsetOfTreatment",
+    "bcf",
+    "bcfScore"
+  )
+  for (name in names(given)) {
+    expr <- given[[name]]
+    gone <- rows(reads[[name]])
+    byHand <- data[-gone, ]
+    for (action in list(na.omit, na.exclude)) {
+      expect_identical(
+        fitOn(expr, data, na.action = action),
+        fitOn(expr, byHand),
+        info = name
+      )
+    }
+    ## one that fills in a variable alone, and leaves out what is still missing;
+    ## an argument that reads the treatment has its own value, still missing
+    readsZ <- name %in% c(setdiff(ownValues, "weights"), "dollarOffset")
+    for (variable in c("x", "z")) {
+      fillOne <- function(d) {
+        isOne <- grepl(paste0("(^|[^a-z(])", variable, "$"), names(d))
+        d[isOne] <- fill(d[isOne])
+        na.omit(d)
+      }
+      D <- data
+      D[[variable]] <- fill(data[variable])[[1L]]
+      out <- naRows(D, reads[[name]])
+      if (variable == "z" && readsZ) {
+        out <- union(out, naRows(data, "z"))
+      }
+      expect_identical(
+        fitOn(expr, data, na.action = fillOne),
+        fitOn(expr, D[-out, ]),
+        info = paste(name, variable)
+      )
+    }
+    turned <- function(d) d[rev(seq_len(nrow(d))), ]
+    longer <- function(d) rbind(d, d[1:2, ])
+    D <- data
+    for (action in c(turned, longer)) {
+      expect_error(
+        naQuietly(as.call(c(as.list(expr), na.action = action))),
+        "changed their order|added or repeated rows",
+        info = name
+      )
+    }
+    if (name %in% offsetsAtOther) {
+      expect_error(
+        fitOn(expr, data, na.action = fill),
+        "at the treatment not given is missing at row",
+        info = name
+      )
+    } else if (name %not_in% ownValues) {
+      expect_identical(
+        fitOn(expr, data, na.action = fill),
+        fitOn(expr, fill(data)),
+        info = name
+      )
+    }
+  }
+})
+
+test_that("weights and offsets are what na.action returns for them", {
+  data <- naData()[c("y", "z", "x", "x2", "o", "w", "s")]
+  data$y[9:10] <- 0
+  data$z[11] <- 0
+  data$s[12] <- NA
+  fillAs <- function(value) {
+    force(value)
+    function(d) {
+      d$x[is.na(d$x)] <- 0
+      for (name in grep("^\\(", names(d))) {
+        d[[name]][is.na(d[[name]])] <- value
+      }
+      d
+    }
+  }
+  onHand <- data
+  onHand$x[is.na(onHand$x)] <- 0
+  filled <- function(x) replace(x, is.na(x), 3)
+  same <- function(expr, byHand, plain = FALSE) {
+    fit <- naQuietly(as.call(c(
+      as.list(expr),
+      alist(data = data, na.action = fillAs(3))
+    )))
+    byHand <- naQuietly(as.call(c(as.list(byHand), alist(data = onHand))))
+    if (inherits(fit, "bartcFit")) {
+      expect_equal(
+        lapply(naDraws(fit), as.vector),
+        lapply(naDraws(byHand), as.vector)
+      )
+    } else {
+      expect_equal(unclass(fit)$mu.hat.cf, unclass(byHand)$mu.hat.cf)
+    }
+  }
+  ## inverse probability weights
+  onHand$ipw <- with(data, filled(ifelse(z == 1, 1 / s, 1 / (1 - s))))
+  onHand$twice <- filled(1 + data$z * data$w)
+  onHand$held <- filled(data$o)
+  onHand$own <- filled(data$w)
+  same(
+    quote(bartc(y, z, x, weights = ifelse(z == 1, 1 / s, 1 / (1 - s)))),
+    quote(bartc(y, z, x, weights = ipw))
+  )
+  same(
+    quote(bartc(y, z, x, weights.rsp = 1 + data$z * data$w, offset.rsp = o)),
+    quote(bartc(y, z, x, weights.rsp = twice, offset.rsp = held))
+  )
+  same(
+    quote(bartc(y, z, x, args.trt = list(offset = o), offset.rsp = 2 * z)),
+    quote(bartc(y, z, x, args.trt = list(offset = held), offset.rsp = 2 * z))
+  )
+  same(
+    quote(bcf(y ~ x, treatment = z, weights = w, offset = o)),
+    quote(bcf(y ~ x, treatment = z, weights = own, offset = held))
+  )
+  ## at the treatment a row did not get, the offset is read again
+  twiceZ <- function(d) {
+    d$x[is.na(d$x)] <- 0
+    d[["(offset.rsp)"]] <- d[["(offset.rsp)"]] + 1
+    d
+  }
+  fit <- naQuietly(quote(
+    bartc(y, z, x, data = data, offset.rsp = 2 * z, na.action = twiceZ)
+  ))
+  onHand$was <- onHand$z
+  byHand <- naQuietly(quote(bartc(
+    y,
+    z,
+    x,
+    data = onHand,
+    offset.rsp = 2 * z + (z == was)
+  )))
+  expect_equal(naDraws(fit)[1:2], naDraws(byHand)[1:2])
+
+  ## the treatment has to be a column for that
+  expect_error(
+    naQuietly(quote(bartc(
+      y,
+      z == 1,
+      x,
+      data = data,
+      offset.rsp = 2 * (z == 1),
+      na.action = twiceZ
+    ))),
+    "the treatment must then be a 0/1 or logical column of the data frame"
+  )
+})
+
+test_that("a value filled in for one variable is none of another made of it", {
+  data <- naData()[c("y", "z", "x")]
+  data$z[11] <- 0
+  fillX <- function(d) {
+    d$x[is.na(d$x)] <- 0
+    d
+  }
+  onHand <- fillX(data)
+  onHand$logged <- log(4 + data$x)
+  expect_true(anyNA(onHand$logged))
+  expect_identical(
+    lapply(
+      naDraws(naQuietly(quote(
+        bartc(y, z, x + log(4 + x), data = data, na.action = fillX)
+      ))),
+      as.vector
+    ),
+    lapply(
+      naDraws(naQuietly(quote(bartc(y, z, x + logged, data = onHand)))),
+      as.vector
+    )
+  )
+  expect_error(
+    naQuietly(quote(
+      bartc(y, z, x, data = data, weights = 4 + x, na.action = fillX)
+    )),
+    "'weights' is missing at row"
+  )
+})
+
+test_that("na.action leaves out rows of a sparse matrix but does not change it", {
+  skip_if_not_installed("Matrix")
+  data <- argData
+  x <- Matrix::Matrix(cbind(a = data$x, b = rev(data$x)), sparse = TRUE)
+  data$y[5:6] <- NA
+  fit <- naQuietly(quote(
+    bcf(x, data$y, treatment = data$z, na.action = na.omit)
+  ))
+  whole <- x[-(5:6), ]
+  byHand <- data[-(5:6), ]
+  plain <- naQuietly(quote(bcf(whole, byHand$y, treatment = byHand$z)))
+  expect_identical(fit$mu.hat.cf, plain$mu.hat.cf)
+  shifted <- function(d) {
+    d[[3L]] <- d[[3L]] + 1
+    d
+  }
+  expect_error(
+    naQuietly(quote(
+      bcf(x, data$y, treatment = data$z, na.action = shifted)
+    )),
+    "can leave out rows of 'x' but not change its values"
+  )
+})
+
 test_that("an na.action whose result cannot be used stops and says why", {
   data <- naData()[c("y", "z", "x", "f")]
   data$z[11] <- 0
   returns <- list(
     "left out 'x'" = function(d) d[names(d) != "x"],
     "added 'new'" = function(d) cbind(d, new = 1),
+    "added or repeated rows" = function(d) rbind(d, d[1:3, ]),
+    "added or repeated rows" = function(d) d[c(1L, 1L, 2:60), ],
+    "but it changed their order" = function(d) d[60:1, ],
+    "but it changed their order" = function(d) d[c(5:60, 1:4), ],
+    "changed the row names" = function(d) {
+      d <- d[60:1, ]
+      row.names(d) <- NULL
+      d
+    },
+    "changed the row names" = function(d) {
+      d <- na.omit(d)
+      row.names(d) <- NULL
+      d
+    },
     "left out 'x' and added 'X'" = function(d) {
       names(d)[names(d) == "x"] <- "X"
       d
@@ -989,8 +1269,9 @@ test_that("an na.action whose result cannot be used stops and says why", {
     "of class \"NULL\"" = function(d) NULL,
     "leaves out every row" = function(d) d[0L, ]
   )
-  for (said in names(returns)) {
-    action <- returns[[said]]
+  for (i in seq_along(returns)) {
+    said <- names(returns)[i]
+    action <- returns[[i]]
     for (expr in alist(
       bartc(y, z, x, data = data, na.action = action),
       bcf(y ~ x, data, treatment = z, na.action = action)

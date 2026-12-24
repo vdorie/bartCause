@@ -445,7 +445,7 @@ treatmentCodedInData <- function(matchedCall, env, written = list()) {
 treatmentMessage <- function(z, expr) {
   base <- "treatment must be binary and not missing: 0/1 or logical, or a factor of two levels"
   if (anyNA(z)) {
-    return(paste0(base, "; leave such rows out with subset"))
+    return(paste0(base, "; leave such rows out with subset or na.action"))
   }
   if (is.character(z)) {
     values <- sort(unique(z))

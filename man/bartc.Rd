@@ -657,10 +657,12 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     \item{\code{na.exclude}}{The same fit as \code{na.omit}, but
       \code{fitted} has a value for each row that \code{subset} keeps, with
       \code{NA} for the rows left out.}
-    \item{\code{na.fail}}{Stops if a value is missing.}
+    \item{\code{na.fail}}{Stops if a value is missing, except in scores given
+      as \code{method.trt}.}
     \item{\code{\link[dbarts:na.keepPredictors]{dbarts::na.keepPredictors}}}{Leaves
       out the rows with a missing response and keeps those that are missing
-      only a predictor. \code{fitted} has \code{NA} for the rows left out.}
+      only a predictor. \code{fitted} has \code{NA} for the rows left out. A
+      missing treatment, weight or offset still stops.}
     \item{another function that leaves rows out}{The rows it returns are fit.}
     \item{a function that fills in values}{The values it returns are used, as
       if they had been observed. This is so for the response, the confounders,
@@ -668,7 +670,9 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
       with a warning that says for how many rows it was filled in.}
   }
   A function can also be given by its name, as in \code{na.action = "na.omit"}.
-  It must return a data frame with the columns it is given, in the same order.
+  It must return a data frame with the columns it is given, and with rows it is
+  given, both in the same order. It can leave rows out and change values, but
+  not add, repeat or reorder rows, and it must keep the row names.
 
   The data frame has a column for each variable the analysis uses: the
   response, the treatment, the confounders, the variables of the
@@ -678,6 +682,12 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   is otherwise predicted. Another column of \code{data} is not included, but
   \code{.} uses every column. As in \code{lm}, a term such as \code{log(x)} is
   one variable, and it is the values of \code{log(x)} that can be filled in.
+  The weights and the offsets are columns named \code{(weights)},
+  \code{(weights.rsp)}, \code{(offset.rsp)} and \code{(offset.trt)}. A matrix
+  or data frame of confounders gives one column for each of its own. An
+  \code{offset.rsp} that uses the treatment is needed at both treatments, and a
+  function gives its value at one. If the other one is then missing the call
+  stops; fill in the variables it uses before the call.
 
   \code{summary} prints the number of rows used and the number left out, and
   \code{\link[stats]{na.action}} of the fit gives which they are. R's option
