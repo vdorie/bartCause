@@ -837,6 +837,7 @@ test_that("na.action is applied once, to every variable the analysis uses", {
     weights = w,
     offset.rsp = o,
     group.by = g,
+    use.ranef = FALSE,
     na.action = action
   )))
   naQuietly(quote(bcf(y ~ x, data, treatment = z, na.action = action)))
