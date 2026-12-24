@@ -751,6 +751,14 @@ getBartResponseFit <- function(
   #responseIsBinary <- unique(responseData@y)
   #responseIsBinary <- length(responseIsBinary) == 2L && min(responseIsBinary) == 0 && max(responseIsBinary) == 1
 
+  if (!is.null(bartCall[["n.cuts"]])) {
+    bartCall[["n.cuts"]] <- cutsWithAddedColumns(
+      eval(bartCall[["n.cuts"]], evalEnv),
+      colnames(responseData@x),
+      c(treatmentName, p.scoreName)
+    )
+  }
+
   if (crossvalidate) {
     bartCall <- optimizeBARTCall(bartCall, evalEnv)
   }

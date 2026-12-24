@@ -469,6 +469,14 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
           enough to repay it. A clustered fit that was given no \code{seed}
           receives one drawn from R's generator, so that \code{\link{set.seed}}
           still reproduces it.
+    \item \code{n.cuts} is one number for every predictor, or one for each of
+          your own predictors, in order. The treatment and the propensity score,
+          which \code{bartc} adds to them, are not counted and get the default
+          of 100. With \code{use.ranef = FALSE} the group is a predictor and
+          comes last. Values can also be given by name, as in
+          \code{n.cuts = c(x1 = 10, .default = 50)}, which sets those of the
+          treatment and the score too. \code{stan4bart} fits do not use it,
+          with a warning.
     \item \code{power}, \code{base} and \code{split.probs} are passed through
           to \pkg{dbarts}, as are the same names given to the cross-validation.
           \code{sigdf}, \code{sigquant} and \code{rngSeed}, the spellings of

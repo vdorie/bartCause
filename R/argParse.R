@@ -1627,3 +1627,35 @@ refuseDataGivenByPosition <- function(matchedCall, env) {
     call. = FALSE
   )
 }
+
+## 'n.cuts' for a design with 'columns', of which 'added' are the treatment and
+## the propensity score. A vector counts the caller's predictors, which do not
+## include those two, so they get the default of dbarts, as they do beside
+## counts given by name. One value for every column is dbarts's to read.
+cutsWithAddedColumns <- function(n.cuts, columns, added) {
+  default <- 100L
+  isAdded <- columns %in% added
+  if (!is.null(names(n.cuts))) {
+    if (".default" %in% names(n.cuts)) {
+      return(n.cuts)
+    }
+    left <- setdiff(columns[isAdded], names(n.cuts))
+    return(c(n.cuts, structure(rep.int(default, length(left)), names = left)))
+  }
+  if (length(n.cuts) %in% c(0L, 1L, length(columns))) {
+    return(n.cuts)
+  }
+  if (length(n.cuts) != sum(!isAdded)) {
+    stop(
+      "'n.cuts' has ",
+      length(n.cuts),
+      " values, but the number of predictors is ",
+      sum(!isAdded),
+      "; give one value, or one for each predictor",
+      call. = FALSE
+    )
+  }
+  counts <- rep.int(default, length(columns))
+  counts[!isAdded] <- n.cuts
+  counts
+}

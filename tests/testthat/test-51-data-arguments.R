@@ -1778,3 +1778,66 @@ test_that("a fit made by stan4bart keeps the names of the data's columns", {
   )))
   expect_identical(fit$name.trt, "the z")
 })
+
+test_that("n.cuts can have one value for each of the caller's predictors", {
+  data <- argData[c("y", "z", "x")]
+  data$x2 <- rev(data$x)
+  data$x3 <- data$x^2
+  data$s <- 0.5 + data$x2 / 20
+  data$g <- factor(rep_len(1:4, argN))
+  onHand <- function(...) data[c("x", "x2", "x3")]
+  draws <- function(fit) {
+    if (inherits(fit, "bartcFit")) {
+      return(naDraws(fit))
+    }
+    unclass(fit)[c("mu.hat.obs", "mu.hat.cf", "sigma")]
+  }
+  routes <- alist(
+    bart = bartc(y, z, x + x2 + x3, data = data),
+    values = bartc(data$y, data$z, onHand()),
+    glm = bartc(y, z, x + x2 + x3, data = data, method.trt = "glm"),
+    none = bartc(y, z, x + x2 + x3, data = data, method.trt = "none"),
+    ofBCF = bartc(y, z, x + x2 + x3, data = data, method.rsp = "bcf"),
+    crossvalidated = bartc(
+      y,
+      z,
+      x + x2 + x3,
+      data = data,
+      crossvalidate = TRUE
+    ),
+    bcf = bcf(y ~ x + x2 + x3, data, treatment = z),
+    bcfOfScore = bcf(y ~ x + x2 + x3, data, treatment = z, p.score = s)
+  )
+  inOrder <- c(3L, 40L, 7L)
+  byName <- c(x3 = 7, x = 3, x2 = 40)
+  for (name in names(routes)) {
+    fitWith <- function(counts) {
+      expr <- routes[[name]]
+      expr$n.cuts <- counts
+      draws(naQuietly(expr))
+    }
+    ## the added columns take the default
+    stated <- fitWith(c(byName, .default = 100))
+    expect_identical(fitWith(inOrder), stated, info = name)
+    expect_identical(fitWith(byName), stated, info = name)
+    expect_false(identical(fitWith(100L), stated), info = name)
+    expect_error(fitWith(c(3L, 40L)), "'n.cuts' has 2 values", info = name)
+  }
+
+  ## a group that is no random effect is a predictor, after the confounders
+  grouped <- function(counts) {
+    naDraws(naQuietly(bquote(bartc(
+      y,
+      z,
+      x + x2 + x3,
+      data = data,
+      group.by = g,
+      use.ranef = FALSE,
+      n.cuts = .(counts)
+    ))))
+  }
+  expect_identical(
+    grouped(c(inOrder, 100L)),
+    grouped(c(byName, .default = 100))
+  )
+})

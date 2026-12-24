@@ -488,6 +488,13 @@ fitBCF <- function(
   ## what the data were made with, and what they leave out
   ofData <- c("factors", "test")
   samplerFormals <- setdiff(names(formals(dbarts::dbarts)), ofData)
+  if (!is.null(extraArgs[["n.cuts"]])) {
+    extraArgs[["n.cuts"]] <- cutsWithAddedColumns(
+      extraArgs[["n.cuts"]],
+      colnames(responseData@x),
+      c(treatmentName, p.scoreName)
+    )
+  }
   for (argName in names(extraArgs)[
     names(extraArgs) %in%
       samplerFormals &

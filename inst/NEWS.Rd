@@ -338,6 +338,10 @@
             \code{lm} and \code{\link[dbarts]{bart}}. Both models and the
             average use the values it returns. If it fills in the treatment, a
             warning says for how many rows.
+      \item \code{n.cuts} can have one value for each of your own
+            predictors. It was refused unless it also counted the treatment
+            and the propensity score, which \code{bartc} and \code{bcf} add.
+            These get the default of 100.
       \item A treatment given beside \code{data} as a matrix or a data frame
             of one column, as in \code{cbind(z)} or \code{d["z"]}, is fit as
             the vector it holds, where it stopped.

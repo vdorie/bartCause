@@ -191,7 +191,10 @@ bcf(formula, data, subset, weights, offset,
     \code{\link[dbarts]{dbartsControl}}, such as \code{family} or
     \code{n.thin}, or \code{factors}, how \code{\link[dbarts]{dbarts}} reads a
     factor. \code{na.action} says what is done with missing values (see
-    \sQuote{Missing values} below). Unlike
+    \sQuote{Missing values} below). \code{n.cuts} is one number for every
+    predictor, one for each of your own predictors in order, or values by
+    name; the treatment and \code{p.score} are not counted and get the default
+    of 100. Unlike
     \code{mu.interactions}/\code{tau.interactions}/
     \code{tau.blocks} above, anything passed through \code{\dots} is
     evaluated before \code{dbarts} sees it, so a forest constraint reaching
