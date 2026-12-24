@@ -168,7 +168,9 @@ bartc <- function(
     callingEnv,
     forwarded$written
   )
+  uncoded <- NULL
   if (!is.null(codedTreatment)) {
+    uncoded <- list(call = matchedCall, env = callingEnv)
     matchedCall <- codedTreatment$call
     callingEnv <- codedTreatment$env
   }
@@ -330,13 +332,19 @@ bartc <- function(
     matchedCall,
     args.rsp,
     callingEnv,
-    treatmentWritten,
-    !is.null(codedTreatment),
     list(call = writtenCall, env = writtenEnv),
+    uncoded,
     hurdle = identical(
       offRouteFamily(givenResponseFamily(matchedCall, args.rsp), callingEnv),
       "hurdle.lognormal"
-    )
+    ),
+    route = if (method.rsp == "bcf") {
+      "bcf"
+    } else if (stan4bartRoute) {
+      "stan4bart"
+    } else {
+      "dbarts"
+    }
   )
   ## an estimand that the weights and the treatment leave no weight is refused
   ## before anything is fit; a common support rule that leaves none, after
@@ -474,12 +482,9 @@ bartc <- function(
       )
     )
   }
-  warnOffsetHeld(
-    responseOffset$held,
-    z,
-    responseOffset$write,
-    responseOffset$made
-  )
+  if (!is.null(responseOffset)) {
+    responseOffset$warn()
+  }
 
   fit.trt <- p.score <- samples.p.score <- groupColumns.trt <- NULL
   glmOffset <- NULL
@@ -980,6 +985,10 @@ bartc <- function(
   ## and a response, made once and kept (newGroupDraws)
   if (!is.null(newGroup)) {
     result[["newGroup.rsp"]] <- newGroup
+  }
+  ## the types of predict that compare the treatments have no offset for new rows
+  if (isTRUE(responseOffset$isOfRows)) {
+    result[["offsetIsOfRows"]] <- TRUE
   }
   ## what predict reads of a glm propensity model's own offset
   if (!is.null(glmOffset)) {

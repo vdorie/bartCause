@@ -218,6 +218,15 @@ predict.bartcFit <-
     }
     type <- type[1L]
 
+    if (type %in% c("icate", "ite") && isTRUE(object[["offsetIsOfRows"]])) {
+      stop(
+        "the fit's 'offset.rsp' differs between the treatments and is known ",
+        "only for the rows of the fit; refit with it written in the columns of ",
+        "'data', as in offset.rsp = 2 * z + x1",
+        call. = FALSE
+      )
+    }
+
     if (type != "p.score") {
       ## bcf is designed to make individual predictions; what it cannot do is make
       ## them out of sample, so it gets its own refusal rather than the one below

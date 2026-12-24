@@ -598,29 +598,34 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
 
   Each is one number or a vector with one value for each row of the data, is
   read within \code{data} first, and is cut to \code{subset}. A missing value
-  among the rows fit is refused. The two outcomes of a row have the same
-  offset, that row's own, so \code{offset.test} is refused unless it is
-  \code{NULL}; an
-  \code{offset.rsp} that names the treatment, as in
-  \code{offset.rsp = 2 * z}, is read at each of the two treatments and adds to
-  the effect. One that reaches the treatment another way, as \code{100 * d$z}
-  does with \code{data = d, treatment = z}, is a plain vector, the same at both
-  treatments, and so is a column of \code{data}, or a vector or a list held in
-  a variable, whatever it was computed from. So is what an offset takes from a
-  data frame or a fitted model made in the call to a function that calls
-  \code{bartc}, as in \code{f(data.frame(a = 2 * z))}. The effect then leaves out
-  what the offset adds. That is right for a follow-up time set by the treatment,
-  and not for a known part of the effect, so \code{bartc} warns where such an offset has
-  one value for all the treated rows and another for all the untreated. An offset
-  that also varies within a group, such as a held \code{2 * z + 0.1 * x1}, gives
-  no warning. \code{bartc} also warns where a function was given a fitted model
-  whose formula or data have the treatment, or a data frame made with the
-  treatment that does not have it as a column, and takes the offset from that.
-  The offset may still be without the treatment, and the fit is then right.
-  A model that does not keep its data, such as one of
-  \code{\link[dbarts]{bart}}, gives no warning where its formula has the
-  treatment under another name. The warning has class \code{bartCauseHeldOffsetWarning}, which
-  \code{\link{suppressWarnings}} can name in its \code{classes}.
+  among the rows fit is refused.
+
+  The effect compares each row's outcome at the two treatments, so the
+  outcome's offset is worked out twice: at the treatment the row got, and with
+  that row's treatment changed. Whatever is written with the treatment changes,
+  as in \code{offset.rsp = 2 * z} or \code{2 * d$z}, also in the call to a
+  function that calls \code{bartc}, and so does a variable that merely equals
+  the treatment. Numbers computed before the call are the same at both
+  treatments, even if they were computed from the treatment. The commonest case
+  is \code{off <- 2 * d$z} inside a function of your own that then gives
+  \code{offset.rsp = off}: write \code{offset.rsp = 2 * d$z} instead.
+
+  An offset that is the same at both adds nothing to the effect. That is right
+  for a follow-up time, and wrong for a known part of the effect. \code{bartc}
+  warns where such an offset has one value for all the treated rows and another
+  for all the untreated. It gives no warning for stored numbers that also vary
+  within a group, such as those of \code{2 * z + x1}, or for the fitted values
+  of a model; write \code{2 * z + x1} or \code{predict(m, d)} in the call
+  instead.
+
+  An offset that uses many rows' treatments at once, such as a mean by
+  treatment or a model fit in the call, is kept the same at both, with a
+  warning. It is found by changing the treatment of some rows at a time, so a
+  use of only a few other rows can be missed. Both warnings have class
+  \code{bartCauseHeldOffsetWarning}, which \code{\link{suppressWarnings}} can
+  name in its \code{classes}. An offset with the treatment in it is evaluated
+  more than once. \code{offset.test} is refused unless it is \code{NULL}.
+  \code{offset.trt} is read as given.
 
   With \code{family = "hurdle.lognormal"}, \code{offset.rsp} is in
   the model of the positive values only. To give each part its own, use

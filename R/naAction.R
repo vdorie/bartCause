@@ -513,7 +513,7 @@ withChangedVariables <- function(
       expr <- swapTerms(expr, list(list(from = treatment, to = newTreatment)))
       to <- bquote(ifelse(.(newTreatment) == .(observed), .(to), .(expr)))
       if (isArgument[i]) {
-        offsets[[variables[[i]]$label]] <- to
+        offsets[[variables[[i]]$label]] <- list(expr = to, i = i)
       }
       ## no new row has a value that was returned
       read[c(name, as.character(observed))] <- c(NA_real_, -1)
@@ -534,15 +534,15 @@ withChangedVariables <- function(
   }
 
   for (label in names(offsets)) {
-    if (!is.symbol(treatment) || label != "'offset'" && !is.data.frame(data)) {
-      refuseOffsetOfTreatment(
-        "a 0/1 or logical column of the data frame given as 'data'",
-        label
-      )
-    }
     flipped <- as.list(newData)
-    flipped[[as.character(treatment)]] <- otherTreatment(z)
-    other <- is.na(eval(offsets[[label]], flipped, env)) & !is.na(z)
+    flipped[[as.character(newTreatment)]] <- otherTreatment(z)
+    expr <- offsets[[label]]$expr
+    other <- as.double(eval(expr, flipped, env))
+    call[[variables[[offsets[[label]]$i]]$path]] <- structure(
+      as.double(eval(expr, newData, env)),
+      other = other
+    )
+    other <- is.na(other) & !is.na(z)
     if (any(other[places])) {
       stop(
         label,

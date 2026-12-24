@@ -71,20 +71,11 @@ bcf(formula, data, subset, weights, offset,
     An optional vector of observation weights.
   }
   \item{offset}{
-    An optional vector added to the linear predictor, the same at both
-    treatments, so it is not part of the effect on that scale. One that names
-    the treatment, as in \code{offset = 2 * z}, is read at each of the two
-    treatments and adds to the effect. One that reaches the treatment another
-    way, such as \code{2 * d$z}, is a plain vector, the same at both, and so
-    is a vector held in a variable, whatever it was computed from, and what is
-    taken from a data frame or a fitted model made in the call to a function
-    that calls \code{bcf}. The effect then leaves out what the offset adds,
-    and \code{bcf} warns where such an offset has one value for all the treated
-    rows and another for all the untreated, or where it was taken from a
-    data frame or a fitted model made with the treatment, as
-    \code{\link{bartc}} does (see \sQuote{Offset} there). One
-    that names the treatment and is handed on by a function that calls
-    \code{bcf} stops.
+    An optional offset: one number or one for each row, added to the linear
+    predictor. One written with the treatment, as in \code{offset = 2 * z}, is
+    worked out at both treatments and adds to the effect; numbers computed
+    before the call are the same at both. See \sQuote{Offset} in
+    \code{\link{bartc}}, whose rule and warnings are the same.
   }
   \item{treatment}{
     A binary treatment variable coded 0 and 1, or a reference to one in

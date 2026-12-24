@@ -314,9 +314,11 @@ getStan4BartResponseFit <- function(
   dataValue <- eval(stan4bartCall$data, envir = evalEnv)
   rows <- callRows(stan4bartCall, dataValue, evalEnv)
   missingRows <- missingRows[rows]
-  if (!any(missingRows)) {
+  otherOffset <- attr(stan4bartCall[["offset"]], "other")
+  if (!any(missingRows) && is.null(otherOffset)) {
     stan4bartCall$treatment <- as.symbol(treatmentName)
   } else {
+    ## 'treatment' reads the offset by setting the treatment's column, and
     ## stan4bart drops a row with a missing response from the fit, and with it
     ## the counterfactual its 'treatment' argument would give; as on the dbarts
     ## route, the test rows are every row modeled with the treatment flipped,

@@ -18,11 +18,12 @@
             the varying intercept is added to the parametric equation.
       \item \code{bartc} gains \code{offset.rsp} and \code{offset.trt}, the
             offsets of the response and the treatment model, with every method
-            that fits them. The response model reads its offset at both
-            treatments. Where that offset has one value for the treated and
-            another for the untreated but does not name the treatment, as when
-            \code{2 * z} is held in a variable, the effect leaves out what it
-            adds, and \code{bartc} and \code{bcf} warn.
+            that fits them. The response model's is worked out at both
+            treatments, so one written with the treatment, as \code{2 * z},
+            adds to the effect, and \code{bcf}'s \code{offset} does as well.
+            Numbers computed before the call are the same at both, and both
+            functions warn where those have one value for the treated and
+            another for the untreated.
             \code{predict} gains \code{offset}, the new rows' offset for the
             response model, which it asks for when the fit's was a plain
             vector. For \code{family = "hurdle.lognormal"},
