@@ -219,7 +219,11 @@ rowsReturned <- function(frame, kept, again) {
   if (isNumbered && anyDuplicated(number) == 0L) {
     return(number)
   }
-  if (isNamed && !identical(names, as.character(seq_len(count)))) {
+  ## a function that numbers its rows anew leaves 1 to k, which are to be trusted
+  ## only as the names of every row, unchanged
+  isRenumbered <- identical(names, as.character(seq_len(count))) &&
+    !identical(names, row.names(frame))
+  if (isNamed && !isRenumbered) {
     return(named)
   }
   whole <- stats::na.omit(frame)

@@ -1273,7 +1273,7 @@ test_that("na.action leaves out rows of a sparse matrix but does not change it",
   plain <- naQuietly(quote(bcf(whole, byHand$y, treatment = byHand$z)))
   expect_identical(fit$mu.hat.cf, plain$mu.hat.cf)
   shifted <- function(d) {
-    d[["x"]] <- d[["x"]] + 1
+    d[[3L]] <- d[[3L]] + 1
     d
   }
   expect_error(
@@ -1640,6 +1640,9 @@ test_that("na.action can return the rows in another order or without their names
   dropped <- function(d) na.omit(d)[c("y", "z", "x")]
   expect_identical(given(function(d) unnamed(dropped(d))), given(na.omit))
   whole <- data[-naRows(data, c("y", "z", "x", "w")), ]
+  ## names of 1 to n that a function keeps are those of its rows
+  usual <- unnamed(whole)
+  expect_identical(given(halve, usual), given(NULL, halve(usual)))
   for (action in list(sorted, remade, function(d) unnamed(halve(d)))) {
     expect_error(
       given(action, whole),
