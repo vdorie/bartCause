@@ -1617,6 +1617,14 @@ test_that("na.action can return the rows in another order or without their names
     after <- stats::runif(1L)
     list(naDraws(fit), fit$na.action, after)
   }
+  ## names that say it leave no need of a second call
+  calls <- 0L
+  counted <- function(d) {
+    calls <<- calls + 1L
+    na.omit(d)
+  }
+  expect_identical(given(counted), given(na.omit))
+  expect_identical(calls, 1L)
   expect_identical(given(numbered), given(na.omit))
   expect_identical(
     given(numbered, weights = quote(w)),
@@ -1651,11 +1659,15 @@ test_that("na.action can return the rows in another order or without their names
     given(NULL, halve(filled(shuffled[c("y", "z", "x")])))[[1L]]
   )
   ## one that reads which column is the outcome
-  gap <- shuffled[!is.na(shuffled$y) & !is.na(shuffled$z), c("y", "z", "x")]
-  keptX <- function(d) halve(dbarts::na.keepPredictors(d))
-  expect_equal(given(keptX)[[1L]], given(NULL, halve(gap))[[1L]])
+  keptX <- function(d) {
+    d <- dbarts::na.keepPredictors(d)
+    d$x <- 2 * d$x
+    d
+  }
+  expect_identical(given(function(d) unnamed(keptX(d))), given(keptX))
   ## no row left out, the names lost and the columns made again
   refilled <- function(d) data.frame(y = d$y, z = d$z, x = fill(d)$x)
+  gap <- shuffled[!is.na(shuffled$y) & !is.na(shuffled$z), c("y", "z", "x")]
   row.names(gap) <- rev(seq_len(nrow(gap)))
   expect_identical(given(refilled, gap), given(fill, gap))
   dropped <- function(d) na.omit(d)[c("y", "z", "x")]
@@ -1670,6 +1682,17 @@ test_that("na.action can return the rows in another order or without their names
   fit <- given(shorter, short)
   expect_identical(fit[[1L]], given(NULL, shorter(short))[[1L]])
   expect_identical(as.vector(fit[[2L]]), nrow(usual))
+  ## rows left out by their names, which the function does not find among ours
+  without <- function(d) halve(d[!rownames(d) %in% c("5", "9"), ])
+  fit <- given(without, usual)
+  expect_identical(fit[[1L]], given(NULL, without(usual))[[1L]])
+  expect_identical(as.vector(fit[[2L]]), c(5L, 9L))
+  ## the same with new names of 1 to k, which are not those of its rows
+  renumbered <- function(d) {
+    d <- without(d)
+    row.names(d) <- as.character(seq_len(nrow(d)))
+    d
+  }
   ## each value but the outcome's is that of the row above, and so is the number
   ## of the row
   lagged <- function(d) {
@@ -1712,7 +1735,8 @@ test_that("na.action can return the rows in another order or without their names
     unnamedHalf,
     moved,
     mirrored,
-    laggedAll
+    laggedAll,
+    renumbered
   )) {
     expect_error(
       given(action, usual),
