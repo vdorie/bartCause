@@ -39,53 +39,26 @@ swapSymbols <- function(e, from, to) {
   e
 }
 
-## A stan4bart fit's call that reads each column whose name needs backticks,
-## which stan4bart does not find, from a copy under a name that needs none;
-## 'columns' names the column each copy is of, as withOwnGroups does. Nor does
-## it find an outcome written with a string, as d[["z"]], which is made a
-## column too.
-withSyntacticNames <- function(call, env) {
-  data <- eval(call$data, envir = env)
+## A stan4bart fit's call whose outcome is a column of data where it was written
+## with a string, as d[["z"]], which stan4bart does not find, and the
+## environment to read it in.
+withOutcomeAsColumn <- function(call, env) {
   outcome <- call[[2L]][[2L]]
   hasString <- function(e) {
     is.character(e) ||
       (is.call(e) && any(vapply(givenArguments(e), hasString, NA)))
   }
-  if (hasString(outcome)) {
-    name <- make.names(deparse1(outcome))
-    while (name %in% c(names(data), all.vars(call))) {
-      name <- paste0(name, "_")
-    }
-    data[[name]] <- eval(outcome, data, environment(call[[2L]]))
-    call[[2L]][[2L]] <- as.symbol(name)
-    withOutcome <- withData(call, env, data)
-    call <- withOutcome$call
-    env <- withOutcome$env
+  if (!hasString(outcome)) {
+    return(list(call = call, env = env))
   }
-  read <- intersect(all.vars(call), names(data))
-  read <- read[make.names(read) != read]
-  if (length(read) == 0L) {
-    return(list(call = call, env = env, columns = NULL))
+  data <- eval(call$data, envir = env)
+  name <- make.names(deparse1(outcome))
+  while (name %in% c(names(data), all.vars(call))) {
+    name <- paste0(name, "_")
   }
-  taken <- c(names(data), all.vars(call))
-  columns <- character()
-  for (name in read) {
-    copy <- make.names(name)
-    while (copy %in% taken) {
-      copy <- paste0(copy, "_")
-    }
-    taken <- c(taken, copy)
-    columns[[copy]] <- name
-    data[[copy]] <- data[[name]]
-  }
-  copies <- lapply(names(columns), as.symbol)
-  for (argument in intersect(names(call), c("weights", "offset", "subset"))) {
-    call[[argument]] <- swapSymbols(call[[argument]], columns, copies)
-  }
-  for (i in seq_along(call[[2L]])[-1L]) {
-    call[[2L]][[i]] <- swapSymbols(call[[2L]][[i]], columns, copies)
-  }
-  c(withData(call, env, data), list(columns = columns))
+  data[[name]] <- eval(outcome, data, environment(call[[2L]]))
+  call[[2L]][[2L]] <- as.symbol(name)
+  withData(call, env, data)
 }
 
 ## A treatment is set by its column of data: stan4bart takes the counterfactual
@@ -319,12 +292,9 @@ getStan4BartResponseFit <- function(
     evalEnv <- asColumn$env
     treatmentName <- asColumn$name
   }
-  named <- withSyntacticNames(stan4bartCall, evalEnv)
-  stan4bartCall <- named$call
-  evalEnv <- named$env
-  if (treatmentName %in% named$columns) {
-    treatmentName <- names(named$columns)[match(treatmentName, named$columns)]
-  }
+  withOutcome <- withOutcomeAsColumn(stan4bartCall, evalEnv)
+  stan4bartCall <- withOutcome$call
+  evalEnv <- withOutcome$env
   ## stan4bart takes one number for every row only where it is written out for
   ## each, here on whatever rows the treatment's column has
   if (!offsetIsMissing && length(offset) == 1L) {
@@ -338,7 +308,7 @@ getStan4BartResponseFit <- function(
   own <- withOwnGroups(stan4bartCall, evalEnv)
   stan4bartCall <- own$call
   evalEnv <- own$env
-  groupColumns <- c(named$columns, own$columns)
+  groupColumns <- own$columns
   ## the rows modeled are those of the subset, and the missing responses are
   ## counted among them alone
   dataValue <- eval(stan4bartCall$data, envir = evalEnv)

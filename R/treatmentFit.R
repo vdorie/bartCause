@@ -667,11 +667,11 @@ getBartTreatmentFit <- function(
   ## model's response, informing that group's effect
   groupColumns <- NULL
   if (bartMethod %in% "stan4bart") {
-    named <- withSyntacticNames(bartCall, evalEnv)
-    own <- withOwnGroups(named$call, named$env)
+    withOutcome <- withOutcomeAsColumn(bartCall, evalEnv)
+    own <- withOwnGroups(withOutcome$call, withOutcome$env)
     bartCall <- own$call
     evalEnv <- own$env
-    groupColumns <- c(named$columns, own$columns)
+    groupColumns <- own$columns
     bartCall <- withOffsetForEachRow(bartCall, evalEnv)
   }
 

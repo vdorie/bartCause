@@ -1437,3 +1437,63 @@ test_that("a treatment can have a name that needs backticks, or be a data frame"
     expected
   )
 })
+
+test_that("a fit made by stan4bart keeps the names of the data's columns", {
+  skip_if_not_installed("stan4bart")
+  plain <- argData[c("y", "z", "x", "some")]
+  plain$w <- 1 + abs(plain$x)
+  plain$g <- factor(rep_len(1:4, argN))
+  plain$h <- replace(plain$g, 1:2, NA)
+  odd <- plain
+  names(odd) <- c("the y", "the z", "an x", "some y", "a w", "a g", "a h")
+  symbols <- lapply(structure(names(odd), names = names(plain)), as.name)
+  routes <- alist(
+    group = bartc(y, z, x, group.by = g),
+    untreated = bartc(y, z, x, group.by = g, method.trt = "none"),
+    parametric = bartc(y, z, x, parametric = w),
+    both = bartc(y, z, x + I(x^2), parametric = w + (1 | g)),
+    weights = bartc(y, z, x, group.by = g, weights.rsp = w, offset.rsp = w),
+    subset = bartc(y, z, x, group.by = g, subset = x > -1),
+    outcome = bartc(some, z, x, group.by = g),
+    missing = bartc(y, z, x, group.by = h)
+  )
+  for (name in names(routes)) {
+    fits <- lapply(list(quote(plain), quote(odd)), function(data) {
+      expr <- routes[[name]]
+      if (identical(data, quote(odd))) {
+        expr <- do.call(substitute, list(expr, symbols))
+      }
+      expr$data <- data
+      expr$keepTrees <- TRUE
+      naQuietly(expr)
+    })
+    expect_identical(fits[[2L]]$name.trt, "the z", info = name)
+    expect_false("the.z" %in% names(fits[[2L]]$data.rsp), info = name)
+    expect_true(
+      all(c("an x", "the z") %in% names(fits[[2L]]$data.rsp)),
+      info = name
+    )
+    ## none but the groups' own copy is recorded
+    expect_identical(
+      as.vector(fits[[2L]]$groupColumns),
+      if (name == "missing") "a h",
+      info = name
+    )
+    given <- lapply(fits, function(fit) lapply(naDraws(fit), as.vector))
+    expect_identical(given[[2L]], given[[1L]], info = name)
+    expect_equal(
+      as.vector(predict(fits[[2L]], odd[7:20, ], type = "icate")),
+      as.vector(predict(fits[[1L]], plain[7:20, ], type = "icate")),
+      info = name
+    )
+  }
+  ## an outcome written with a string is a column made for the fit
+  fit <- naQuietly(quote(bartc(
+    odd[["the y"]],
+    `the z`,
+    `an x`,
+    data = odd,
+    group.by = `a g`
+  )))
+  expect_identical(fit$name.trt, "the z")
+})
