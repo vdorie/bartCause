@@ -170,9 +170,9 @@ sameColumn <- function(before, after) {
 ## Which row of 'frame' each row of 'kept' is, the answer of an 'na.action' to
 ## it: by the names or the place of the rows, where they hold what those rows
 ## did; by the names or the numbers that 'again', the same function, returns for
-## a frame that has them; by the names alone, where that call leaves out other
-## rows; or as the rows that na.omit leaves. Repeated where a row is, NULL where
-## none of these says.
+## a frame that has them; by the names alone, where that call finds other rows by
+## them, or none; or as the rows that na.omit leaves. Repeated where a row is,
+## NULL where none of these says.
 rowsReturned <- function(frame, kept, again) {
   n <- nrow(frame)
   count <- nrow(kept)
@@ -215,15 +215,17 @@ rowsReturned <- function(frame, kept, again) {
   }
   ## the numbers can change what a function fills in from every column, so the
   ## two calls have to agree only where the rows do not hold what came back
-  at <- match(other[[".bartcRow"]], numbers)
+  number <- other[[".bartcRow"]]
+  at <- match(number, numbers)
   isSame <- identical(valuesOf(other), valuesOf(kept))
   if (isAmong(at) && (holds(at) || (isSame && anyDuplicated(at) == 0L))) {
     return(at)
   }
-  ## a function that leaves rows out by their names leaves others out, or fails,
-  ## where it is given ours; 1 to k can be names it set again
+  ## a function that finds rows by their names finds others, or rows of NA, or
+  ## fails, where it is given ours; 1 to k can be names it set again
+  isByName <- NROW(other) != count || anyNA(number)
   isRenumbered <- identical(names, as.character(seq_len(count)))
-  if (NROW(other) != count && isAmong(named) && !isRenumbered) {
+  if (isByName && isAmong(named) && !isRenumbered) {
     return(named)
   }
   whole <- stats::na.omit(frame)

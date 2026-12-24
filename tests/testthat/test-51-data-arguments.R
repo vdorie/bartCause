@@ -1687,7 +1687,16 @@ test_that("na.action can return the rows in another order or without their names
   fit <- given(without, usual)
   expect_identical(fit[[1L]], given(NULL, without(usual))[[1L]])
   expect_identical(as.vector(fit[[2L]]), c(5L, 9L))
-  ## the same with new names of 1 to k, which are not those of its rows
+  ## rows taken by their names, which are rows of NA by ours
+  ids <- as.character(c(30:12, 3:1))
+  taken <- function(d) halve(d[ids, ])
+  fit <- given(taken, usual)
+  expect_identical(fit[[1L]], given(NULL, taken(usual)[rev(ids), ])[[1L]])
+  expect_identical(
+    as.vector(fit[[2L]]),
+    setdiff(seq_len(nrow(usual)), as.integer(ids))
+  )
+  ## some left out, and new names of 1 to k, which are not those of its rows
   renumbered <- function(d) {
     d <- without(d)
     row.names(d) <- as.character(seq_len(nrow(d)))
