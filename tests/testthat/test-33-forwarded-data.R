@@ -921,12 +921,73 @@ test_that("each name in a forwarded argument is read where that argument was wri
   ## a function that has returned leaves the values of what it forwards
   returned <- function(...) function() h(...)
   expect_reads(asCaller(returned(offset.rsp = o))(), offset.rsp = o2)
-  expect_reads(returned(offset.rsp = exp(x) * pi)(), offset.rsp = exp(x) * pi)
+  expect_reads(returned(offset.rsp = exp(x) * 2)(), offset.rsp = exp(x) * 2)
   assign(".forwardedOnly", o1, globalenv())
   on.exit(rm(".forwardedOnly", envir = globalenv()))
   expect_error(
     returned(offset.rsp = .forwardedOnly + x)(),
-    "object '.forwardedOnly' not found",
+    "the variables of '.forwardedOnly' in 'offset.rsp' cannot be found",
     fixed = TRUE
   )
+
+  ## a list that reads no column is its value, whoever wrote it
+  part <- function(...) function() h(...)
+  expect_reads(
+    asCaller(part(args.rsp = list(offset = o)))(),
+    offset.rsp = o2
+  )
+
+  ## a call made in an environment that is no running function's, also where the
+  ## function between calls bartc in eval()
+  he <- function(...) eval(quote(h(...)))
+  for (wrapper in alist(h, he)) {
+    late <- function(e) function() e
+    ofDead <- asCaller(late(eval(call(
+      deparse(wrapper),
+      offset.rsp = quote(o * x)
+    ))))
+    expect_reads(ofDead(), offset.rsp = o2 * x)
+    fit <- do.call(
+      deparse(wrapper),
+      alist(args.rsp = list(offset = o * x), args.trt = list(offset = o)),
+      envir = list2env(list(o = o2), parent = environment())
+    )
+    expect_reads(
+      fit,
+      args.rsp = list(offset = o2 * x),
+      args.trt = list(offset = o2)
+    )
+  }
+
+  ## Recall and NextMethod, whose calls R records as the first one
+  again <- function(k, ...) {
+    if (k == 0) {
+      return(h(...))
+    }
+    o <- o2
+    if (k == 1) {
+      Recall(0, args.rsp = list(offset = o))
+    } else {
+      Recall(0, offset.rsp = o * x)
+    }
+  }
+  forFit <- function(object, ...) UseMethod("forFit")
+  forFit.default <- function(object, ...) h(...)
+  forFit.whole <- function(object, ...) {
+    o <- o2
+    NextMethod(forFit, object, args.rsp = list(offset = o))
+  }
+  forFit.part <- function(object, ...) {
+    o <- o2
+    NextMethod(forFit, object, offset.rsp = o * x)
+  }
+  expect_reads(again(1), offset.rsp = o2)
+  expect_reads(forFit(structure(1, class = "whole")), offset.rsp = o2)
+  lost <- "the variables of 'o' in 'offset.rsp' cannot be found"
+  expect_error(again(2), lost, fixed = TRUE)
+  expect_error(forFit(structure(1, class = "part")), lost, fixed = TRUE)
+
+  ## one name as a function and as a variable
+  t <- o1
+  expect_reads(h(offset.rsp = as.vector(t(t)) * x), offset.rsp = o1 * x)
 })

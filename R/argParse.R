@@ -1166,7 +1166,7 @@ forwardedExpression <- function(expr, env) {
     return(expr)
   }
   given <- tryCatch(
-    as.list(eval(quote(substitute(list(...))), env))[-1L],
+    as.list(eval(quote((function(...) substitute(list(...)))(...)), env))[-1L],
     error = function(e) NULL
   )
   index <- as.integer(substring(as.character(expr), 3L))

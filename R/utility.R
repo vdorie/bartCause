@@ -164,24 +164,27 @@ resolveForwardedDots <- function(
 
   columns <- if (is.list(data)) names(data)
   taken <- c(columns, namesRead(call, env))
-  writers <- lapply(as.list(call), forwardingWriter, env)
+  writers <- Map(forwardingWriter, as.list(call), list(env), given)
   bound <- new.env(parent = env)
   if (!is.null(formula)) {
     parent.env(bound) <- environment(formula)
     isBeside <- names(call) %in%
       readWithData &
-      vapply(writers, identical, NA, writers$formula)
+      vapply(writers, identical, NA, writers$formula) &
+      !vapply(writers, identical, NA, unknownWriter())
     writers[isBeside] <- list(environment(formula))
     isDots <- isDots & !isBeside
   }
   ## a name for 'expr' as written in 'from', or, where it is a whole argument,
   ## for its 'promise'; what it stands for is kept beside it (columnsMadeOf)
   bind <- function(expr, argument, mode, from, promise = NULL) {
-    name <- paste0(".", argument)
-    if (is.symbol(expr) && !isDotsElement(expr)) {
-      ## the fits name the treatment's column as it is named here
-      name <- paste0(if (argument != "treatment") paste0(name, "."), expr)
+    isLost <- identical(from, unknownWriter()) && length(all.vars(expr)) > 0L
+    if (is.null(promise) && isLost) {
+      text <- "the variables of '%s' in '%s' cannot be found through this call; put them in 'data'"
+      stop(sprintf(text, deparse1(expr), argument), call. = FALSE)
     }
+    isName <- is.symbol(expr) && !isDotsElement(expr)
+    name <- if (isName) as.character(expr) else paste0(".", argument)
     while (name %in% c(taken, ls(bound, all.names = TRUE))) {
       name <- paste0(name, ".")
     }
@@ -249,6 +252,7 @@ resolveForwardedDots <- function(
     })
   }
 
+  words <- c(columns, names(dbarts::dbartsPriors), names(dbarts::dbartsForests))
   ## the treatment goes first, which an offset can be written with
   positions <- which(isRead)
   for (i in positions[order(names(call)[positions] != "treatment")]) {
@@ -258,8 +262,13 @@ resolveForwardedDots <- function(
       promise <- if (isDots[i]) call[[i]]
       expr <- readFrom(expr, writers[[i]], argument, argument, promise)
       call[i] <- list(expr)
-    } else if (isListCall(expr)) {
-      ## any other expression is its value, wherever it is read
+    } else if (
+      isListCall(expr) &&
+        (any(all.names(expr) %in% words) ||
+          is.list(data) && any(names(expr) %in% equations) ||
+          readsTerm(expr, given$treatment))
+    ) {
+      ## any other is its value, wherever it is read
       for (j in seq_along(expr)[-1L]) {
         entry <- c(names(expr)[j], "")[1L]
         expr[j] <- list(readFrom(expr[[j]], writers[[i]], entry, argument))
@@ -309,12 +318,13 @@ restoreGeneratedNames <- function(fit, generated) {
 
 ## The environment that 'expr' was written in, an argument of a call made in
 ## 'env': that, or, for an element of the '...' of the function there, the one
-## that the call of this function was made in, and so on outward. Where one of
-## the functions has returned, its call is not known, and it has the packages'
-## variables alone.
-forwardingWriter <- function(expr, env) {
+## that the call of this function was made in, and so on outward. It is unknown
+## where one of the functions has returned, and where the call on record is not
+## the one that was made, as for Recall, which 'given', the true expression, tells.
+forwardingWriter <- function(expr, env, given) {
   if (!isDotsElement(expr)) {
-    return(env)
+    isMade <- identical(expr, given) || isDotsElement(given)
+    return(if (isMade) env else unknownWriter())
   }
   while (!exists("...", env, inherits = FALSE)) {
     env <- parent.env(env)
@@ -322,13 +332,26 @@ forwardingWriter <- function(expr, env) {
   frames <- sys.frames()
   at <- match(TRUE, vapply(frames, identical, NA, env))
   if (is.na(at)) {
-    return(parent.env(globalenv()))
+    return(unknownWriter())
   }
-  from <- c(globalenv(), frames)[[sys.parents()[at] + 1L]]
+  parent <- sys.parents()[at]
+  from <- if (parent %in% seq_len(at - 1L)) {
+    frames[[parent]]
+  } else {
+    ## the workspace, or an environment that is no running function's
+    outward <- lapply(seq_along(frames), function(n) {
+      do.call(parent.frame, list(n), envir = env)
+    })
+    isRunning <- function(e) any(vapply(frames, identical, NA, e))
+    c(Filter(Negate(isRunning), outward), globalenv())[[1L]]
+  }
   call <- match.call(sys.function(at), sys.call(at), FALSE, from)
   index <- as.integer(substring(as.character(expr), 3L))
-  forwardingWriter(call[["..."]][[index]], from)
+  forwardingWriter(call[["..."]][[index]], from, given)
 }
+
+## In place of an environment that is not known: the packages' functions alone
+unknownWriter <- function() parent.env(globalenv())
 
 redirectCall <- function(call, fn, ...) {
   matchedCall <- match.call()
