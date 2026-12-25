@@ -174,10 +174,9 @@ resolveForwardedDots <- function(
     writers[isBeside] <- list(environment(formula))
     isDots <- isDots & !isBeside
   }
-  generated <- list()
-  ## a name for 'expr' that reads 'from' where it was written
-  bind <- function(expr, argument, mode, read, from) {
-    force(from)
+  ## a name for 'expr' as written in 'from', or, where it is a whole argument,
+  ## for its 'promise'; what it stands for is kept beside it (columnsMadeOf)
+  bind <- function(expr, argument, mode, from, promise = NULL) {
     name <- paste0(".", argument)
     if (is.symbol(expr) && !isDotsElement(expr)) {
       ## the fits name the treatment's column as it is named here
@@ -187,10 +186,16 @@ resolveForwardedDots <- function(
       name <- paste0(name, ".")
     }
     value <- function() {
-      if (mode == "any") eval(read, from) else get(read, from, mode = mode)
+      if (!is.null(promise)) {
+        eval(promise, env)
+      } else if (mode == "any") {
+        eval(expr, from)
+      } else {
+        get(expr, from, mode = mode)
+      }
     }
     makeActiveBinding(name, value, bound)
-    generated[[name]] <<- expr
+    bound[["generated names"]][[name]] <- list(expr = expr, from = from)
     as.symbol(name)
   }
   ## 'expr' as the 'argument' it is of, or is the entry for in the list
@@ -234,11 +239,11 @@ resolveForwardedDots <- function(
         return(NULL)
       }
       if (!is.null(promise) && identical(e, whole)) {
-        return(bind(e, label, mode, promise, env))
+        return(bind(e, label, mode, writer, promise))
       }
       key <- paste(mode, deparse1(e))
       if (is.null(names[[key]])) {
-        names[[key]] <<- bind(e, label, mode, e, writer)
+        names[[key]] <<- bind(e, label, mode, writer)
       }
       names[[key]]
     })
@@ -262,6 +267,7 @@ resolveForwardedDots <- function(
       call[[i]] <- expr
     }
   }
+  generated <- lapply(bound[["generated names"]], `[[`, "expr")
   list(call = call, env = bound, written = written, generated = generated)
 }
 

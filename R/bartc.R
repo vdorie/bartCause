@@ -129,7 +129,7 @@ bartc <- function(
   madeOf <- lapply(
     c(response = "response", treatment = "treatment"),
     function(argument) {
-      columnsMadeOf(forwarded$written[[argument]], data, callingEnv)
+      columnsMadeOf(matchedCall[[argument]], data, callingEnv)
     }
   )
   ## an 'na.action' is applied here, once, for every fit and average, before the

@@ -153,12 +153,18 @@ givenArguments <- function(e) {
 
 ## The columns of 'data' that 'expr' is made of: those it names, and those it
 ## takes out of the data under another name, as in d$z or d["z"], which are
-## told from another object's by their values.
+## told from another object's by their values. A name that resolveForwardedDots
+## generated is made of what the expression it stands for is.
 columnsMadeOf <- function(expr, data, env) {
   found <- character()
   look <- function(e) {
     if (is.symbol(e)) {
-      found <<- c(found, as.character(e))
+      name <- as.character(e)
+      of <- get0("generated names", env)[[name]]
+      found <<- c(
+        found,
+        if (is.null(of)) name else columnsMadeOf(of$expr, data, of$from)
+      )
     }
     if (!is.call(e)) {
       return(invisible(NULL))

@@ -902,6 +902,19 @@ test_that("each name in a forwarded argument is read where that argument was wri
     )
   })
 
+  ## a '.' leaves out the column that a treatment is taken from, by any
+  ## spelling, out of a data frame that only its writer has
+  h2 <- function(...) w1(...)
+  environment(h2) <- list2env(list(w1 = w1), parent = globalenv())
+  ofFrame <- function(dot) {
+    own <- dat
+    treatments <- alist(own$z, own["z"], own[["z"]], 1 * (own[["z"]] == 1))
+    lapply(treatments, function(treatment) {
+      drawsOf(eval(bquote(h2(y, .(treatment), .(dot), data = own))))
+    })
+  }
+  expect_equal(ofFrame(quote(.)), ofFrame(quote(x + x2)))
+
   ## one left empty is not given
   expect_reads(h(weights = , args.rsp = ))
 
