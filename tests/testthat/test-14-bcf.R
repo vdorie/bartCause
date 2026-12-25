@@ -1124,6 +1124,15 @@ test_that("bcf reads with its formula only what the same function wrote", {
     writesWeights(y ~ x1 + x2, d, treatment = z)[parts],
     writesFormula(weights = p1)[parts]
   )
+  ## the data are read once
+  count <- 0
+  counted <- function() {
+    count <<- count + 1
+    d
+  }
+  form <- quote(bcf(y ~ x1 + x2, counted(), treatment = z))
+  eval(as.call(c(as.list(form), settings)))
+  expect_equal(count, 1)
   ## one left empty is not given
   expect_equal(writesFormula(weights = )[parts], writesFormula()[parts])
 })

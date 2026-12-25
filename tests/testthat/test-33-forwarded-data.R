@@ -792,20 +792,34 @@ test_that("each name in a forwarded argument is read where that argument was wri
 
   ## the terms of an equation of variables beside the data stay terms, as do
   ## those of one held in a variable
-  plain <- function(...) w1(...)
-  environment(plain) <- list2env(list(w1 = w1), parent = globalenv())
-  bySum <- function(form) {
+  whole <- dat
+  whole$a <- o1
+  whole$b <- p1
+  ofLocal <- function(confounders) {
     a <- o1
     b <- p1
     held <- "x + a"
-    fit <- eval(form)
+    . <- "x"
+    fit <- eval(bquote(w1(y, z, .(confounders), data = dat)))
     c(drawsOf(fit), ncol(fit$fit.rsp$varcount))
   }
-  for (confounders in alist(a + b, held)) {
-    call <- bquote(w1(y, z, .(confounders), data = dat))
-    direct <- bySum(call)
-    call[[1L]] <- quote(plain)
-    expect_equal(bySum(call), direct)
+  equations <- alist(
+    a + b,
+    a + b,
+    held,
+    x + a,
+    a + b + a,
+    a + b,
+    . + a + b,
+    .
+  )
+  for (i in c(1L, 3L, 5L, 7L)) {
+    ref <- eval(bquote(w1(y, z, .(equations[[i + 1L]]), data = whole)))
+    expect_equal(
+      ofLocal(equations[[i]]),
+      c(drawsOf(ref), ncol(ref$fit.rsp$varcount)),
+      info = deparse1(equations[[i]])
+    )
   }
 
   ## a name that another object of the call explains is read there
@@ -815,11 +829,74 @@ test_that("each name in a forwarded argument is read where that argument was wri
     offset.rsp = x * o1
   )
 
+  ## an entry that is not read with the data
+  own <- function(...) h(weights = p2, args.rsp = list(k = ...elt(1)))
+  expect_reads(own(3), weights = p2, args.rsp = list(k = 3))
+
+  ## a function is told from a variable of its name, and one written out has
+  ## its own arguments
+  scaled <- function(v) 3 * v
+  masks <- function(...) {
+    scaled <- function(v) v
+    h(...)
+  }
+  asCaller({
+    scaled <- 1
+    v <- 5
+    expect_reads(masks(offset.rsp = scaled(x) + o), offset.rsp = 3 * x + o2)
+    expect_reads(
+      masks(
+        offset.rsp = vapply(
+          x,
+          function(v, by = scaled) (v + by) * 2 + 0 * x[1],
+          0
+        )
+      ),
+      offset.rsp = 2 * (x + 1)
+    )
+  })
+
+  ## an offset is written with the treatment where both name the same one
+  tr <- z
+  onArms <- function(...) w1(y, confounders = x, data = dat, ...)
+  expect_offsets <- function(fit, direct) {
+    expect_equal(drawsOf(fit), drawsOf(direct))
+  }
+  expect_offsets(
+    onArms(offset.rsp = 2 * tr + x, treatment = tr),
+    direct(y, z, x, data = dat, offset.rsp = 2 * z + x)
+  )
+  expect_offsets(
+    onArms(
+      treatment = tr == 1,
+      offset.rsp = vapply(x, function(tr) 2 * (tr == 1) + 0 * x[1], 0)
+    ),
+    direct(y, z, x, data = dat, offset.rsp = 0 * x)
+  )
+  addsTreatment <- function(...) {
+    tr <- z
+    onArms(treatment = tr, ...)
+  }
+  asCaller({
+    tr <- o
+    expect_offsets(
+      addsTreatment(offset.rsp = tr + x),
+      direct(y, z, x, data = dat, offset.rsp = o2 + x)
+    )
+  })
+
   ## one left empty is not given
   expect_reads(h(weights = , args.rsp = ))
 
   ## a function that has returned leaves the values of what it forwards
   returned <- function(...) function() h(...)
   expect_reads(asCaller(returned(offset.rsp = o))(), offset.rsp = o2)
-  expect_error(asCaller(returned(offset.rsp = o + x))(), "not found")
+  expect_reads(returned(offset.rsp = exp(x) * pi)(), offset.rsp = exp(x) * pi)
+  assign(".forwardedOnly", o1, globalenv())
+  on.exit(rm(".forwardedOnly", envir = globalenv()))
+  expect_error(
+    returned(offset.rsp = .forwardedOnly + x)(),
+    "object '.forwardedOnly' not found",
+    fixed = TRUE
+  )
 })

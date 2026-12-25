@@ -200,9 +200,7 @@ resolveForwardedDots <- function(
     byName <- isEquation || argument %not_in% c(readWithData, "data", "formula")
     own <- c(if (argument %in% readWithData) columns, if (isEquation) ".")
     treatment <- if (
-      argument != "treatment" &&
-        (identical(writer, writers$treatment) ||
-          all(all.vars(given$treatment) %in% own))
+      argument != "treatment" && identical(writer, writers$treatment)
     ) {
       given$treatment
     }
@@ -305,8 +303,9 @@ restoreGeneratedNames <- function(fit, generated) {
 
 ## The environment that 'expr' was written in, an argument of a call made in
 ## 'env': that, or, for an element of the '...' of the function there, the one
-## that the call of this function was made in, and so on outward. It is empty
-## where one of the functions has returned, whose call is not known.
+## that the call of this function was made in, and so on outward. Where one of
+## the functions has returned, its call is not known, and it has the packages'
+## variables alone.
 forwardingWriter <- function(expr, env) {
   if (!isDotsElement(expr)) {
     return(env)
@@ -317,7 +316,7 @@ forwardingWriter <- function(expr, env) {
   frames <- sys.frames()
   at <- match(TRUE, vapply(frames, identical, NA, env))
   if (is.na(at)) {
-    return(emptyenv())
+    return(parent.env(globalenv()))
   }
   from <- c(globalenv(), frames)[[sys.parents()[at] + 1L]]
   call <- match.call(sys.function(at), sys.call(at), FALSE, from)
