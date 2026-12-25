@@ -201,7 +201,8 @@ applyNaAction <- function(action, columns, rowNames) {
   )
   ## an action can read which column is the outcome, as na.keepPredictors does
   attr(frame, "terms") <- stats::terms(outcome ~ 1)
-  kept <- action(frame)
+  ## as lm calls it, where a function sees none of the variables here
+  kept <- eval(as.call(list(action, frame)), globalenv())
   refuse <- function(...) stop("'na.action' must return ", ..., call. = FALSE)
   if (!is.data.frame(kept)) {
     refuse(
@@ -380,6 +381,16 @@ variablesOfOffsets <- function(arguments, treatment) {
   ))
 }
 
+## Stops where something an 'na.action' was not given has to be put on the rows
+## it returned, and nothing tells them.
+stopRowsUnknown <- function() {
+  stop(
+    "cannot tell which rows 'na.action' returned; it should keep the row ",
+    "names and not repeat rows",
+    call. = FALSE
+  )
+}
+
 ## The 'call' and the 'env' to read it in, with the 'variables' of an analysis
 ## (modelColumns and argumentColumns, the outcome first) put through 'action' on
 ## the rows that 'subset' keeps. Where it only leaves rows out, 'subset' is the
@@ -427,9 +438,12 @@ callAfterNaAction <- function(
   if (isOwn) {
     ## a function may sort the rows, and what an offset reads goes with them
     variables <- c(variables, variablesOfOffsets(variables, treatment))
-    exprs <- lapply(variables, `[[`, "expr")
+    ## each once, beside an argument that is the same variable
     isArgument <- !vapply(lapply(variables, `[[`, "path"), is.null, NA)
-    variables <- variables[isArgument | !duplicated(exprs)]
+    exprs <- lapply(variables, `[[`, "expr")
+    isFirst <- isArgument
+    isFirst[!isArgument] <- !duplicated(exprs[!isArgument])
+    variables <- variables[isFirst]
   }
   values <- lapply(variables, function(variable) {
     tryCatch(evalAhead(variable$expr, data, env), error = function(e) NULL)
@@ -494,11 +508,7 @@ callAfterNaAction <- function(
   }
 
   if (is.null(at) && any(vapply(values, isOpaque, NA))) {
-    stop(
-      "cannot tell which rows 'na.action' returned; it should keep the row ",
-      "names",
-      call. = FALSE
-    )
+    stopRowsUnknown()
   }
   from <- if (is.null(at)) rep_len(NA_integer_, result$count) else rows[at]
   newValues <- lapply(seq_along(values), function(i) {
@@ -567,10 +577,15 @@ withRowsReturned <- function(
 
   env <- new.env(parent = result$env)
   read <- unlist(lapply(c(list(call), exprs), all.vars))
+  ## also those that an 'na.action' was not shown, as one that a function written
+  ## out in an offset reads
+  isLost <- FALSE
   for (name in setdiff(read, names(data))) {
     value <- get0(name, result$env)
     if (!is.null(value) && !identical(rowsOfValue(value, n, from), value)) {
       env[[name]] <- rowsOfValue(value, n, from)
+      isLost <- isLost ||
+        anyNA(from) && !any(vapply(exprs, readsTerm, NA, as.name(name)))
     }
   }
   newData <- rowsOfValue(data, n, from)
@@ -597,18 +612,33 @@ withRowsReturned <- function(
     }
     name
   }
-  observed <- NULL
   swaps <- offsets <- read <- list()
   ## the variables go first, then the treatment and last the arguments, since
   ## what reads any of them names it as it then is
   isSymbol <- vapply(exprs, is.symbol, NA) & !isArgument
   for (i in order(!isSymbol, !isTreatment, isArgument)) {
     expr <- exprs[[i]]
+    isBoth <- !isTreatment[i] &&
+      !isTRUE(variables[[i]]$isObserved) &&
+      readsTerm(expr, treatment)
     value <- newValues[[i]]
-    name <- variables[[i]]$name
-    is <- tryCatch(evalAhead(expr, newData, env), error = function(e) NULL)
+    now <- swapTerms(expr, swaps)
+    is <- tryCatch(evalAhead(now, newData, env), error = function(e) NULL)
+    if (isArgument[i]) {
+      call[[variables[[i]]$path]] <- now
+    }
     ## one number for every row is that of the data as they then are
     if (NROW(value) != length(from) || isSameValue(is, value)) {
+      next
+    }
+    if (isBoth) {
+      offsets[[length(offsets) + 1L]] <- list(
+        variable = variables[[i]],
+        expr = now,
+        is = is,
+        value = value,
+        was = rowsOfValue(values[[i]], n, from)
+      )
       next
     }
     if (isSymbol[i] && !isDotsElement(expr)) {
@@ -620,6 +650,7 @@ withRowsReturned <- function(
       }
       next
     }
+    name <- variables[[i]]$name
     if (isTreatment[i] && is.call(expr)) {
       ## the fits without a data frame name a treatment for its expression
       attr(value, "written") <- expr
@@ -635,32 +666,6 @@ withRowsReturned <- function(
     if (isTreatment[i]) {
       newTreatment <- to
     } else if (
-      !isTRUE(variables[[i]]$isObserved) && readsTerm(expr, treatment)
-    ) {
-      ## its value at the treatment a row did not get is read again
-      if (!is.numeric(value) && !is.logical(value) || !is.null(dim(value))) {
-        stop(
-          "'na.action' changes ",
-          variables[[i]]$label,
-          ", which uses the treatment, so its value is needed at both ",
-          "treatments; change the data before the call instead",
-          call. = FALSE
-        )
-      }
-      if (is.null(observed)) {
-        observed <- as.symbol(bind(".treatment", z))
-      }
-      expr <- swapTerms(
-        expr,
-        c(list(list(from = treatment, to = newTreatment)), swaps)
-      )
-      to <- bquote(ifelse(.(newTreatment) == .(observed), .(to), .(expr)))
-      if (isArgument[i]) {
-        offsets[[variables[[i]]$label]] <- to
-      }
-      ## no new row has a value that was returned
-      read[c(name, as.character(observed))] <- c(NA_real_, -1)
-    } else if (
       is.language(expr) &&
         !(is.data.frame(data) &&
           holdsTrainingRows(expr, names(data), length(from), env))
@@ -670,29 +675,15 @@ withRowsReturned <- function(
     if (isArgument[i]) {
       call[[variables[[i]]$path]] <- to
     } else {
-      swaps[[length(swaps) + 1L]] <- list(from = exprs[[i]], to = to)
+      swaps[[length(swaps) + 1L]] <- list(from = expr, to = to)
     }
+  }
+  ofTreatment <- offsetTreatment(newTreatment, z, seq_along(from))
+  for (offset in offsets) {
+    refuseOffsetReturned(offset, ofTreatment, newData, env, from, isLost)
   }
   if (!is.null(data)) {
     call[["data"]] <- as.symbol(bind("data", newData))
-  }
-
-  ofOffsets <- offsetTreatment(newTreatment, z, seq_along(from))
-  for (label in names(offsets)) {
-    other <- evalOffsetAtOther(offsets[[label]], ofOffsets, newData, env)
-    other <- is.na(other) & !is.na(z)
-    if (any(other)) {
-      stop(
-        label,
-        " uses the treatment, so its value is needed at both treatments, and ",
-        "'na.action' fills it in at only one. It is still missing at ",
-        listRows(if (anyNA(from)) which(other) else from[other]),
-        "; fill in the variables it uses in the data, or leave the ",
-        if (sum(other) == 1L) "row" else "rows",
-        " out",
-        call. = FALSE
-      )
-    }
   }
 
   swapIn <- function(given) {
@@ -720,6 +711,73 @@ withRowsReturned <- function(
   }
   result$isChanged <- TRUE
   result
+}
+
+## Stops where the 'value' that an 'na.action' returned of a variable written with
+## the treatment, as an offset is, cannot be computed from the variables that it
+## returned. It is needed at both 'treatment's (offsetTreatment), so it is 'expr'
+## that is read, which gives 'is', and the two must agree wherever the row was
+## not missing it: 'was' is the value there before, of the rows 'from'. 'isLost'
+## says that 'expr' reads something that nothing tells the rows of.
+refuseOffsetReturned <- function(offset, treatment, data, env, from, isLost) {
+  is <- offset$is
+  value <- offset$value
+  isMissing <- function(x) rowSums(is.na(as.matrix(x))) > 0
+  listed <- function(rows) {
+    listRows(if (anyNA(from)) which(rows) else from[rows])
+  }
+  computed <- paste0(
+    offset$variable$label,
+    " uses the treatment, so it is computed at both treatments from the ",
+    "variables that 'na.action' returned. "
+  )
+  isComputed <- NROW(is) == length(from) && identical(dim(is), dim(value))
+  if (isComputed) {
+    missing <- isMissing(is) & !isMissing(value)
+    if (!is.null(offset$variable$path)) {
+      other <- evalOffsetAtOther(offset$expr, treatment, data, env)
+      missing <- missing | isMissing(other) & !is.na(treatment$z)
+    }
+    if (any(missing) && isLost) {
+      stopRowsUnknown()
+    }
+    if (any(missing)) {
+      stop(
+        computed,
+        "It is missing at ",
+        listed(missing),
+        "; fill in the variables it uses, or leave the ",
+        if (sum(missing) == 1L) "row" else "rows",
+        " out",
+        call. = FALSE
+      )
+    }
+  }
+  differs <- if (!isComputed) {
+    rep_len(TRUE, length(from))
+  } else if (is.numeric(value) && is.numeric(is)) {
+    apart <- abs(value - is)
+    largest <- max(abs(value), abs(is), na.rm = TRUE)
+    rowSums(as.matrix(apart > sqrt(.Machine$double.eps) * largest)) > 0
+  } else {
+    rowSums(as.matrix(as.character(value) != as.character(is))) > 0
+  }
+  ## a missing value among them is one that was not returned
+  differs <- (is.na(differs) | differs) &
+    !isMissing(if (anyNA(from)) value else offset$was)
+  if (any(differs)) {
+    stop(
+      computed,
+      "At ",
+      listed(differs),
+      " that is not the value it returned for ",
+      offset$variable$label,
+      "; change the data before the call instead, or write ",
+      offset$variable$label,
+      " with columns of the data",
+      call. = FALSE
+    )
+  }
 }
 
 ## 'e' with each expression in it that 'swaps' has, a list of an expression
@@ -821,6 +879,7 @@ withNaActionApplied <- function(
   columns <- modelColumns(
     c(outcome, modelVariables(ofResponse, env, TRUE))
   )
+  columns[1L] <- isObserved(columns[1L])
   arguments <- c(
     isObserved(argumentColumns(call[["weights"]], "weights")),
     isObserved(argumentColumns(call[["weights.rsp"]], "weights.rsp")),
@@ -874,8 +933,10 @@ withNaActionApplied <- function(
   )
   if (!is.null(scores) && !is.null(result$count) && is.null(result$scores)) {
     result$scores <- if (!is.null(onRows)) {
-      at <- result$at
-      rowsOfColumn(onRows, if (is.null(at)) rep_len(NA, result$count) else at)
+      if (is.null(result$at)) {
+        stopRowsUnknown()
+      }
+      rowsOfColumn(onRows, result$at)
     } else if (NROW(scores) == result$count) {
       scores
     } else {

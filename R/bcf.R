@@ -962,12 +962,14 @@ withNaActionAppliedToBCF <- function(call, env, outcome) {
   }
   outcome <- structure(list(outcome), names = variableLabel(outcome, "data"))
   isObserved <- function(columns) lapply(columns, c, isObserved = TRUE)
+  columns <- modelColumns(c(outcome, modelVariables(call, env, TRUE)))
+  columns[1L] <- isObserved(columns[1L])
   callAfterNaAction(
     action,
     call,
     env,
     c(
-      modelColumns(c(outcome, modelVariables(call, env, TRUE))),
+      columns,
       isObserved(argumentColumns(call[["p.score"]], "p.score")),
       isObserved(argumentColumns(call[["weights"]], "weights")),
       argumentColumns(call[["offset"]], "offset")

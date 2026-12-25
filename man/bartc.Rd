@@ -627,9 +627,10 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
 
   Something the function is not given, such as scores that are not used in the
   fit or a sparse matrix, is matched to the rows returned by their row names.
-  So the function should keep the row names, and should not put them back on
-  rows it has sorted. Without them the rows are taken to be all of them, in
-  order, if no value that was there has changed; otherwise the call stops.
+  So the function should keep the row names, not put them back on rows it has
+  sorted or left out, and not repeat rows. Without the names the rows are taken
+  to be all of them, in order, if no value that was there has changed; otherwise
+  the call stops.
 
   The data frame has a column for each variable the analysis uses: the
   response, the treatment, the confounders, the variables of the
@@ -644,8 +645,9 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   or data frame of confounders gives one column for each of its own. An
   \code{offset.rsp} that uses the treatment is needed at both treatments, and a
   function gives its value at one. So a function of your own is also given the
-  variables the offset uses, and the other value is computed from what it
-  returns for them. If that is missing the call stops.
+  variables the offset uses, and both values are computed from what it returns
+  for them. The call stops if one is missing, or if the function changed a value
+  of the offset itself to something else.
 
   \code{summary} prints the number of rows used and the number left out, and
   \code{\link[stats]{na.action}} of the fit gives which they are. R's option

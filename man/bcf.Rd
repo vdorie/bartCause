@@ -259,12 +259,14 @@ bcf(formula, data, subset, weights, offset,
   }
   A function can also be given by its name. It is called once, and what it
   returns is fit, as in \code{\link{lm}}. It must return a data frame with the
-  columns it is given. It should keep the row names, and should not put them back
-  on rows it has sorted: a sparse matrix is matched to the rows by them. The
-  columns \code{(weights)}, \code{(offset)} and \code{(p.score)} have the values
-  of those arguments, and a function of your own is also given the variables that
-  an offset or a score written with the treatment uses. R's option
-  \code{na.action} is not read.
+  columns it is given. It should keep the row names, not put them back on rows it
+  has sorted or left out, and not repeat rows: a sparse matrix is matched to the
+  rows by them. The columns \code{(weights)}, \code{(offset)} and
+  \code{(p.score)} have the values of those arguments. A function of your own is
+  also given the variables that an offset written with the treatment uses. The
+  offset is then computed at both treatments from what the function returns for
+  them. The call stops if one is missing, or if the function changed a value of
+  the offset itself to something else. R's option \code{na.action} is not read.
 
   \code{fitted} returns posterior means and \code{extract} the draws. The types
   are:
