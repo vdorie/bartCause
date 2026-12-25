@@ -645,9 +645,9 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   or data frame of confounders gives one column for each of its own. An
   \code{offset.rsp} that uses the treatment is needed at both treatments, and a
   function gives its value at one. So a function of your own is also given the
-  variables the offset uses, and both values are computed from what it returns
-  for them. The call stops if one is missing, or if the function changed a value
-  of the offset itself to something else.
+  variables the offset uses. If it changes one of them, both values are computed
+  from the rows it returns. The call stops if one is missing, or if the function
+  changed a value of the offset itself to something else.
 
   \code{summary} prints the number of rows used and the number left out, and
   \code{\link[stats]{na.action}} of the fit gives which they are. R's option
