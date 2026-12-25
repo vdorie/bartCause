@@ -215,10 +215,7 @@ responseCategories <- function(y) {
 
 ## The response as the user wrote it, for a message: the expression forwarded
 ## through dots as it was written, and "y" for one with no written form.
-responseLabel <- function(response, written = list()) {
-  if (!is.null(written[["response"]])) {
-    response <- written[["response"]]
-  }
+responseLabel <- function(response) {
   if (isDotsElement(response)) {
     return("y")
   }
@@ -307,11 +304,11 @@ categoryResponseCall <- function(
   matchedCall,
   args.rsp,
   env,
-  written = list(),
+  written,
   stan4bart = FALSE
 ) {
   result <- list(call = matchedCall, env = env)
-  name <- responseLabel(matchedCall[["response"]], written)
+  name <- responseLabel(written[["response"]])
   whole <- responseAsWritten(matchedCall, env)
   if (NCOL(whole) > 1L) {
     stop(
@@ -376,8 +373,7 @@ categoryResponseCall <- function(
     result[c("call", "env")] <- responseCodedInData(
       matchedCall,
       env,
-      as.numeric(whole == categories[[2L]]),
-      written
+      as.numeric(whole == categories[[2L]])
     )
     result
   }
@@ -457,7 +453,7 @@ categoryResponseCall <- function(
 ## expression by make.names), else a variable in a new frame of the
 ## environment. A 'subset' that reads a variable the coding replaces is read
 ## first, on the response as given. Returns the call and the environment.
-responseCodedInData <- function(matchedCall, env, coded, written = list()) {
+responseCodedInData <- function(matchedCall, env, coded) {
   data <- if (!is.null(matchedCall[["data"]])) {
     eval(matchedCall[["data"]], env)
   } else {
@@ -465,22 +461,13 @@ responseCodedInData <- function(matchedCall, env, coded, written = list()) {
   }
   byRow <- !is.null(data) && is.list(data) && length(coded) == NROW(data)
   response <- matchedCall[["response"]]
-  ## a response forwarded through dots is read as ..1, which no binding of
-  ## that name can replace: it is named as it was written
-  label <- if (isDotsElement(response) && !is.null(written[["response"]])) {
-    written[["response"]]
+  name <- if (is.symbol(response)) {
+    as.character(response)
   } else {
-    response
-  }
-  name <- if (isDotsElement(label)) {
-    "response"
-  } else if (is.symbol(label)) {
-    as.character(label)
-  } else {
-    make.names(paste0(deparse(label), collapse = ""))
+    make.names(paste0(deparse(response), collapse = ""))
   }
   taken <- c(all.vars(matchedCall), if (byRow) names(data))
-  while (!is.symbol(label) && name %in% taken) {
+  while (!is.symbol(response) && name %in% taken) {
     name <- paste0(name, "_")
   }
   taken <- c(taken, name)
@@ -494,7 +481,7 @@ responseCodedInData <- function(matchedCall, env, coded, written = list()) {
   call <- matchedCall
   codedEnv <- new.env(parent = env)
   if (
-    is.symbol(label) &&
+    is.symbol(response) &&
       !is.null(call[["subset"]]) &&
       name %in% all.vars(call[["subset"]])
   ) {

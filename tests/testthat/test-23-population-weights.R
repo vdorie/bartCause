@@ -1771,7 +1771,7 @@ test_that("a treatment that is not binary, or has a missing value, is refused on
       label = method
     )
   }
-  ## a dots placeholder is not written as code
+  ## one that a function forwards is written as the caller has it
   noData <- function(...) bartc(..., method.trt = "none", verbose = FALSE)
   message <- tryCatch(
     noData(tdata$y, tdata$zc, tdata[, c("x1", "x2")]),
@@ -1779,7 +1779,7 @@ test_that("a treatment that is not binary, or has a missing value, is refused on
   )
   expect_match(
     message,
-    "write factor(the treatment, levels = c(\"treat\", \"ctl\"))",
+    "write factor(tdata$zc, levels = c(\"treat\", \"ctl\"))",
     fixed = TRUE
   )
   expect_false(grepl("..", message, fixed = TRUE))

@@ -361,7 +361,7 @@ treatmentCoded <- function(z, used = levels(z)) {
 ## environment, and only where a level is dropped. A 'subset' that reads a
 ## variable the coding replaces is read first, on the treatment as given. NULL
 ## for any other treatment. The call's levels are the two in use.
-treatmentCodedInData <- function(matchedCall, env, written = list()) {
+treatmentCodedInData <- function(matchedCall, env) {
   z <- tryCatch(
     {
       data <- if (!is.null(matchedCall[["data"]])) {
@@ -395,21 +395,12 @@ treatmentCodedInData <- function(matchedCall, env, written = list()) {
   if (byRow) {
     taken <- c(names(data), taken)
   }
-  ## a treatment forwarded through dots is read as ..2, which no binding of
-  ## that name can replace: it is named as it was written
-  label <- if (isDotsElement(treatment) && !is.null(written[["treatment"]])) {
-    written[["treatment"]]
+  name <- if (is.symbol(treatment)) {
+    as.character(treatment)
   } else {
-    treatment
+    make.names(paste0(deparse(treatment), collapse = ""))
   }
-  name <- if (isDotsElement(label)) {
-    "treatment"
-  } else if (is.symbol(label)) {
-    as.character(label)
-  } else {
-    make.names(paste0(deparse(label), collapse = ""))
-  }
-  while (!is.symbol(label) && name %in% taken) {
+  while (!is.symbol(treatment) && name %in% taken) {
     name <- paste0(name, "_")
   }
   taken <- c(taken, name)
@@ -423,7 +414,7 @@ treatmentCodedInData <- function(matchedCall, env, written = list()) {
   result$env <- new.env(parent = env)
   ## the subset as the treatment was given, held under a name of its own
   if (
-    is.symbol(label) &&
+    is.symbol(treatment) &&
       !is.null(matchedCall[["subset"]]) &&
       name %in% all.vars(matchedCall[["subset"]])
   ) {
@@ -672,10 +663,10 @@ refuseScoresMissing <- function(scores, method.rsp) {
 ## Refuses a treatment that is not binary, over the rows 'subset' keeps, before
 ## any propensity model is fit or given scores are used. Returns it there, as
 ## treatmentOnRowsKept does.
-stopIfTreatmentNotBinary <- function(matchedCall, env) {
+stopIfTreatmentNotBinary <- function(matchedCall, env, written) {
   z <- treatmentOnRowsKept(matchedCall, env)
   if (!is.null(z) && !treatmentIsBinary(z)) {
-    stop(treatmentMessage(z, matchedCall[["treatment"]]), call. = FALSE)
+    stop(treatmentMessage(z, written), call. = FALSE)
   }
   invisible(z)
 }

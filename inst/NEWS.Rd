@@ -690,12 +690,16 @@
             reaches the fit as written, and once. A list written out with an
             entry that is not named is refused, as one held in a variable is.
       \item \code{confounders} or \code{parametric}, given to \code{bartc}
-            or in \code{args.rsp} or \code{args.trt}, that names a column of
+            or in \code{args.rsp} or \code{args.trt}, that is a column of
             \code{data} is that column, as in \code{lm}. Where the workspace
             had a variable of the same name holding an equation, such as
             \code{f <- "x1 + x2"}, that equation was fit instead, without a
-            message. An equation held in a variable is still read where
-            \code{data} has no column of its name.
+            message. So is any expression with the name of a column in it read
+            with the data: \code{paste("x1", v, sep = " + ")} or
+            \code{equations[[k]]} no longer gives an equation where
+            \code{data} has a column \code{v} or \code{k}. An equation held in
+            a variable, or made by an expression, is still read where
+            \code{data} has no column of a name in it.
       \item \code{subset = NULL} keeps every row, as in \code{lm}. It
             stopped with \dQuote{subscript out of bounds}.
       \item \code{subset} written as an expression of the columns of

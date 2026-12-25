@@ -704,3 +704,122 @@ test_that("a list for args.rsp or args.trt written in a forwarded call is read a
     fixed = TRUE
   )
 })
+
+test_that("each name in a forwarded argument is read where that argument was written", {
+  dat <- good
+  y <- dat$y
+  z <- dat$z
+  x <- dat$x
+  x2 <- dat$x2
+  set.seed(5)
+  o1 <- rnorm(60L)
+  o2 <- rnorm(60L)
+  p1 <- runif(60L)
+  p2 <- 1 + 3 * runif(60L)
+  ## what the variables of the functions below are named, elsewhere
+  o <- rnorm(60L)
+  w <- runif(60L)
+  h <- function(...) w1(y, z, x, data = dat, ...)
+  drawsOf <- function(fit) {
+    fit <- suppressMessages(fit)
+    list(
+      extract(fit, "mu.1", sample = "all"),
+      extract(fit, "mu.0", sample = "all"),
+      fit$p.score
+    )
+  }
+  expect_reads <- function(fit, ...) expect_equal(drawsOf(fit), drawsOf(h(...)))
+  asCaller <- function(expr) {
+    o <- o2
+    w <- p2
+    eval(substitute(expr))
+  }
+
+  ## two arguments of the same text from two functions
+  addsList <- function(...) {
+    o <- o1
+    h(args.rsp = list(offset = o), ...)
+  }
+  expect_reads(
+    asCaller(addsList(args.trt = list(offset = o))),
+    args.rsp = list(offset = o1),
+    args.trt = list(offset = o2)
+  )
+  addsWeights <- function(...) {
+    w <- p1
+    w1(y, z, x, data = dat, weights = w, ...)
+  }
+  expect_reads(
+    asCaller(addsWeights(weights.rsp = w)),
+    weights = p1,
+    weights.rsp = p2
+  )
+  addsOffset <- function(...) {
+    o <- o1
+    w1(y, z, x, data = dat, offset.trt = o, ...)
+  }
+  expect_reads(
+    asCaller(addsOffset(offset.rsp = o)),
+    offset.trt = o1,
+    offset.rsp = o2
+  )
+
+  ## the dots of the function that wrote it
+  for (own in alist(
+    function(...) h(weights = p2, args.rsp = list(offset = ..1)),
+    function(...) h(weights = p2, args.rsp = list(offset = ...elt(1))),
+    function(...) h(weights = p2, offset.rsp = ..1)
+  )) {
+    expect_reads(eval(own)(o1), weights = p2, offset.rsp = o1)
+  }
+  own <- function(...) h(weights = p2, offset.rsp = ..1 + x)
+  expect_reads(own(o1), weights = p2, offset.rsp = o1 + x)
+
+  ## one that is not there is not taken from the function between
+  holds <- function(...) {
+    onlyHere <- o1
+    w1(y, z, x, data = dat, ...)
+  }
+  for (call in alist(
+    holds(offset.rsp = onlyHere),
+    holds(offset.rsp = onlyHere + x),
+    holds(args.rsp = list(offset = onlyHere)),
+    holds(args.rsp = list(n.samples = onlyHere)),
+    holds(args.rsp = list(confounders = x + onlyHere))
+  )) {
+    expect_error(eval(call), "object 'onlyHere' not found", fixed = TRUE)
+  }
+
+  ## the terms of an equation of variables beside the data stay terms, as do
+  ## those of one held in a variable
+  plain <- function(...) w1(...)
+  environment(plain) <- list2env(list(w1 = w1), parent = globalenv())
+  bySum <- function(form) {
+    a <- o1
+    b <- p1
+    held <- "x + a"
+    fit <- eval(form)
+    c(drawsOf(fit), ncol(fit$fit.rsp$varcount))
+  }
+  for (confounders in alist(a + b, held)) {
+    call <- bquote(w1(y, z, .(confounders), data = dat))
+    direct <- bySum(call)
+    call[[1L]] <- quote(plain)
+    expect_equal(bySum(call), direct)
+  }
+
+  ## a name that another object of the call explains is read there
+  other <- list(o = o1)
+  expect_reads(
+    asCaller(h(args.rsp = list(offset = x * with(other, o)))),
+    offset.rsp = x * o1
+  )
+
+  ## one left empty is not given
+  expect_reads(h(weights = , args.rsp = ))
+
+  ## a function that has returned leaves the values of what it forwards
+  returned <- function(...) function() h(...)
+  expect_reads(asCaller(returned(offset.rsp = o))(), offset.rsp = o2)
+  expect_error(asCaller(returned(offset.rsp = o + x))(), "not found")
+})

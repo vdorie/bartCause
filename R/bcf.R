@@ -742,24 +742,23 @@ bcf <- function(
 
   ## an argument that came through a function's '...' is read as if it had been
   ## written here
-  forwarded <- resolveForwardedDots(matchedCall, callingEnv)
+  priorEnv <- callingEnv
+  readsBeside <- usesFormula && !is.null(environment(formula))
+  forwarded <- resolveForwardedDots(
+    matchedCall,
+    callingEnv,
+    dataValue,
+    if (readsBeside) formula
+  )
   matchedCall <- written <- forwarded$call
+  written[names(forwarded$written)] <- forwarded$written
   callingEnv <- forwarded$env
-  for (argument in names(forwarded$written)) {
-    written[argument] <- forwarded$written[argument]
-  }
-  ## as in lm, a formula's variables, and those of the arguments read with them,
-  ## that are not in data are read where the formula was made
-  if (usesFormula && !is.null(environment(formula))) {
-    readWithFormula <- c("subset", "weights", "offset", "treatment", "p.score")
-    for (argument in intersect(readWithFormula, names(written))) {
-      matchedCall[argument] <- written[argument]
-    }
+  if (readsBeside) {
+    ## the two that lm too reads where the call is
     matchedCall$data <- dataValue
-    action <- eval(matchedCall$na.action, callingEnv)
-    named <- naActionToApply(action, callingEnv)
+    action <- eval(matchedCall$na.action, priorEnv)
+    named <- naActionToApply(action, priorEnv)
     matchedCall$na.action <- if (is.null(named)) action else named
-    callingEnv <- environment(formula)
   }
 
   if (usesFormula && is.list(dataValue)) {
@@ -927,7 +926,7 @@ bcf <- function(
   fitArgs <- list(
     dbartsDataCall = dbartsDataCall,
     evalEnv = fitEnv,
-    priorEnv = forwarded$env,
+    priorEnv = priorEnv,
     z = z,
     treatmentName = name.trt,
     p.scoreName = name.p.score,

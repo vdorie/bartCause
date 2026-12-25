@@ -63,7 +63,7 @@ refuseOffsetTerms <- function(call, env, written) {
     expr <- call[[name]]
     if (!is.null(call[["data"]])) {
       expr <- equationAhead(expr, eval(call[["data"]], env), env)
-    } else if (is.symbol(expr) && !isDotsElement(expr)) {
+    } else if (is.symbol(expr)) {
       ## without data the fits evaluate it, once: that of a function's argument
       ## is as it was written
       expr <- eval(call("substitute", expr), env)
@@ -125,8 +125,7 @@ offsetTreatment <- function(expr, z, rows) {
 evalOffset <- function(expr, treatment, z, data, env) {
   data <- as.list(data)
   name <- treatment
-  ## no variable can be given the name ..1
-  if (!is.symbol(treatment) || isDotsElement(treatment)) {
+  if (!is.symbol(treatment)) {
     name <- quote(.offset.treatment)
     expr <- swapTerms(expr, list(list(from = treatment, to = name)))
   }

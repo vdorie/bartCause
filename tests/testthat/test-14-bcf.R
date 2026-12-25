@@ -1072,6 +1072,62 @@ test_that("bcf reads what is not in data where the formula was made, as lm does"
   fitsOf(c("y", "x", "z"))
 })
 
+test_that("bcf reads with its formula only what the same function wrote", {
+  d <- linearFrame
+  z <- d$z
+  o1 <- d$x3
+  p1 <- exp(d$x3)
+  settings <- list(
+    n.trees = 5L,
+    n.trees.treatment = 5L,
+    n.samples = 3L,
+    n.burn = 2L,
+    n.chains = 1L,
+    n.threads = 1L,
+    verbose = FALSE,
+    seed = 11L
+  )
+  ## the function that writes the formula, and one that writes the rest
+  writesFormula <- function(...) {
+    o <- 0
+    w <- 1
+    eval(bquote(
+      bcf(y ~ x1 + x2, d, treatment = z, ..., ..(settings)),
+      splice = TRUE
+    ))
+  }
+  writesWeights <- function(...) {
+    w <- p1
+    eval(bquote(bcf(..., weights = w, ..(settings)), splice = TRUE))
+  }
+  parts <- c("mu.hat.obs", "mu.hat.cf")
+  o <- rev(o1)
+  w <- rev(p1)
+  asCaller <- function(expr) {
+    o <- o1
+    w <- p1
+    eval(substitute(expr))[parts]
+  }
+  expect_equal(
+    asCaller(writesFormula(offset = o)),
+    writesFormula(offset = o1)[parts]
+  )
+  expect_equal(
+    asCaller(writesFormula(offset = o * z)),
+    writesFormula(offset = o1 * z)[parts]
+  )
+  expect_equal(
+    asCaller(writesFormula(weights = w)),
+    writesFormula(weights = p1)[parts]
+  )
+  expect_equal(
+    writesWeights(y ~ x1 + x2, d, treatment = z)[parts],
+    writesFormula(weights = p1)[parts]
+  )
+  ## one left empty is not given
+  expect_equal(writesFormula(weights = )[parts], writesFormula()[parts])
+})
+
 test_that("extract keeps a length-1 chain margin at one chain and none when combined (dec-A79)", {
   n.obs <- nrow(linearFrame)
   set.seed(102)

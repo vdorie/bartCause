@@ -86,9 +86,8 @@ bartc <- function(
 
   givenCall <- if (keepCall) matchedCall else NULL
   if (keepCall) {
-    for (argument in names(forwarded$written)) {
-      givenCall[argument] <- forwarded$written[argument]
-    }
+    arguments <- intersect(names(forwarded$written), names(givenCall))
+    givenCall[arguments] <- forwarded$written[arguments]
   }
   ## the calls built below read the head's formals: bartc's own, whatever name
   ## the caller reached it by
@@ -130,12 +129,7 @@ bartc <- function(
   madeOf <- lapply(
     c(response = "response", treatment = "treatment"),
     function(argument) {
-      written <- forwarded$written[[argument]]
-      columnsMadeOf(
-        if (is.null(written)) matchedCall[[argument]] else written,
-        data,
-        callingEnv
-      )
+      columnsMadeOf(forwarded$written[[argument]], data, callingEnv)
     }
   )
   ## an 'na.action' is applied here, once, for every fit and average, before the
@@ -158,11 +152,7 @@ bartc <- function(
   ## every route and sampler reads the same numbers; its levels are kept for
   ## predict to code newdata by
   treatmentVars <- treatmentVariables(matchedCall[["treatment"]])
-  codedTreatment <- treatmentCodedInData(
-    matchedCall,
-    callingEnv,
-    forwarded$written
-  )
+  codedTreatment <- treatmentCodedInData(matchedCall, callingEnv)
   if (!is.null(codedTreatment)) {
     matchedCall <- codedTreatment$call
     callingEnv <- codedTreatment$env
@@ -431,7 +421,11 @@ bartc <- function(
   ## the treatment is checked over the rows subset keeps, on every route: the
   ## propensity fits would read it, and with none or given scores the response
   ## fit would read any numbers as a treatment
-  z <- stopIfTreatmentNotBinary(matchedCall, callingEnv)
+  z <- stopIfTreatmentNotBinary(
+    matchedCall,
+    callingEnv,
+    forwarded$written[["treatment"]]
+  )
   ## bcf refuses a parametric equation itself
   if (method.rsp != "bcf") {
     stopIfParametricMissing(

@@ -799,39 +799,51 @@ refuseOffsetReturned <- function(
 }
 
 ## 'e' with each expression in it that 'swaps' has, a list of an expression
-## ('from') and what is read in its place ('to') each, replaced. The name of a
-## function called is replaced by a swap that 'isFunction' alone. That right of $
-## or @, and an argument of a function written out in 'e', are no variables, and
-## stay.
+## ('from') and what is read in its place ('to') each, replaced.
 swapTerms <- function(e, swaps) {
-  for (swap in swaps) {
-    if (!isTRUE(swap$isFunction) && identical(e, swap$from)) {
-      return(swap$to)
+  mapTerms(e, function(e, hidden, mode) {
+    for (swap in swaps) {
+      if (
+        mode == "any" &&
+          identical(e, swap$from) &&
+          !any(all.vars(e) %in% hidden)
+      ) {
+        return(swap$to)
+      }
     }
-    if (
-      isTRUE(swap$isFunction) && is.call(e) && identical(e[[1L]], swap$from)
-    ) {
-      e[[1L]] <- swap$to
-    }
+  })
+}
+
+## 'e' with each expression in it, from the outside in, replaced by what 'swap'
+## gives for it, NULL for none. That is also given the arguments of a function
+## written out around it, which are 'hidden', and "function" as the mode of the
+## name of a function called. What is right of $ or @ is no variable, and stays.
+mapTerms <- function(e, swap, hidden = character()) {
+  value <- swap(e, hidden, "any")
+  if (!is.null(value)) {
+    return(value)
   }
   if (!is.call(e)) {
     return(e)
   }
-  parts <- if (is.call(e[[1L]])) seq_along(e) else seq_along(e)[-1L]
-  if (identical(e[[1L]], quote(`function`))) {
-    own <- e[[2L]]
-    isOwn <- function(swap) any(all.vars(swap$from) %in% names(own))
-    swaps <- Filter(Negate(isOwn), swaps)
-    ## the defaults, as the arguments of a call
-    defaults <- swapTerms(as.call(c(quote(list), as.list(own))), swaps)
-    e[2L] <- list(as.pairlist(as.list(defaults)[-1L]))
+  head <- e[[1L]]
+  parts <- if (is.call(head)) seq_along(e) else seq_along(e)[-1L]
+  if (is.symbol(head) && !is.null(value <- swap(head, hidden, "function"))) {
+    e[[1L]] <- value
+  }
+  if (identical(head, quote(`function`))) {
+    own <- as.list(e[[2L]])
+    hidden <- c(hidden, names(own))
+    hasDefault <- !vapply(own, identical, NA, quote(expr = ))
+    own[hasDefault] <- lapply(own[hasDefault], mapTerms, swap, hidden)
+    e[2L] <- list(as.pairlist(own))
     parts <- 3L
-  } else if (is.symbol(e[[1L]]) && as.character(e[[1L]]) %in% c("$", "@")) {
+  } else if (is.symbol(head) && as.character(head) %in% c("$", "@")) {
     parts <- 2L
   }
   for (i in parts) {
     if (!identical(e[[i]], quote(expr = ))) {
-      e[i] <- list(swapTerms(e[[i]], swaps))
+      e[i] <- list(mapTerms(e[[i]], swap, hidden))
     }
   }
   e

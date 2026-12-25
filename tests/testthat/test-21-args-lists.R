@@ -233,6 +233,28 @@ test_that("an equation held in a variable gives way to a column of its name", {
   }
 })
 
+test_that("telling a column from a held equation takes no random numbers", {
+  d <- formData
+  d$held <- rnorm(n)
+  drawsWith <- function(held) {
+    set.seed(9)
+    call <- quote(bartc(
+      y,
+      z,
+      {
+        runif(1)
+        held
+      },
+      data = d,
+      method.trt = "glm"
+    ))
+    fitted <- eval(as.call(c(as.list(call), small)))
+    list(extract(fitted, "mu.obs"), runif(1))
+  }
+  ## a number is not read twice, and a string is
+  expect_equal(drawsWith("x2"), drawsWith(rnorm(n)))
+})
+
 test_that("the weights of a glm propensity model hide no variable of a held equation", {
   d <- formData[c("y", "z", "x1")]
   w <- formData$x2
