@@ -44,6 +44,15 @@ weightedCATE <- function(fit, w, rows = rep(TRUE, length(fit$trt))) {
   as.vector(icate[, rows, drop = FALSE] %*% (w[rows] / sum(w[rows])))
 }
 
+## the cut of the "sd" common support rule that removes about 'share' of 'rows',
+## read from the draws of a fit made without the rule, so that a refit or the
+## same call under the rule removes some rows and keeps some at any seed
+cutRemoving <- function(fit, rows, share = 0.5) {
+  most <- tapply(fit$sd.obs, fit$trt > 0, max)
+  above <- (fit$sd.cf - most[as.character(fit$trt > 0)]) / sd(fit$sd.obs)
+  unname(quantile(above[rows], 1 - share))
+}
+
 test_that("population weights set the average, and the response model is fit without them", {
   fit <- pwFit(weights = w)
   expect_length(fit$data.rsp@weights, 0L)
@@ -344,8 +353,11 @@ test_that("the ATT and ATC average over their own rows' weights", {
   expect_equal(fitted(f, "cate"), hand)
   expect_equal(summary(f, target = "cate")$estimates$estimate, hand)
   expect_equal(summary(f, target = "pate")$estimates$estimate, hand)
-  ## 3.324 before, the weights normalized over every row
-  expect_equal(hand, 2.734, tolerance = 5e-4)
+  ## the data's own weighted effect on the treated; weights normalized over
+  ## every row would give 1.22 times the estimate
+  ate <- 1 + 2 * (x > 0)
+  expect_equal(hand, sum((w * ate)[z == 1]) / sum(w[z == 1]), tolerance = 0.1)
+  expect_gt(mean(w[z == 1]) / mean(w), 1.2)
 
   fit <- pwFit(weights = w, estimand = "atc")
   expect_equal(
@@ -364,11 +376,13 @@ test_that("summary's conditional average reads the weights", {
 })
 
 test_that("common support cuts the weights with the rows", {
+  uncut <- pwFit(weights = w, estimand = "att")
+  cut <- cutRemoving(uncut, pwData$z == 1)
   fit <- pwFit(
     weights = w,
     estimand = "att",
     commonSup.rule = "sd",
-    commonSup.cut = -1
+    commonSup.cut = cut
   )
   expect_true(any(!fit$commonSup.sub & pwData$z == 1))
   rows <- fit$commonSup.sub & pwData$z == 1
@@ -385,11 +399,7 @@ test_that("common support cuts the weights with the rows", {
     "of the population weight; the estimate describes"
   )
   ## refit reaches the same
-  refitted <- refit(
-    pwFit(weights = w, estimand = "att"),
-    commonSup.rule = "sd",
-    commonSup.cut = -1
-  )
+  refitted <- refit(uncut, commonSup.rule = "sd", commonSup.cut = cut)
   expect_equal(fitted(refitted, "cate"), mean(cate))
 })
 
@@ -841,11 +851,12 @@ test_that("summary prints the weights' effective sample size", {
   fit <- pwFit(weights = w)
   expect_equal(summary(fit)$n.eff, sum(pwData$w)^2 / sum(pwData$w^2))
   ## over the rows the estimand averages, those a common support rule cut out
+  cut <- cutRemoving(pwFit(weights = w, estimand = "att"), pwData$z == 1)
   fit <- pwFit(
     weights = w,
     estimand = "att",
     commonSup.rule = "sd",
-    commonSup.cut = -1
+    commonSup.cut = cut
   )
   rows <- pwData$z == 1 & fit$commonSup.sub
   expect_true(any(pwData$z == 1 & !fit$commonSup.sub))
@@ -1108,10 +1119,14 @@ test_that("an estimate that the weights and treatment leave no weight is refused
 test_that("a common support rule that leaves no weight refuses at the end of the fit, before returning", {
   message <- "the population weights are 0 on every row the estimate averages over"
   for (method in c("bart", "bcf", "p.weight")) {
+    cut <- cutRemoving(
+      pwFit(estimand = "att", method.rsp = method),
+      pwData$z == 1
+    )
     base <- pwFit(
       estimand = "att",
       commonSup.rule = "sd",
-      commonSup.cut = -1,
+      commonSup.cut = cut,
       method.rsp = method
     )
     cutTreated <- pwData$z == 1 & !base$commonSup.sub
@@ -1122,7 +1137,7 @@ test_that("a common support rule that leaves no weight refuses at the end of the
         weights = onlyCut,
         estimand = "att",
         commonSup.rule = "sd",
-        commonSup.cut = -1,
+        commonSup.cut = cut,
         method.rsp = method
       ),
       message,
@@ -1202,8 +1217,21 @@ test_that("a grouped summary gives each group its own n, effective sample size a
 
   ## under a common support rule: n counts the rows averaged and is never negative, and the table of rows
   ## cut carries each group's share of its weight cut
-  anyCut <- FALSE
   for (estimand in c("ate", "att", "atc")) {
+    rows <- switch(
+      estimand,
+      ate = rep(TRUE, nrow(gdata)),
+      att = gdata$z == 1,
+      atc = gdata$z == 0
+    )
+    uncut <- pwFit(
+      data = gdata,
+      estimand = estimand,
+      group.by = grp,
+      group.effects = TRUE,
+      use.ranef = FALSE
+    )
+    cut <- cutRemoving(uncut, rows, 0.25)
     fit <- pwFit(
       weights = w,
       data = gdata,
@@ -1212,17 +1240,11 @@ test_that("a grouped summary gives each group its own n, effective sample size a
       group.effects = TRUE,
       use.ranef = FALSE,
       commonSup.rule = "sd",
-      commonSup.cut = -1
+      commonSup.cut = cut
     )
     expect_warning(s <- summary(fit), NA, label = estimand)
-    rows <- switch(
-      estimand,
-      ate = rep(TRUE, nrow(gdata)),
-      att = gdata$z == 1,
-      atc = gdata$z == 0
-    )
     kept <- rows & fit$commonSup.sub
-    anyCut <- anyCut || any(rows & !fit$commonSup.sub)
+    expect_true(any(rows & !fit$commonSup.sub), label = estimand)
     for (level in levels(grp)) {
       expect_equal(
         s$estimates[level, "n"],
@@ -1251,8 +1273,14 @@ test_that("a grouped summary gives each group its own n, effective sample size a
     )
     expect_output(print(s), "Estimates fit from")
   }
-  expect_true(anyCut)
   ## unweighted: n also counts the rows averaged
+  uncut <- pwFit(
+    data = gdata,
+    estimand = "att",
+    group.by = grp,
+    group.effects = TRUE,
+    use.ranef = FALSE
+  )
   fit <- pwFit(
     data = gdata,
     estimand = "att",
@@ -1260,8 +1288,9 @@ test_that("a grouped summary gives each group its own n, effective sample size a
     group.effects = TRUE,
     use.ranef = FALSE,
     commonSup.rule = "sd",
-    commonSup.cut = -1
+    commonSup.cut = cutRemoving(uncut, gdata$z == 1, 0.25)
   )
+  expect_true(any(gdata$z == 1 & !fit$commonSup.sub))
   expect_warning(s <- summary(fit), NA)
   expect_equal(
     unname(s$estimates$n),
