@@ -778,7 +778,19 @@ test_that("each name in a forwarded argument is read where that argument was wri
   ## one that is not there is not taken from the function between
   holds <- function(...) {
     onlyHere <- o1
-    w1(y, z, x, data = dat, ...)
+    bartc(
+      y,
+      z,
+      x,
+      data = dat,
+      ...,
+      verbose = FALSE,
+      n.burn = 5L,
+      n.trees = 5L,
+      n.chains = 1L,
+      n.threads = 1L,
+      method.trt = "glm"
+    )
   }
   for (call in alist(
     holds(offset.rsp = onlyHere),
@@ -787,7 +799,12 @@ test_that("each name in a forwarded argument is read where that argument was wri
     holds(args.rsp = list(n.samples = onlyHere)),
     holds(args.rsp = list(confounders = x + onlyHere))
   )) {
-    expect_error(eval(call), "object 'onlyHere' not found", fixed = TRUE)
+    expect_error(
+      eval(call),
+      "object 'onlyHere' not found",
+      fixed = TRUE,
+      info = deparse1(call)
+    )
   }
 
   ## the terms of an equation of variables beside the data stay terms, as do
