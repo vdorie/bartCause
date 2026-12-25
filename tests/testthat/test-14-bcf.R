@@ -888,11 +888,7 @@ test_that("tau.interactions resolves by bare name, including through a wrapper's
 
   # a bare call written inside bcf()'s own arguments has to survive an extra
   # frame of '...' forwarding, recovered the way dbarts's own '..N' handling
-  # does for a wrapper that just passes its dots through. 'treatment' is
-  # forwarded the same way, so it needs an object in scope rather than a
-  # column name resolved against 'data' - unrelated to interactions/blocks,
-  # just how bcf()'s own column resolution reads a forwarded argument.
-  z <- linearFrame$z
+  # does for a wrapper that just passes its dots through
   wrapper <- function(...) bcf(...)
   fit.wrapped <- wrapper(
     y ~ x1 + x2 + x3,
@@ -909,17 +905,7 @@ test_that("tau.interactions resolves by bare name, including through a wrapper's
     seed = 11L
   )
   expect_true(inherits(fit.wrapped, "bartBCF"))
-  # dimnames differ here: bcf()'s own column-naming falls back to a dots
-  # position ('..N') rather than 'z' when 'treatment' arrives forwarded,
-  # unrelated to interactions/blocks resolution - only the values matter
-  dropDimnames <- function(x) {
-    dimnames(x) <- NULL
-    x
-  }
-  expect_equal(
-    lapply(fit.wrapped$varcount, dropDimnames),
-    lapply(fit$varcount, dropDimnames)
-  )
+  expect_equal(fit.wrapped$varcount, fit$varcount)
 
   # the constraint genuinely reaches dbarts's own validation, rather than
   # being silently dropped
@@ -938,6 +924,60 @@ test_that("tau.interactions resolves by bare name, including through a wrapper's
     ),
     "max.order"
   )
+})
+
+test_that("bcf reads what a function's dots forward as it was written", {
+  d <- linearFrame
+  through <- function(...) bcf(...)
+  deeper <- function(...) through(...)
+  trt <- d$z
+  off <- d$x2
+  keep <- d$x1 > -1
+  k <- 2
+  x <- as.matrix(d[c("x1", "x2")])
+  settings <- list(
+    n.trees = 5L,
+    n.trees.treatment = 5L,
+    n.samples = 3L,
+    n.burn = 2L,
+    n.chains = 1L,
+    n.threads = 1L,
+    verbose = FALSE,
+    seed = 11L
+  )
+  parts <- c("forests", "mu.hat.obs", "mu.hat.cf", "varcount", "name.trt")
+  forms <- alist(
+    bcf(y ~ x1, d, treatment = z),
+    bcf(y ~ ., d, treatment = z),
+    bcf(y ~ x1, d, treatment = trt),
+    bcf(y ~ x1, d, treatment = z, offset = k * z + off + x2),
+    bcf(
+      y ~ x1,
+      d,
+      subset = keep & x2 < k,
+      treatment = trt,
+      weights = exp(x2 / k),
+      p.score = plogis(x2 / k),
+      offset = k * trt + x2
+    ),
+    bcf(y ~ x1, d, treatment = z, na.action = function(d) {
+      d[rev(seq_len(nrow(d))), ]
+    }),
+    bcf(x, d$y, subset = keep, treatment = trt, offset = k * trt + off)
+  )
+  for (form in forms) {
+    direct <- eval(as.call(c(as.list(form), settings)))
+    for (fn in c("through", "deeper")) {
+      form[[1L]] <- as.name(fn)
+      expect_silent(fit <- eval(as.call(c(as.list(form), settings))))
+      expect_equal(fit[parts], direct[parts], info = deparse1(form))
+    }
+    ## the call is kept as written, so that it can be updated
+    expect_identical(fit$call$treatment, form$treatment)
+    if (is.null(form$na.action)) {
+      expect_equal(update(fit)$mu.hat.obs, fit$mu.hat.obs)
+    }
+  }
 })
 
 test_that("extract keeps a length-1 chain margin at one chain and none when combined (dec-A79)", {

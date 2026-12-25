@@ -62,7 +62,7 @@ refuseOffsetTerms <- function(call, env, written) {
   for (name in intersect(c("confounders", "parametric"), names(call))) {
     expr <- call[[name]]
     if (!is.null(call[["data"]])) {
-      expr <- equationAhead(expr, env)
+      expr <- equationAhead(expr, eval(call[["data"]], env), env)
     } else if (is.symbol(expr) && !isDotsElement(expr)) {
       ## without data the fits evaluate it, once: that of a function's argument
       ## is as it was written
@@ -197,11 +197,18 @@ checkedOffset <- function(
       }
     )
   }
+  ## a matrix of one column is its vector, as in lm, and scale(x) is one
+  if (is.numeric(value) && NCOL(value) == 1L) {
+    value <- as.vector(value)
+  }
   if (!is.numeric(value) || !is.null(dim(value))) {
     stop(
       label,
       " must be one number or a numeric vector with one value for each row",
       ofNew,
+      if (is.matrix(value) && ncol(value) > 1L) {
+        paste0(", not a matrix of ", ncol(value), " columns")
+      },
       if (isList && grepl(".rsp'", label, fixed = TRUE)) {
         paste0(
           "; an offset for each part of a family = \"hurdle.lognormal\" fit is ",

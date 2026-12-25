@@ -139,7 +139,11 @@ resolveForwardedDots <- function(call, env) {
     "weights.rsp",
     "offset.rsp",
     "offset.trt",
-    "group.by"
+    "group.by",
+    ## of bcf
+    "formula",
+    "p.score",
+    "offset"
   )
   isDots <- vapply(
     as.list(call)[-1L],
@@ -167,7 +171,10 @@ resolveForwardedDots <- function(call, env) {
   ## those of the forwarded ones are
   taken <- c(columns, unlist(lapply(given, all.vars)), all.vars(call))
   written <- generated <- list()
-  for (i in which(isDots) + 1L) {
+  ## the treatment goes first, which an offset can be written with
+  positions <- which(isDots) + 1L
+  positions <- positions[order(names(call)[positions] != "treatment")]
+  for (i in positions) {
     index <- as.integer(substring(as.character(call[[i]]), 3L))
     if (index > length(given)) {
       next
@@ -178,7 +185,8 @@ resolveForwardedDots <- function(call, env) {
     ownNames <- columns
     ## an offset written with the treatment names it as the call then does
     if (
-      argument == "offset.rsp" &&
+      argument %in%
+        c("offset.rsp", "offset") &&
         is.language(written$treatment) &&
         readsTerm(expr, written$treatment)
     ) {

@@ -106,6 +106,17 @@ bartc <- function(
   data <- if (!is.null(matchedCall[["data"]])) {
     eval(matchedCall[["data"]], callingEnv)
   }
+  ## a subset of NULL keeps every row, as in lm
+  subsetGiven <- matchedCall[["subset"]]
+  if (is.symbol(subsetGiven)) {
+    subsetGiven <- tryCatch(
+      eval(subsetGiven, data, callingEnv),
+      error = function(e) subsetGiven
+    )
+  }
+  if ("subset" %in% names(matchedCall) && is.null(subsetGiven)) {
+    matchedCall[["subset"]] <- NULL
+  }
   ## a data frame of one column is its column, which a model frame can hold
   z <- tryCatch(
     evalAhead(matchedCall[["treatment"]], data, callingEnv),

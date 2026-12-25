@@ -57,9 +57,47 @@ getGroupBy <- function(data, subset, group.by) {
   as.factor(group.by)
 }
 
-## The equation that 'expr' gives (parametricEquation), read ahead of the fits:
-## they are left the random numbers and the warnings of its evaluation.
-equationAhead <- function(expr, env) {
+## The equation that 'expr', an argument as written, gives: its 'value' in 'env'
+## where that is an expression or a string of one, as a variable can hold, else
+## 'expr' itself. The columns of 'data' come first, as in lm: where 'expr' has
+## another value with them than in 'env', it reads one, and is itself a term.
+equationOf <- function(expr, data, env, value) {
+  if (is.null(expr) || !is.language(value) && !is.character(value)) {
+    return(expr)
+  }
+  if (any(all.vars(expr) %in% names(data))) {
+    ofColumns <- withSeedKept(tryCatch(
+      suppressWarnings(eval(expr, data, env)),
+      error = function(e) NULL
+    ))
+    if (!identical(ofColumns, value)) {
+      return(expr)
+    }
+  }
+  if (is.character(value)) str2lang(value) else value
+}
+
+## 'call', the matched call of the function whose frame is 'frame', with its
+## equations read (equationOf); 'env' is where the call was written.
+withEquationsRead <- function(call, frame, env) {
+  for (argument in c("confounders", "parametric")) {
+    if (is.null(call[[argument]])) {
+      next
+    }
+    value <- tryCatch(
+      get(argument, frame),
+      error = function(e) NULL,
+      warning = function(w) NULL
+    )
+    call[[argument]] <- equationOf(call[[argument]], frame$data, env, value)
+  }
+  call
+}
+
+## The equation that 'expr' gives (equationOf), read ahead of the fits: they are
+## left the random numbers and the warnings of its evaluation. It is 'expr'
+## where a string is no equation, which is the fits' to report.
+equationAhead <- function(expr, data, env) {
   if (is.null(expr) || "." %in% all.vars(expr)) {
     return(expr)
   }
@@ -68,25 +106,21 @@ equationAhead <- function(expr, env) {
   }
   ## a symbol can be an argument of the caller's, which is evaluated once
   value <- if (is.symbol(expr)) read() else withSeedKept(read())
-  if (is.language(value)) {
-    value
-  } else if (is.character(value) && length(value) == 1L) {
-    tryCatch(str2lang(value), error = function(e) expr)
-  } else {
-    expr
-  }
+  tryCatch(equationOf(expr, data, env, value), error = function(e) expr)
 }
 
 ## The names that the expressions of 'call' read, those of an equation held in a
 ## variable or written as a string included. A column that a fit adds to a copy
 ## of the data takes none of them: it would be read in the place of a variable
-## of the caller's that is not in the data. What 'except' names is not read.
+## of the caller's that is not in the data. One that gives way to a column of its
+## name is not told apart, which costs a longer name alone. What 'except' names is
+## not read.
 namesRead <- function(call, env, except = character()) {
   for (argument in intersect(except, names(call))) {
     call[[argument]] <- NULL
   }
   equations <- lapply(c("confounders", "parametric"), function(argument) {
-    all.vars(equationAhead(call[[argument]], env))
+    all.vars(equationAhead(call[[argument]], NULL, env))
   })
   unique(c(all.vars(call), unlist(equations)))
 }
@@ -195,7 +229,7 @@ withDotWrittenOut <- function(call, env, madeOf, treatment = character()) {
     return(call)
   }
   for (argument in c("confounders", "parametric")) {
-    expr <- equationAhead(call[[argument]], env)
+    expr <- equationAhead(call[[argument]], eval(call[["data"]], env), env)
     if (!is.language(expr) || "." %not_in% all.vars(expr)) {
       next
     }
@@ -308,32 +342,11 @@ getTreatmentDataCall <- function(
   use.lmer
 ) {
   matchedCall <- match.call()
-  tryResult <- tryCatch(
-    confounders.literal <- confounders,
-    error = function(e) e,
-    warning = function(w) w
+  matchedCall <- withEquationsRead(
+    matchedCall,
+    environment(),
+    parent.frame(1L)
   )
-  if (!inherits(tryResult, "error") && !inherits(tryResult, "warning")) {
-    if (is.language(confounders.literal)) {
-      matchedCall$confounders <- confounders.literal
-    } else if (is.character(confounders.literal)) {
-      matchedCall$confounders <- str2lang(confounders.literal)
-    }
-  }
-  if (!is.null(matchedCall[["parametric"]])) {
-    tryResult <- tryCatch(
-      parametric.literal <- parametric,
-      error = function(e) e,
-      warning = function(w) w
-    )
-    if (!inherits(tryResult, "error") && !inherits(tryResult, "warning")) {
-      if (is.language(parametric.literal)) {
-        matchedCall$parametric <- parametric.literal
-      } else if (is.character(parametric.literal)) {
-        matchedCall$parametric <- str2lang(parametric.literal)
-      }
-    }
-  }
 
   groupIsPresent <- !is.null(matchedCall[["group.by"]])
 
@@ -395,32 +408,11 @@ getResponseDataCall <- function(
 ) {
   matchedCall <- match.call()
   groupIsPresent <- !is.null(matchedCall[["group.by"]])
-  tryResult <- tryCatch(
-    confounders.literal <- confounders,
-    error = function(e) e,
-    warning = function(w) w
+  matchedCall <- withEquationsRead(
+    matchedCall,
+    environment(),
+    parent.frame(1L)
   )
-  if (!inherits(tryResult, "error") && !inherits(tryResult, "warning")) {
-    if (is.language(confounders.literal)) {
-      matchedCall$confounders <- confounders.literal
-    } else if (is.character(confounders.literal)) {
-      matchedCall$confounders <- str2lang(confounders.literal)
-    }
-  }
-  if (!is.null(matchedCall[["parametric"]])) {
-    tryResult <- tryCatch(
-      parametric.literal <- parametric,
-      error = function(e) e,
-      warning = function(w) w
-    )
-    if (!inherits(tryResult, "error") && !inherits(tryResult, "warning")) {
-      if (is.language(parametric.literal)) {
-        matchedCall$parametric <- parametric.literal
-      } else if (is.character(parametric.literal)) {
-        matchedCall$parametric <- str2lang(parametric.literal)
-      }
-    }
-  }
 
   if (is.null(matchedCall$p.score)) {
     evalEnv <- parent.frame(1L)
@@ -1389,7 +1381,7 @@ withoutBars <- function(e) {
 ## The variables that a call of a fit names for its model, as expressions named
 ## for a message; a '.' stands for the other columns of data
 modelVariables <- function(call, env, outcome) {
-  data <- if (!is.null(call[["data"]])) eval(call[["data"]], env)
+  allData <- data <- if (!is.null(call[["data"]])) eval(call[["data"]], env)
   if (is.data.frame(data)) {
     madeOf <- lapply(
       list(call[["response"]], call[["treatment"]]),
@@ -1410,7 +1402,7 @@ modelVariables <- function(call, env, outcome) {
     structure(exprs, names = labels)
   }
   ofEquations <- lapply(names(equations), function(argument) {
-    expr <- parametricEquation(equations[[argument]], env)
+    expr <- parametricEquation(equations[[argument]], allData, env)
     if (!is.language(expr)) {
       return(labeled(list(expr), argument))
     }

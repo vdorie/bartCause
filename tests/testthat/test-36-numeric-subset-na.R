@@ -106,3 +106,47 @@ test_that("given scores and a subset reach a fit with a parametric part written 
   expect_equal(length(fit$trt), 40L)
   expect_equal(fit$p.score, ps)
 })
+
+test_that("a subset of NULL keeps every row, as lm's does", {
+  none <- NULL
+  d <- nsData
+  draws <- function(...) {
+    fit <- bartc(
+      ...,
+      method.trt = method.trt,
+      verbose = FALSE,
+      seed = 5L,
+      n.samples = 15L,
+      n.burn = 15L,
+      n.trees = 10L,
+      n.chains = 1L,
+      n.threads = 1L
+    )
+    list(fit$trt, extract(fit, "cate"))
+  }
+  y <- d$y
+  z <- d$z
+  x1 <- d$x1
+  for (method.trt in c("glm", "bart", "none")) {
+    all <- draws(y, z, x1, data = d)
+    expect_silent(
+      written <- draws(
+        y,
+        z,
+        x1,
+        data = d,
+        subset = NULL
+      )
+    )
+    expect_equal(written, all)
+    expect_equal(
+      draws(y, z, x1, data = d, subset = none),
+      all
+    )
+  }
+  expect_silent(written <- draws(y, z, x1, subset = NULL))
+  expect_equal(written, draws(y, z, x1))
+  ## a column named as a variable that is NULL is the column
+  d$none <- d$x1 > 0
+  expect_equal(draws(y, z, x1, data = d, subset = none)[[1L]], z[x1 > 0])
+})

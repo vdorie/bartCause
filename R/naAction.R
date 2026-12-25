@@ -698,7 +698,7 @@ withChangedVariables <- function(
     for (name in intersect(names(given), c(equations, columns))) {
       expr <- given[[name]]
       if (name %in% equations) {
-        expr <- equationAhead(expr, env)
+        expr <- equationAhead(expr, newData, env)
       }
       given[name] <- list(swapTerms(expr, swaps))
     }

@@ -739,6 +739,15 @@ bcf <- function(
     )
   }
 
+  ## an argument that came through a function's '...' is read as if it had been
+  ## written here
+  forwarded <- resolveForwardedDots(matchedCall, callingEnv)
+  matchedCall <- written <- forwarded$call
+  callingEnv <- forwarded$env
+  for (argument in names(forwarded$written)) {
+    written[argument] <- forwarded$written[argument]
+  }
+
   if (usesFormula && is.list(dataValue)) {
     formula[[length(formula)]] <- dotWrittenOut(
       formula[[length(formula)]],
@@ -758,7 +767,6 @@ bcf <- function(
   } else {
     names(asBartc)[names(asBartc) == "data"] <- "response"
   }
-  written <- matchedCall
   naAnswer <- withNaActionAppliedToBCF(
     asBartc,
     callingEnv,

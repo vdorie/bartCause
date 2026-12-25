@@ -200,14 +200,19 @@ argsListFamily <- function(argsExpr, args) {
 }
 
 ## A name for a variable that the fits read by name, taken by no column of data
-## and by no variable the call names.
+## and by no variable the call or its equations name.
 uniqueName <- function(stem, matchedCall, env) {
   data <- if (!is.null(matchedCall[["data"]])) {
     eval(matchedCall[["data"]], env)
   } else {
     NULL
   }
-  taken <- c(names(data), all.vars(matchedCall))
+  ## without data the equations are values, and are not read ahead of the fits
+  taken <- if (is.null(data)) {
+    all.vars(matchedCall)
+  } else {
+    c(names(data), namesRead(matchedCall, env))
+  }
   name <- stem
   while (name %in% taken) {
     name <- paste0(name, stem)
@@ -845,9 +850,8 @@ fittedGroupLevels <- function(fit) {
   unlist(lapply(fit$reTrms$flist, levels), use.names = FALSE)
 }
 
-## The parametric equation 'expr' as the fits read it: a value it evaluates to
-## outside data, an expression or a string of one, else the expression itself.
-parametricEquation <- function(expr, env) {
+## The parametric equation 'expr' as the fits read it (equationOf)
+parametricEquation <- function(expr, data, env) {
   if (is.null(expr)) {
     return(NULL)
   }
@@ -856,13 +860,7 @@ parametricEquation <- function(expr, env) {
     error = function(e) NULL,
     warning = function(w) NULL
   )
-  if (is.language(value)) {
-    return(value)
-  }
-  if (is.character(value) && length(value) == 1L) {
-    return(tryCatch(str2lang(value), error = function(e) expr))
-  }
-  expr
+  tryCatch(equationOf(expr, data, env, value), error = function(e) expr)
 }
 
 ## The variables of a treatment expression that a parametric equation would
@@ -951,7 +949,11 @@ withoutTreatmentTerms <- function(expr, treatment) {
 ## model's without the terms that read the treatment, the model's response;
 ## the call as it is where the equation reads no treatment.
 withPropensityEquation <- function(call, env, treatment) {
-  expr <- parametricEquation(call[["parametric"]], env)
+  expr <- parametricEquation(
+    call[["parametric"]],
+    eval(call[["data"]], env),
+    env
+  )
   kept <- withoutTreatmentTerms(expr, treatment)
   if (identical(kept, expr)) {
     return(call)
@@ -1001,12 +1003,12 @@ missingCounts <- function(exprs, matchedCall, env) {
 ## read. An equation held in a variable or written as a string is read as the
 ## call builders read it. Without a data frame it is a value, not an equation.
 parametricCovariates <- function(matchedCall, env) {
-  expr <- parametricEquation(matchedCall[["parametric"]], env)
-  if (is.null(expr)) {
-    return(list())
-  }
   data <- if (!is.null(matchedCall[["data"]])) {
     eval(matchedCall[["data"]], env)
+  }
+  expr <- parametricEquation(matchedCall[["parametric"]], data, env)
+  if (is.null(expr)) {
+    return(list())
   }
   if (!is.data.frame(data)) {
     return(structure(list(expr), names = variableLabel(expr, "parametric")))

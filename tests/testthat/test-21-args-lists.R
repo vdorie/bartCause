@@ -142,3 +142,106 @@ test_that("a forest constraint in a list for args.rsp with method.rsp = 'bcf' is
     "interactions"
   )
 })
+
+test_that("an equation held in a variable gives way to a column of its name", {
+  d <- formData
+  d$held <- rnorm(n)
+  d$gap <- replace(d$x1, 1:3, NA)
+  draws <- function(held, arguments) {
+    call <- as.call(c(
+      quote(bartCause::bartc),
+      utils::modifyList(
+        c(alist(y, z, confounders = x1, data = d, method.trt = "glm"), small),
+        c(arguments, list(seed = 1L))
+      )
+    ))
+    env <- list2env(c(list(d = d), held))
+    fitted <- eval(call, env)
+    list(
+      extract(fitted, "mu.obs", sample = "all"),
+      extract(fitted, "mu.cf", sample = "all"),
+      fitted$p.score
+    )
+  }
+  forms <- list(
+    alist(confounders = held),
+    alist(args.trt = list(confounders = held)),
+    alist(args.rsp = list(confounders = held)),
+    alist(confounders = held, method.trt = "bart"),
+    alist(confounders = held, method.rsp = "bcf"),
+    alist(confounders = held, na.action = na.omit),
+    alist(confounders = held, na.action = function(d) {
+      d[rev(seq_len(nrow(d))), ]
+    }),
+    alist(confounders = held, na.action = function(d) {
+      d$y <- d$y / 2
+      d
+    }),
+    alist(confounders = held + x2)
+  )
+  if (requireNamespace("stan4bart", quietly = TRUE)) {
+    forms <- c(
+      forms,
+      list(
+        alist(parametric = held),
+        alist(args.trt = list(parametric = held)),
+        alist(args.rsp = list(parametric = held))
+      )
+    )
+  }
+  for (form in forms) {
+    ofColumn <- draws(NULL, form)
+    for (held in list(
+      "x2",
+      "z + gap",
+      ".",
+      "offset(x2)",
+      "no equation",
+      quote(x2),
+      ~x2,
+      rnorm(n)
+    )) {
+      expect_equal(
+        draws(list(held = held), form),
+        ofColumn,
+        info = paste(deparse1(form), deparse1(held))
+      )
+    }
+  }
+  ## where there is none, the equation is read, as is one that is only quoted
+  written <- draws(NULL, alist(confounders = x1 + x2))
+  names(d)[names(d) == "held"] <- "other"
+  for (held in list("x1 + x2", quote(x1 + x2))) {
+    expect_equal(draws(list(held = held), alist(confounders = held)), written)
+  }
+  for (form in alist(
+    quote(x1 + x2),
+    "x1 + x2",
+    paste(c("x1", "x2"), collapse = "+"),
+    held$x1
+  )) {
+    arguments <- list(confounders = form)
+    expect_equal(draws(list(held = list(x1 = "x1 + x2")), arguments), written)
+  }
+})
+
+test_that("the weights of a glm propensity model hide no variable of a held equation", {
+  d <- formData[c("y", "z", "x1")]
+  w <- formData$x2
+  held <- "x1 + w"
+  scores <- function(confounders) {
+    eval(bquote(
+      bartc(
+        y,
+        z,
+        .(confounders),
+        data = d,
+        weights = exp(x1),
+        method.trt = "glm",
+        ..(small)
+      ),
+      splice = TRUE
+    ))$p.score
+  }
+  expect_equal(scores(quote(held)), scores(quote(x1 + w)))
+})

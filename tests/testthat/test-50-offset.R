@@ -693,6 +693,141 @@ test_that("an offset without a number for each row stops, naming the argument", 
   ))))
 })
 
+test_that("a matrix of one column is read as its vector, and one of two stops", {
+  centered <- as.vector(scale(offData$o))
+  forms <- alist(
+    bartc(y, z, x1, data = offData, offset.rsp = given),
+    bartc(y, z, x1, data = offData, args.rsp = list(offset = given)),
+    bartc(y, z, x1, data = offData, offset.trt = given),
+    bartc(y, z, x1, data = offData, method.trt = "glm", offset.trt = given),
+    bartc(y, z, x1, data = offData, offset.rsp = given, na.action = na.omit),
+    bartc(y, z, x1, data = offData, method.rsp = "bcf", offset.rsp = given),
+    bcf(y ~ x1, offData, treatment = z, offset = given)
+  )
+  with <- function(form, given) {
+    do.call(substitute, list(form, list(given = given)))
+  }
+  for (form in forms) {
+    offSame(with(form, quote(scale(o))), with(form, quote(centered)))
+    expect_error(
+      offFit(with(form, quote(cbind(o, x1)))),
+      "one value for each row, not a matrix of 2 columns",
+      fixed = TRUE
+    )
+  }
+  ## the treatment in it is still changed for the other one
+  offSame(
+    with(forms[[1L]], quote(as.matrix(2 * z + o))),
+    with(forms[[1L]], quote(2 * z + o))
+  )
+  hurdle <- quote(bartc(
+    amount,
+    z,
+    x1,
+    data = offData,
+    family = "hurdle.lognormal",
+    args.rsp = list(offset = list(zero = given, positive = o / 4))
+  ))
+  offSame(with(hurdle, quote(scale(o))), with(hurdle, quote(centered)))
+
+  new <- offData[c(5, 9, 30), ]
+  for (offset in alist(NULL, o)) {
+    form <- with(forms[[1L]], offset)
+    fit <- offFit(form, keepTrees = TRUE)
+    expect_equal(
+      predict(fit, new, type = "mu.1", offset = as.matrix(new$x2)),
+      predict(fit, new, type = "mu.1", offset = new$x2)
+    )
+    expect_error(
+      predict(fit, new, offset = cbind(new$x2, 1)),
+      "each row of 'newdata', not a matrix of 2 columns",
+      fixed = TRUE
+    )
+  }
+})
+
+test_that("a treatment's level in no row modeled is not an offset's other treatment", {
+  d <- offData
+  d$low <- rep_len(c(TRUE, FALSE, FALSE), offN)
+  levels <- c("low", "control", "drug")
+  d$three <- factor(ifelse(d$low, "low", d$zc), levels)
+  d$two <- factor(d$zc, c("control", "low", "drug"))
+  for (method.rsp in c("bart", "bcf")) {
+    offSame(
+      quote(bartc(
+        y,
+        three,
+        x1,
+        data = d,
+        subset = !low,
+        offset.rsp = 2 * (three == "drug") + o
+      )),
+      quote(bartc(
+        y,
+        z,
+        x1,
+        data = d,
+        subset = !low,
+        offset.rsp = 2 * z + o
+      )),
+      method.rsp = method.rsp
+    )
+    offSame(
+      quote(bartc(y, two, x1, data = d, offset.rsp = 2 * (two == "drug") + o)),
+      quote(bartc(y, z, x1, data = d, offset.rsp = 2 * z + o)),
+      method.rsp = method.rsp
+    )
+  }
+})
+
+test_that("bcf checks and changes the treatment and the offset on the rows of subset", {
+  d <- offData
+  rownames(d) <- paste0("r", seq_len(offN))
+  keep <- d$x2 > -0.5
+  cut <- d[keep, ]
+  d$z[!keep] <- 2
+  d$o[!keep] <- c(NA, Inf)
+  as <- quote(bcf(y ~ x1, cut, treatment = z, offset = 2 * z + o))
+  for (rows in alist(keep, which(keep), -which(!keep), rownames(d)[keep])) {
+    form <- quote(bcf(y ~ x1, d, treatment = z, offset = 2 * z + o))
+    form$subset <- rows
+    offSame(form, as)
+  }
+  d$o[which(keep)[3L]] <- NA
+  expect_error(
+    offFit(form),
+    paste0("'offset' is missing at row ", which(keep)[3L]),
+    fixed = TRUE
+  )
+})
+
+test_that("an offset that a function forwards without data reads its variables where it was written", {
+  through <- function(...) {
+    o <- k <- "the function's own"
+    bartc(...)
+  }
+  deeper <- function(...) through(...)
+  y <- offData$y
+  x <- as.matrix(offData["x1"])
+  trt <- offData$z
+  o <- offData$o
+  k <- 2
+  forms <- alist(
+    bartc(y, trt, x, offset.rsp = k * trt + o),
+    bartc(y, trt, x, offset.rsp = k * trt + o, method.rsp = "bcf"),
+    bartc(y, trt, x, offset.rsp = k * trt + o, subset = o > -k),
+    bartc(y, trt == 1, x, offset.rsp = k * (trt == 1) + o),
+    bartc(y, trt, x, offset.trt = o / k)
+  )
+  for (form in forms) {
+    for (fn in c("through", "deeper")) {
+      through.form <- form
+      through.form[[1L]] <- as.name(fn)
+      offSame(through.form, form)
+    }
+  }
+})
+
 test_that("an offset that has no value at the other treatment stops", {
   ## where the treatment is in it, a row needs both
   d <- offData
