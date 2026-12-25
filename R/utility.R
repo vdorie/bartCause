@@ -124,9 +124,11 @@ isDotsElement <- function(expr) {
 ## and the other variables in it are bound from the function that wrote it.
 ## Returns the call and the environment to read it in, and the expressions
 ## as written: the stored call keeps the written form of every forwarded
-## argument, and the names generated here are only for reading it. The other arguments, and
-## every argument of a call without 'data', stay as they are and are read as
-## promises in the frame they were written in.
+## argument, and the names generated here are only for reading it. A list( )
+## written out for 'args.rsp' or 'args.trt' is read as in a call of its own: its
+## elements are expressions, each read as the argument of its name is. The other
+## arguments, and every other one of a call without 'data', stay as they are and
+## are read as promises in the frame they were written in.
 resolveForwardedDots <- function(call, env) {
   readWithData <- c(
     "data",
@@ -145,12 +147,13 @@ resolveForwardedDots <- function(call, env) {
     "p.score",
     "offset"
   )
+  argsLists <- c("args.rsp", "args.trt")
   isDots <- vapply(
     as.list(call)[-1L],
     isDotsElement,
     NA
   ) &
-    names(call)[-1L] %in% readWithData
+    names(call)[-1L] != ""
   if (!any(isDots)) {
     return(list(call = call, env = env))
   }
@@ -170,10 +173,63 @@ resolveForwardedDots <- function(call, env) {
   ## the names in the arguments the function wrote itself are the function's, as
   ## those of the forwarded ones are
   taken <- c(columns, unlist(lapply(given, all.vars)), all.vars(call))
-  written <- generated <- list()
-  ## the treatment goes first, which an offset can be written with
+  written <- generated <- holders <- list()
+  ## an offset written with the treatment names it as the call then does
+  readsTreatment <- function(expr, argument) {
+    argument %in%
+      c("offset.rsp", "offset") &&
+      is.language(written$treatment) &&
+      readsTerm(expr, written$treatment)
+  }
+  ## 'expr' of 'argument' as it reads from here: what is no column, or no
+  ## variable of an offset's treatment, is bound from the function that wrote it
+  asWritten <- function(expr, argument, columns, prefix = argument) {
+    writer <- forwardingWriter(env, given[[index]])
+    ownNames <- columns
+    if (readsTreatment(expr, argument)) {
+      swap <- list(from = written$treatment, to = call[["treatment"]])
+      expr <- swapTerms(expr, list(swap))
+      ownNames <- c(columns, all.vars(swap$to))
+    }
+    ## each argument's variables get names of their own, as two writers can use one name
+    ## and are kept out of the way of the columns and of every name written
+    renamed <- list()
+    variables <- all.vars(expr)
+    functions <- setdiff(all.names(expr, unique = TRUE), variables)
+    for (v in c(setdiff(variables, ownNames), functions)) {
+      isFunction <- v %in% functions
+      mode <- if (isFunction) "function" else "any"
+      holder <- holderOf(v, writer, mode)
+      here <- if (!isFunction && v %in% names(holders)) {
+        holders[[v]]
+      } else {
+        holderOf(v, env, mode)
+      }
+      ## a function that is the same here keeps its name, and so does a variable
+      ## in a list, as nothing is bound after the lists
+      isSame <- (isFunction || prefix %in% argsLists) && identical(holder, here)
+      if (is.null(holder) || isSame) {
+        next
+      }
+      name <- paste0(".", prefix, ".", v)
+      while (name %in% c(taken, ls(bound, all.names = TRUE))) {
+        name <- paste0(name, ".")
+      }
+      bindLazily(name, get, v, bound, holder)
+      renamed[[v]] <- list(
+        from = as.name(v),
+        to = as.name(name),
+        isFunction = isFunction
+      )
+      generated[[name]] <<- as.name(v)
+    }
+    swapTerms(expr, renamed)
+  }
+  ## the treatment goes first, which an offset can be written with, and the lists
+  ## last, which can read what the others bind
   positions <- which(isDots) + 1L
-  positions <- positions[order(names(call)[positions] != "treatment")]
+  goes <- match(names(call)[positions], c("treatment", argsLists), 4L)
+  positions <- positions[order(c(1L, 3L, 3L, 2L)[goes])]
   for (i in positions) {
     index <- as.integer(substring(as.character(call[[i]]), 3L))
     if (index > length(given)) {
@@ -182,35 +238,24 @@ resolveForwardedDots <- function(call, env) {
     argument <- names(call)[i]
     expr <- given[[index]]
     written[argument] <- list(expr)
-    ownNames <- columns
-    ## an offset written with the treatment names it as the call then does
-    if (
-      argument %in%
-        c("offset.rsp", "offset") &&
-        is.language(written$treatment) &&
-        readsTerm(expr, written$treatment)
-    ) {
-      swap <- list(from = written$treatment, to = call[["treatment"]])
-      expr <- swapTerms(expr, list(swap))
-      ownNames <- c(columns, all.vars(swap$to))
+    if (argument %not_in% c(readWithData, argsLists)) {
+      next
     }
-    vars <- all.vars(expr)
-    if (argument != "data" && any(vars %in% ownNames)) {
-      writer <- forwardingWriter(env, given[[index]])
-      outside <- Filter(function(v) exists(v, writer), setdiff(vars, ownNames))
-      ## each argument's variables get names of their own, as two writers can use one name
-      ## and are kept out of the way of the columns and of every name written
-      renamed <- list()
-      for (v in outside) {
-        name <- paste0(".", argument, ".", v)
-        while (name %in% c(taken, ls(bound, all.names = TRUE))) {
-          name <- paste0(name, ".")
+    if (argument %in% argsLists) {
+      ## any but a list( ) written out is its value, wherever it is read
+      if (isListCall(expr)) {
+        for (j in seq_along(expr)[-1L]) {
+          name <- c(names(expr)[j], "")[1L]
+          ownNames <- if (name %in% readWithData) columns
+          expr[j] <- list(asWritten(expr[[j]], name, ownNames, argument))
         }
-        bindLazily(name, get, v, bound, writer)
-        renamed[[v]] <- list(from = as.name(v), to = as.name(name))
-        generated[[name]] <- as.name(v)
+        call[[i]] <- expr
       }
-      call[i] <- list(swapTerms(expr, renamed))
+    } else if (
+      argument != "data" &&
+        (any(all.vars(expr) %in% columns) || readsTreatment(expr, argument))
+    ) {
+      call[i] <- list(asWritten(expr, argument, columns))
     } else if (hasData) {
       name <- if (is.name(expr)) {
         as.character(expr)
@@ -218,6 +263,7 @@ resolveForwardedDots <- function(call, env) {
         paste0(".", argument)
       }
       bindLazily(name, eval, call[[i]], bound, env)
+      holders[name] <- list(holderOf(name, forwardingWriter(env, expr)))
       call[[i]] <- as.name(name)
     }
   }
@@ -225,6 +271,18 @@ resolveForwardedDots <- function(call, env) {
     env <- bound
   }
   list(call = call, env = env, written = written, generated = generated)
+}
+
+## the environment that holds the variable 'name', or the function where 'mode'
+## is "function", as read from 'env', NULL for none
+holderOf <- function(name, env, mode = "any") {
+  while (!identical(env, emptyenv())) {
+    if (exists(name, env, mode = mode, inherits = FALSE)) {
+      return(env)
+    }
+    env <- parent.env(env)
+  }
+  NULL
 }
 
 ## a fit's own stored call, with the names generated for reading it put back

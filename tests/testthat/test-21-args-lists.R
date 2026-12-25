@@ -208,6 +208,14 @@ test_that("an equation held in a variable gives way to a column of its name", {
       )
     }
   }
+  ## a column that the response is made of is one too: what a string of its name
+  ## says, here a column with missing values, is not read
+  gained <- function(...) {
+    call <- quote(bartc(y - held, z, held, data = d, na.action = na.omit))
+    env <- list2env(list(d = d, ...))
+    extract(eval(as.call(c(as.list(call), small, seed = 1L)), env), "mu.obs")
+  }
+  expect_equal(gained(held = "gap"), gained())
   ## where there is none, the equation is read, as is one that is only quoted
   written <- draws(NULL, alist(confounders = x1 + x2))
   names(d)[names(d) == "held"] <- "other"

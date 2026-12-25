@@ -559,3 +559,148 @@ test_that("a wrapper's own local named like a generated name is read as the wrap
   expect_equal(getCall(fit)$subset, quote(x > cut))
   expect_equal(getCall(fit)$weights, quote(w^.subset.cut))
 })
+
+test_that("a list for args.rsp or args.trt written in a forwarded call is read as in a direct call", {
+  settings <- list(
+    verbose = FALSE,
+    seed = 7L,
+    n.samples = 6L,
+    n.burn = 4L,
+    n.trees = 5L,
+    n.chains = 1L,
+    n.threads = 1L
+  )
+  ## what each function holds under the names below is not what the call means
+  once <- function(...) {
+    by <- 100
+    trees <- 3L
+    off <- "x"
+    scaled <- function(v) 0 * v
+    w <- "x"
+    bartc(...)
+  }
+  twice <- function(...) {
+    by <- -100
+    once(...)
+  }
+  dat <- good
+  dat$w <- rev(good$x2)
+  dat$arm <- dat$z + 1
+  dat$y0 <- dat$y > 1
+  ## 'n.trees' is no argument that reads the data
+  dat$trees <- 1
+  y <- dat$y
+  z <- dat$z
+  X <- as.matrix(dat["x"])
+  by <- 2
+  off <- dat$x2
+  held <- "x + w"
+  trees <- 7L
+  scaled <- function(v) by * v
+  given <- list(confounders = "x + w", n.trees = trees)
+  ofTreatment <- list(offset = by * z)
+  ## a string of a column's name is not read in its place
+  w <- "x"
+  forms <- alist(
+    bartc(y, z, x, data = dat, args.trt = list(confounders = w)),
+    bartc(y, z, x, data = dat, args.trt = list(confounders = held)),
+    bartc(
+      y,
+      z,
+      x,
+      data = dat,
+      method.trt = "glm",
+      args.trt = list(confounders = w + x2, weights = exp(x), offset = w / by)
+    ),
+    bartc(
+      y,
+      z,
+      x,
+      data = dat,
+      args.trt = list(k = by, n.trees = trees),
+      args.rsp = list(confounders = x + w, k = chi(1.25, Inf))
+    ),
+    bartc(y, z, x, data = dat, args.rsp = list(offset = by * z + off)),
+    bartc(y, z, x, data = dat, args.rsp = list(offset = scaled(z))),
+    bartc(
+      y,
+      arm == 2,
+      x,
+      data = dat,
+      args.rsp = list(offset = by * (arm == 2) + w)
+    ),
+    bartc(
+      y,
+      z,
+      x,
+      data = dat,
+      method.rsp = "bcf",
+      args.rsp = list(offset = by * z, confounders = x + w)
+    ),
+    bartc(
+      y,
+      z,
+      x,
+      data = dat,
+      subset = x > -by,
+      na.action = function(d) d[rev(seq_len(nrow(d))), ],
+      args.rsp = list(offset = by * z + w)
+    ),
+    bartc(y0, z, x, data = dat, args.rsp = list(offset = scaled(z))),
+    bartc(y, z, X, args.rsp = list(offset = by * z + off)),
+    bartc(y, z, X, args.trt = list(confounders = off, n.trees = trees)),
+    ## one held in a variable is its value, the same at both treatments
+    bartc(y, z, x, data = dat, args.trt = given, args.rsp = ofTreatment),
+    ## and each argument of the call itself reads its functions so too
+    bartc(y, z, x, data = dat, offset.rsp = scaled(z))
+  )
+  drawsOf <- function(fit) {
+    c(
+      lapply(c("mu.0", "mu.1"), extract, object = fit, sample = "all"),
+      list(fit$p.score)
+    )
+  }
+  for (form in forms) {
+    form <- as.call(c(as.list(form), settings))
+    direct <- suppressMessages(eval(form))
+    for (wrapper in alist(once, twice)) {
+      form[[1L]] <- wrapper
+      fit <- suppressMessages(eval(form))
+      expect_equal(drawsOf(fit), drawsOf(direct), info = deparse1(form))
+      expect_equal(as.list(fit$call)[-1L], as.list(direct$call)[-1L])
+      expect_false(any(grepl("^\\.args", all.names(fit$fit.trt$call))))
+      expect_equal(
+        drawsOf(suppressMessages(update(fit, n.samples = 5L))),
+        drawsOf(suppressMessages(update(direct, n.samples = 5L))),
+        info = deparse1(form)
+      )
+    }
+  }
+  ## two functions that each wrote an argument can use one name
+  plain <- function(...) bartc(...)
+  middle <- function(...) {
+    off <- rep(c(1, 3), 30L)
+    plain(..., weights = off)
+  }
+  form <- quote(middle(y, z, x, data = dat, args.rsp = list(offset = off)))
+  fit <- suppressMessages(eval(as.call(c(as.list(form), settings))))
+  form[[1L]] <- quote(bartc)
+  form$weights <- quote(rep(c(1, 3), 30L))
+  direct <- suppressMessages(eval(as.call(c(as.list(form), settings))))
+  expect_equal(drawsOf(fit), drawsOf(direct))
+  ## each entry is evaluated once
+  count <- 0
+  counted <- function(v) {
+    count <<- count + 1
+    v
+  }
+  form <- quote(twice(y, z, x, data = dat, args.rsp = list(k = counted(by))))
+  suppressMessages(eval(as.call(c(as.list(form), settings))))
+  expect_equal(count, 1)
+  ## and its names are checked as those of a direct call are
+  expect_error(
+    once(y, z, x, data = dat, args.rsp = list(offset.rsp = off)),
+    "'offset.rsp' is not an argument in 'args.rsp'",
+    fixed = TRUE
+  )
+})

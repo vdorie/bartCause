@@ -219,6 +219,10 @@
             written, as before, and stores them as written in the fit's call
             (\code{treatment = z}, not \code{treatment = ..2}), so
             \code{update} finds them.
+      \item A list written out for \code{args.rsp} or \code{args.trt} in a call
+            to a function that forwards its \code{...} to \code{bartc} is read
+            as in a direct call. It stopped with \dQuote{object of type
+            'symbol' is not subsettable}.
       \item \code{group.by} is looked up in \code{data} first and then where
             the call was written, as a model frame reads \code{weights}. Where a
             column and a variable of the calling frame share a name, the

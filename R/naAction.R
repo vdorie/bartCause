@@ -781,11 +781,17 @@ refuseOffsetReturned <- function(
       }
     }
     reads <- all.names(variable$expr, unique = TRUE)
+    isOutside <- any(vapply(reads, readsOutside, NA))
+    ## what is outside could not be cut to the rows, so the value may differ
+    ## for that alone
+    if (isOutside && anyNA(from)) {
+      stopRowsUnknown()
+    }
     refuse(
       "'na.action' returned another value at ",
       listed(differs),
       "; change the data before the call instead",
-      if (any(vapply(reads, readsOutside, NA))) {
+      if (isOutside) {
         paste0(", or write ", label, " with columns of the data alone")
       }
     )
@@ -794,12 +800,18 @@ refuseOffsetReturned <- function(
 
 ## 'e' with each expression in it that 'swaps' has, a list of an expression
 ## ('from') and what is read in its place ('to') each, replaced. The name of a
-## function called, that right of $ or @, and an argument of a function written
-## out in 'e' are no variables, and stay.
+## function called is replaced by a swap that 'isFunction' alone. That right of $
+## or @, and an argument of a function written out in 'e', are no variables, and
+## stay.
 swapTerms <- function(e, swaps) {
   for (swap in swaps) {
-    if (identical(e, swap$from)) {
+    if (!isTRUE(swap$isFunction) && identical(e, swap$from)) {
       return(swap$to)
+    }
+    if (
+      isTRUE(swap$isFunction) && is.call(e) && identical(e[[1L]], swap$from)
+    ) {
+      e[[1L]] <- swap$to
     }
   }
   if (!is.call(e)) {

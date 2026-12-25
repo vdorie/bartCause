@@ -30,6 +30,11 @@ bartc <- function(
   writtenEnv <- parent.frame(1L)
   matchedCall <- withoutNullOffsets(matchedCall, writtenEnv)
   refuseOffsetNames(names(matchedCall))
+  sysCall <- sys.call()
+  callingEnv <- writtenEnv
+  forwarded <- resolveForwardedDots(matchedCall, callingEnv)
+  matchedCall <- forwarded$call
+  callingEnv <- forwarded$env
   for (argName in intersect(c("args.rsp", "args.trt"), names(matchedCall))) {
     args <- matchedCall[[argName]]
     refuseOffsetNames(
@@ -37,11 +42,6 @@ bartc <- function(
       argName
     )
   }
-  sysCall <- sys.call()
-  callingEnv <- writtenEnv
-  forwarded <- resolveForwardedDots(matchedCall, callingEnv)
-  matchedCall <- forwarded$call
-  callingEnv <- forwarded$env
 
   # a dots argument can get eaten by R's argument matching algorithm, when its name is a prefix of a formal before '...'
   mismatchedArgs.sys <- names(sysCall) %not_in%

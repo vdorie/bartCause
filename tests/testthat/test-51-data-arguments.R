@@ -1596,7 +1596,18 @@ test_that("an offset that uses the treatment is of the rows na.action returns", 
   )
   expect_error(
     fitOf(inFunction, whole, na.action = lost),
-    "with columns of the data alone"
+    "cannot tell which rows 'na.action' returned",
+    fixed = TRUE
+  )
+  ## what it reads of the data alone needs no rows, so there the value is it
+  expect_error(
+    fitOf(centered, counted, na.action = function(d) {
+      d <- lost(d)
+      d$o <- 2 * d$o
+      d
+    }),
+    "'na.action' returned another value at rows",
+    fixed = TRUE
   )
   ## a treatment that is an expression, filled in
   expect_equal(
