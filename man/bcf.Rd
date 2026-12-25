@@ -59,7 +59,10 @@ bcf(formula, data, subset, weights, offset,
   }
   \item{data}{
     A data frame or list in which to look up the formula's variables, or, when
-    \code{formula} is a matrix, the response vector.
+    \code{formula} is a matrix, the response vector. As in \code{\link{lm}},
+    a variable of the formula, or of \code{subset}, \code{weights},
+    \code{offset}, \code{treatment} or \code{p.score}, that is not in
+    \code{data} is looked up in the environment of the formula.
   }
   \item{subset}{
     An optional vector of rows to fit. Logical masks, positive and negative

@@ -125,6 +125,7 @@ refuseKForBCF <- function(argNames) {
 fitBCF <- function(
   dbartsDataCall,
   evalEnv,
+  priorEnv = evalEnv,
   z,
   treatmentName,
   p.scoreName = NULL,
@@ -333,7 +334,7 @@ fitBCF <- function(
   ]
   control <- do.call(dbarts::dbartsControl, c(controlArgs, extraControl))
 
-  samplerEnv <- new.env(parent = fitEnv)
+  samplerEnv <- new.env(parent = priorEnv)
   samplerEnv[["responseData"]] <- responseData
   samplerEnv[["control"]] <- control
   samplerEnv[["bcf.basis"]] <- basis
@@ -347,7 +348,7 @@ fitBCF <- function(
   ## value, still unevaluated, into a 'forest(...)' call built the same way
   ## treePrior is above; the whole forests expression is then handed to
   ## dbarts unevaluated, and dbarts resolves 'forest'/'interactions'/'blocks'
-  ## by bare name wherever they fall in it, in samplerEnv's chain back to the
+  ## by bare name wherever they fall in it, in samplerEnv's chain (priorEnv) to the
   ## caller of bcf() - including a '..N' left by a forwarding wrapper, which
   ## is dbarts's own recovery to make, not a bare eval here.
   ## update.a and update.b are read as dbarts read them: NULL is "not stated"
@@ -747,6 +748,19 @@ bcf <- function(
   for (argument in names(forwarded$written)) {
     written[argument] <- forwarded$written[argument]
   }
+  ## as in lm, a formula's variables, and those of the arguments read with them,
+  ## that are not in data are read where the formula was made
+  if (usesFormula && !is.null(environment(formula))) {
+    readWithFormula <- c("subset", "weights", "offset", "treatment", "p.score")
+    for (argument in intersect(readWithFormula, names(written))) {
+      matchedCall[argument] <- written[argument]
+    }
+    matchedCall$data <- dataValue
+    action <- eval(matchedCall$na.action, callingEnv)
+    named <- naActionToApply(action, callingEnv)
+    matchedCall$na.action <- if (is.null(named)) action else named
+    callingEnv <- environment(formula)
+  }
 
   if (usesFormula && is.list(dataValue)) {
     formula[[length(formula)]] <- dotWrittenOut(
@@ -913,6 +927,7 @@ bcf <- function(
   fitArgs <- list(
     dbartsDataCall = dbartsDataCall,
     evalEnv = fitEnv,
+    priorEnv = forwarded$env,
     z = z,
     treatmentName = name.trt,
     p.scoreName = name.p.score,

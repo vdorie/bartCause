@@ -980,6 +980,98 @@ test_that("bcf reads what a function's dots forward as it was written", {
   }
 })
 
+test_that("bcf reads what is not in data where the formula was made, as lm does", {
+  n <- 40L
+  ## the variables of each place, all of the same names
+  variablesOf <- function(seed) {
+    set.seed(seed)
+    list(
+      y = rnorm(n, 10 * seed),
+      x = rnorm(n),
+      z = sample(rep(0:1, n / 2)),
+      w = runif(n, seed, seed + 1),
+      o = rnorm(n),
+      s = seq_len(n) > seed,
+      p = runif(n)
+    )
+  }
+  workspace <- list2env(variablesOf(1), parent = globalenv())
+  make <- function() {
+    list2env(variablesOf(2), environment())
+    y ~ x
+  }
+  environment(make) <- list2env(
+    list(variablesOf = variablesOf),
+    parent = workspace
+  )
+  made <- make()
+  through <- function(...) {
+    list2env(variablesOf(3), environment())
+    bcf(...)
+  }
+  deeper <- function(...) through(...)
+  turned <- function(d) d[rev(seq_len(nrow(d))), ]
+  settings <- list(
+    n.trees = 5L,
+    n.trees.treatment = 5L,
+    n.samples = 3L,
+    n.burn = 2L,
+    n.chains = 1L,
+    n.threads = 1L,
+    verbose = FALSE,
+    seed = 11L
+  )
+  parts <- c("y", "mu.hat.obs", "mu.hat.cf")
+  forms <- alist(
+    bcf(made, treatment = z),
+    bcf(made, treatment = z, weights = w),
+    bcf(made, treatment = z, subset = s),
+    bcf(made, treatment = z, offset = 2 * z + o),
+    bcf(made, treatment = z, p.score = p),
+    bcf(made, treatment = z, weights = w, na.action = "turned"),
+    bcf(made, treatment = z, tau.interactions = interactions(max.order = few))
+  )
+  fitsOf <- function(given) {
+    list2env(variablesOf(4), environment())
+    few <- 1L
+    held <- as.data.frame(variablesOf(5)[given])
+    ## lm says which of the variables each name is
+    fitted <- if (length(given) > 0L) {
+      lm(made, held, subset = s, weights = w, offset = o)
+    } else {
+      lm(made, subset = s, weights = w, offset = o)
+    }
+    frame <- model.frame(fitted)
+    used <- variablesOf(2)
+    used[given] <- variablesOf(5)[given]
+    expect_equal(unname(frame$y), used$y[used$s])
+    expect_equal(unname(frame$x), used$x[used$s])
+    expect_equal(unname(model.weights(frame)), used$w[used$s])
+    expect_equal(unname(model.offset(frame)), used$o[used$s])
+    used <- as.data.frame(used)
+    for (form in forms) {
+      form <- as.call(c(as.list(form), settings))
+      expected <- form
+      expected[[2L]] <- quote(y ~ x)
+      expected$data <- quote(used)
+      expected <- eval(expected)
+      if (length(given) > 0L) {
+        form$data <- quote(held)
+      }
+      for (fn in c("bcf", "through", "deeper")) {
+        form[[1L]] <- as.name(fn)
+        expect_equal(
+          eval(form)[parts],
+          expected[parts],
+          info = paste(length(given), deparse1(form))
+        )
+      }
+    }
+  }
+  fitsOf(character())
+  fitsOf(c("y", "x", "z"))
+})
+
 test_that("extract keeps a length-1 chain margin at one chain and none when combined (dec-A79)", {
   n.obs <- nrow(linearFrame)
   set.seed(102)
