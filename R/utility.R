@@ -185,7 +185,13 @@ resolveForwardedDots <- function(
     }
     isName <- is.symbol(expr) && !isDotsElement(expr)
     name <- if (isName) as.character(expr) else paste0(".", argument)
-    while (name %in% c(taken, ls(bound, all.names = TRUE))) {
+    ## another variable or function of its name, around the call, is not hidden
+    around <- parent.env(bound)
+    isHiding <- function(name) {
+      exists(name, around) &&
+        !identical(holderOf(name, around), holderOf(name, from))
+    }
+    while (name %in% c(taken, ls(bound, all.names = TRUE)) || isHiding(name)) {
       name <- paste0(name, ".")
     }
     value <- function() {
@@ -278,6 +284,14 @@ resolveForwardedDots <- function(
   }
   generated <- lapply(bound[["generated names"]], `[[`, "expr")
   list(call = call, env = bound, written = written, generated = generated)
+}
+
+## The environment that 'name' is found in from 'env'
+holderOf <- function(name, env) {
+  while (!identical(env, emptyenv()) && !exists(name, env, inherits = FALSE)) {
+    env <- parent.env(env)
+  }
+  env
 }
 
 ## Whether a call reads the dots of the function it was written in, by itself

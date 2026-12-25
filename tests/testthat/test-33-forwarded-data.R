@@ -987,6 +987,40 @@ test_that("each name in a forwarded argument is read where that argument was wri
   expect_error(again(2), lost, fixed = TRUE)
   expect_error(forFit(structure(1, class = "part")), lost, fixed = TRUE)
 
+  ## what the function between reads itself is not hidden by a name forwarded
+  ownFunction <- function(...) {
+    sc <- function(x) exp(x)
+    w1(y, z, x, data = dat, offset.trt = sc(x), ...)
+  }
+  ownGet <- function(...) {
+    w <- p1
+    bartc(
+      y,
+      z,
+      x,
+      data = dat,
+      weights = get("w"),
+      ...,
+      verbose = FALSE,
+      seed = 7L,
+      n.samples = 20L,
+      n.burn = 20L,
+      n.trees = 10L,
+      n.chains = 1L,
+      n.threads = 1L,
+      method.trt = "glm"
+    )
+  }
+  asCaller({
+    sc <- function(x) 2 * x
+    expect_reads(
+      ownFunction(offset.rsp = sc(x) + z),
+      offset.trt = exp(x),
+      offset.rsp = 2 * x + z
+    )
+    expect_reads(ownGet(offset.rsp = w), weights = p1, offset.rsp = p2)
+  })
+
   ## one name as a function and as a variable
   t <- function(v) 2 * v
   local({

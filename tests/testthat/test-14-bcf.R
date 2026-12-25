@@ -1124,6 +1124,22 @@ test_that("bcf reads with its formula only what the same function wrote", {
     writesWeights(y ~ x1 + x2, d, treatment = z)[parts],
     writesFormula(weights = p1)[parts]
   )
+  ## a formula made elsewhere keeps its own variable of a forwarded name
+  made <- local({
+    w <- p1
+    y ~ x1 + w
+  })
+  takesFormula <- function(form, ...) {
+    eval(bquote(bcf(form, d, treatment = z, ..., ..(settings)), splice = TRUE))
+  }
+  other <- o1
+  expect_equal(
+    local({
+      w <- o1
+      takesFormula(made, offset = w)
+    })[parts],
+    takesFormula(made, offset = other)[parts]
+  )
   ## the data are read once
   count <- 0
   counted <- function() {
