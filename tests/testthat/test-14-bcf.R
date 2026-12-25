@@ -1126,8 +1126,8 @@ test_that("bcf reads with its formula only what the same function wrote", {
   )
   ## a formula made elsewhere keeps its own variable of a forwarded name
   made <- local({
-    w <- p1
-    y ~ x1 + w
+    ofMaker <- p1
+    y ~ x1 + ofMaker
   })
   takesFormula <- function(form, ...) {
     eval(bquote(bcf(form, d, treatment = z, ..., ..(settings)), splice = TRUE))
@@ -1135,8 +1135,8 @@ test_that("bcf reads with its formula only what the same function wrote", {
   other <- o1
   expect_equal(
     local({
-      w <- o1
-      takesFormula(made, offset = w)
+      ofMaker <- o1
+      takesFormula(made, offset = ofMaker)
     })[parts],
     takesFormula(made, offset = other)[parts]
   )
