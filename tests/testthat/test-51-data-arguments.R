@@ -2084,19 +2084,15 @@ test_that("na.action(fit) is the function's own record, or made from the row nam
   }
   asOmit <- recordOf(na.omit)
   expect_identical(as.vector(asOmit), gone)
+  left <- match(row.names(complete(data))[1:40], row.names(data))
+  left <- setdiff(seq_len(nrow(data)), left)
+  left <- structure(left, names = row.names(data)[left], class = "omit")
   for (of in alist(
     bartc(y, z, x, data = data),
     bcf(y ~ x, data, treatment = z)
   )) {
     expect_identical(recordOf(complete, of), asOmit)
-    expect_identical(
-      recordOf(function(d) complete(d)[40:1, ], of)[],
-      {
-        left <- match(row.names(complete(data))[1:40], row.names(data))
-        left <- setdiff(seq_len(nrow(data)), left)
-        structure(left, names = row.names(data)[left], class = "omit")
-      }[]
-    )
+    expect_identical(recordOf(function(d) complete(d)[40:1, ], of)[], left[])
     expect_null(recordOf(unnamed, of))
     expect_null(recordOf(function(d) complete(d)[c(1L, 1:40), ], of))
   }
@@ -2171,7 +2167,7 @@ test_that("given scores and a sparse matrix go with the rows, or stop", {
   skip_if_not_installed("Matrix")
   x <- methods::as(
     Matrix::Matrix(
-      cbind(a = data$x * (data$x > 0), b = 1:nrow(data)),
+      cbind(a = data$x * (data$x > 0), b = seq_len(nrow(data))),
       sparse = TRUE
     ),
     "CsparseMatrix"
