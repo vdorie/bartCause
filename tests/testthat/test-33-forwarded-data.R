@@ -988,6 +988,10 @@ test_that("each name in a forwarded argument is read where that argument was wri
   expect_error(forFit(structure(1, class = "part")), lost, fixed = TRUE)
 
   ## one name as a function and as a variable
-  t <- o1
-  expect_reads(h(offset.rsp = as.vector(t(t)) * x), offset.rsp = o1 * x)
+  t <- function(v) 2 * v
+  local({
+    t <- o1
+    expect_reads(h(offset.rsp = t(t) * x), offset.rsp = 2 * o1 * x)
+    expect_reads(h(offset.rsp = t(t * x)), offset.rsp = 2 * o1 * x)
+  })
 })
