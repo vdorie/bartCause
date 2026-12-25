@@ -958,6 +958,31 @@ test_that("predict after a function that rewrites columns reads new rows as ever
       )
     }
   }
+  ## values filled in of an expression are a column, of new rows as of the data
+  data$x3 <- abs(data$x)
+  data$x3[c(4, 9)] <- NA
+  byHand <- data
+  byHand$l <- log(byHand$x3)
+  byHand$l[c(4, 9)] <- 0
+  fillLog <- function(d) {
+    d[["log(x3)"]][is.na(d[["log(x3)"]])] <- 0
+    d
+  }
+  small <- list(keepTrees = TRUE, method.trt = "none")
+  fit <- naQuietly(as.call(c(
+    as.list(quote(
+      bartc(y, z, log(x3) + x2, data = data, na.action = fillLog)
+    )),
+    small
+  )))
+  expected <- naQuietly(as.call(c(
+    as.list(quote(bartc(y, z, l + x2, data = byHand))),
+    small
+  )))
+  expect_equal(
+    predict(fit, data[12:19, ], type = "icate"),
+    predict(expected, byHand[12:19, ], type = "icate")
+  )
 })
 
 test_that("a treatment that na.action fills in gives a warning that counts rows", {
@@ -1757,6 +1782,14 @@ test_that("na.action(fit) is the function's own record, or made from the row nam
   shorter <- function(d) na.exclude(d)[1:40, ]
   fit <- naQuietly(quote(bartc(y, z, x, data = data, na.action = shorter)))
   expect_length(fitted(fit, "mu.obs", sample = "all"), nrow(data))
+  ## and with no names nothing does, so there is no place for the others
+  nameless <- function(d) {
+    d <- shorter(d)
+    row.names(d) <- NULL
+    d
+  }
+  fit <- naQuietly(quote(bartc(y, z, x, data = data, na.action = nameless)))
+  expect_length(fitted(fit, "mu.obs", sample = "all"), 40L)
 })
 
 test_that("given scores and a sparse matrix go with the rows, or stop", {
