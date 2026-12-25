@@ -251,19 +251,20 @@ bcf(formula, data, subset, weights, offset,
       out the rows with a missing response and keeps those that are missing
       only a predictor. \code{fitted} and \code{residuals} have \code{NA} for
       the rows left out. A missing treatment, weight or offset still stops.}
-    \item{another function that leaves rows out}{The rows it returns are fit.}
+    \item{another function that leaves rows out, or sorts or repeats
+      them}{The rows it returns are fit, in the order it returns them.}
     \item{a function that fills in values}{The values it returns are used, as
       if they had been observed. Where it fills in the treatment, a warning
       says for how many rows.}
   }
-  A function can also be given by its name. It must return a data frame with
-  the columns it is given, in the same order. It can leave rows out, change
-  values and return the rows in another order, but not add or repeat rows. It
-  should keep the row names, which say which rows it returned. It may be called
-  up to three times, after the first with one more column, \code{.bartcRow},
-  which it should leave as it is, and the third time with other row names. The
+  A function can also be given by its name. It is called once, and what it
+  returns is fit, as in \code{\link{lm}}. It must return a data frame with the
+  columns it is given. It should keep the row names, and should not put them back
+  on rows it has sorted: a sparse matrix is matched to the rows by them. The
   columns \code{(weights)}, \code{(offset)} and \code{(p.score)} have the values
-  of those arguments. R's option \code{na.action} is not read.
+  of those arguments, and a function of your own is also given the variables that
+  an offset or a score written with the treatment uses. R's option
+  \code{na.action} is not read.
 
   \code{fitted} returns posterior means and \code{extract} the draws. The types
   are:
@@ -355,7 +356,9 @@ bcf(formula, data, subset, weights, offset,
                      \code{na.action}}
   \item{\code{na.action}}{the rows that an \code{na.action} left out: their
                      positions among the rows that \code{subset} keeps, named by
-                     row. Absent where none was left out}
+                     row. For a function of your own, the record it left, or one
+                     made from the row names. Absent where none was left out or
+                     nothing says which}
   \item{\code{combineChains}}{the value passed to \code{bcf}, which the
                      accessors take as their default}
   \item{\code{call}}{the matched call, or the response fitter's when the fit

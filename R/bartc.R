@@ -204,7 +204,11 @@ bartc <- function(
   ## a fit's call with each '.' written out, of the response model or, where
   ## 'propensity', of the model whose response is the treatment
   withDot <- function(call, env, propensity = FALSE) {
-    read <- c(all.vars(matchedCall[["response"]]), unlist(madeOf))
+    read <- c(
+      all.vars(matchedCall[["response"]]),
+      unlist(madeOf),
+      naAnswer$columns
+    )
     treatment <- if (is.symbol(matchedCall[["treatment"]])) {
       as.character(matchedCall[["treatment"]])
     }

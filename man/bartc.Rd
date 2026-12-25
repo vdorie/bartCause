@@ -613,19 +613,23 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
       out the rows with a missing response and keeps those that are missing
       only a predictor. \code{fitted} has \code{NA} for the rows left out. A
       missing treatment, weight or offset still stops.}
-    \item{another function that leaves rows out}{The rows it returns are fit.}
+    \item{another function that leaves rows out, or sorts or repeats
+      them}{The rows it returns are fit, in the order it returns them. A row
+      returned twice counts twice in the average.}
     \item{a function that fills in values}{The values it returns are used, as
       if they had been observed. This is so for the response, the confounders,
       the weights, the offsets and the groups. It is also so for the treatment,
       with a warning that says for how many rows it was filled in.}
   }
   A function can also be given by its name, as in \code{na.action = "na.omit"}.
-  It must return a data frame with the columns it is given, in the same order.
-  It can leave rows out, change values and return the rows in another order,
-  but not add or repeat rows. It should keep the row names, which say which
-  rows it returned. It may be called up to three times, after the first with one
-  more column, \code{.bartcRow}, which it should leave as it is, and the third
-  time with other row names.
+  The function is called once, and what it returns is fit, as in
+  \code{\link{lm}}. It must return a data frame with the columns it is given.
+
+  Something the function is not given, such as scores that are not used in the
+  fit or a sparse matrix, is matched to the rows returned by their row names.
+  So the function should keep the row names, and should not put them back on
+  rows it has sorted. Without them the rows are taken to be all of them, in
+  order, if no value that was there has changed; otherwise the call stops.
 
   The data frame has a column for each variable the analysis uses: the
   response, the treatment, the confounders, the variables of the
@@ -639,8 +643,9 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   \code{(weights.rsp)}, \code{(offset.rsp)} and \code{(offset.trt)}. A matrix
   or data frame of confounders gives one column for each of its own. An
   \code{offset.rsp} that uses the treatment is needed at both treatments, and a
-  function gives its value at one. If the other one is then missing the call
-  stops; fill in the variables it uses before the call.
+  function gives its value at one. So a function of your own is also given the
+  variables the offset uses, and the other value is computed from what it
+  returns for them. If that is missing the call stops.
 
   \code{summary} prints the number of rows used and the number left out, and
   \code{\link[stats]{na.action}} of the fit gives which they are. R's option
@@ -762,8 +767,10 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
                            \code{newdata}. Absent otherwise}
   \item{\code{na.action}}{the rows that an \code{na.action} left out: their
                            positions among the rows that \code{subset} keeps,
-                           named by row, as \code{\link{lm}} stores them.
-                           Absent where none was left out}
+                           named by row, as \code{\link{lm}} stores them. For
+                           a function of your own, the record it left, or one
+                           made from the row names. Absent where none was left
+                           out or nothing says which}
   \item{\code{trt.excluded}}{for \code{na.action = na.exclude}, the treatment of
                            the rows left out, 0, 1 or \code{NA}. Absent
                            otherwise}

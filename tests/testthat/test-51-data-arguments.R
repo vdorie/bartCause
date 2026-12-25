@@ -1147,23 +1147,36 @@ test_that("each form of a call is fit as on data prepared by hand", {
         info = paste(name, variable)
       )
     }
-    turned <- function(d) na.omit(d[rev(seq_len(nrow(d))), ])
-    longer <- function(d) rbind(d, d[1:2, ])
+    for (others in list(
+      function(d) d[rev(seq_len(nrow(d))), ],
+      function(d) rbind(d, d[1:2, ])
+    )) {
+      expect_equal(
+        fitOn(expr, data, na.action = function(d) others(na.omit(d))),
+        fitOn(expr, others(byHand)),
+        info = name
+      )
+    }
     D <- data
-    expect_identical(
-      fitOn(expr, data, na.action = turned),
-      fitOn(expr, byHand),
-      info = name
-    )
-    expect_error(
-      naQuietly(as.call(c(as.list(expr), na.action = longer))),
-      "added or repeated rows",
-      info = name
-    )
     if (name %in% offsetsAtOther) {
+      ## the variables of the offset are there too, so its value at the
+      ## treatment a row did not get is of what was filled in
+      filled <- function(d) {
+        d <- fill(d)
+        d[["(offset.rsp)"]] <- (1 + d$z) * d$o
+        d
+      }
+      expect_identical(
+        fitOn(expr, data, na.action = filled),
+        fitOn(expr, fill(data)),
+        info = name
+      )
       expect_error(
-        fitOn(expr, data, na.action = fill),
-        "fills it in at only one. It is still missing at row 8;",
+        fitOn(expr, data, na.action = function(d) {
+          d[names(d) != "o"] <- fill(d[names(d) != "o"])
+          d
+        }),
+        "fills it in at only one. It is still missing at",
         info = name
       )
     } else if (name %not_in% ownValues) {
@@ -1361,24 +1374,10 @@ test_that("an na.action whose result cannot be used stops and says why", {
   returns <- list(
     "left out 'x'" = function(d) d[names(d) != "x"],
     "added 'new'" = function(d) cbind(d, new = 1),
-    "added or repeated rows" = function(d) rbind(d, d[1:3, ]),
-    "added or repeated rows" = function(d) d[c(1L, 1L, 2:60), ],
-    "added or repeated rows" = function(d) {
-      d <- na.omit(d)[c(1:20, 1:20), ]
-      row.names(d) <- NULL
-      d
-    },
-    ## of what changes every column, the numbers of the rows too
-    "cannot tell which rows 'na.action' returned" = function(d) {
-      d <- na.omit(d)
-      d <- d[order(d$x), ]
-      as.data.frame(lapply(d, function(x) if (is.numeric(x)) x / 2 else x))
-    },
     "left out 'x' and added 'X'" = function(d) {
       names(d)[names(d) == "x"] <- "X"
       d
     },
-    "but it changed their order" = function(d) d[rev(names(d))],
     "of class \"matrix\"" = function(d) as.matrix(d),
     "of class \"NULL\"" = function(d) NULL,
     "leaves out every row" = function(d) d[0L, ]
@@ -1604,287 +1603,207 @@ test_that("a confounder that is not in 'data' is cut to the rows modeled", {
   }
 })
 
-test_that("na.action can return the rows in another order or without their names", {
+test_that("na.action is called once, and the rows it returns are the ones analyzed", {
   data <- naData()[c("y", "z", "x", "x2", "w", "o")]
   data$z[11] <- 0
-  fill <- function(d) {
-    d$x[is.na(d$x)] <- 0
-    d$y[is.na(d$y)] <- 0
-    na.omit(d)
-  }
   unnamed <- function(d) {
     row.names(d) <- NULL
     d
   }
-  asOmit <- list(
-    function(d) na.omit(d[order(d$x), ]),
-    function(d) unnamed(na.omit(d)),
-    function(d) unnamed(na.omit(d[order(d$x), ])),
-    function(d) do.call(rbind, lapply(split(d, d$z), na.omit))
+  changes <- list(
+    sorted = function(d) na.omit(d)[order(na.omit(d)$x), ],
+    "sorted, unnamed" = function(d) unnamed(na.omit(d)[order(na.omit(d)$x), ]),
+    repeated = function(d) na.omit(d)[c(1L, 1:30, 7L), ],
+    "repeated, unnamed" = function(d) unnamed(na.omit(d)[c(1L, 1:30, 7L), ]),
+    twice = function(d) rbind(na.omit(d), na.omit(d)),
+    half = function(d) na.omit(d)[c(30:16, 5:1), ],
+    ## each value but the outcome's that of the row above
+    lagged = function(d) {
+      d[-1L] <- lapply(d[-1L], function(x) c(NA, x[-length(x)]))
+      na.omit(d)
+    },
+    "changed, unnamed" = function(d) {
+      d <- unnamed(na.omit(d))
+      d$x <- 2 * d$x + 1
+      d[order(d$x), ]
+    },
+    remade = function(d) {
+      d <- na.omit(d)[order(na.omit(d)$x2), ]
+      as.data.frame(lapply(d, `+`, 0), optional = TRUE)
+    },
+    ## names put back on sorted rows are believed
+    "put back" = function(d) {
+      d <- na.omit(d)
+      names <- row.names(d)
+      d <- d[order(d$x), ]
+      row.names(d) <- names
+      d
+    },
+    reordered = function(d) na.omit(d)[rev(names(d))]
   )
-  asFill <- list(
-    function(d) do.call(rbind, unname(lapply(split(d, d$z), fill))),
-    function(d) do.call(rbind, lapply(split(d, d$z), fill))
+  calls <- 0L
+  matrixOf <- function(d) cbind(x = d$x, x2 = d$x2)
+  ## with an offset that reads the treatment, whose value at the other one is
+  ## of the same row
+  routes <- alist(
+    data = bartc(y, z, x + x2, data = on, offset.rsp = z * o, weights = w),
+    none = bartc(on$y, on$z, matrixOf(on), offset.rsp = on$z * on$o),
+    glm = bartc(
+      y,
+      z,
+      x + x2,
+      data = on,
+      method.trt = "glm",
+      offset.trt = o
+    ),
+    bcf = bcf(y ~ x + x2, on, treatment = z, weights = w, offset = z * o),
+    "bcf of a matrix" = bcf(matrixOf(on), on$y, treatment = on$z)
   )
-  for (expr in alist(
-    bartc(y, z, x + x2, data = data, weights = w, offset.rsp = z + o),
-    bcf(y ~ x + x2, data, treatment = z, weights = w, offset = o)
-  )) {
-    fitOn <- function(action) {
-      fit <- naQuietly(as.call(c(as.list(expr), na.action = action)))
+  for (route in names(routes)) {
+    expr <- routes[[route]]
+    fitOf <- function(on, ...) {
+      naQuietly(as.call(c(as.list(expr), list(...))))
+    }
+    drawsOf <- function(fit) {
       c(
         lapply(unclass(fit)[c("mu.hat.obs", "mu.hat.cf")], as.vector),
-        list(fit$trt, fit$na.action)
+        list(as.vector(fit$trt), as.vector(fitted(fit)))
       )
     }
-    for (action in asOmit) {
-      expect_identical(fitOn(action), fitOn(na.omit))
+    for (name in names(changes)) {
+      info <- paste(route, name)
+      change <- changes[[name]]
+      calls <- 0L
+      fit <- fitOf(data, na.action = function(d) {
+        calls <<- calls + 1L
+        change(d)
+      })
+      expect_identical(calls, 1L, info = info)
+      ## the analysis reads these columns alone
+      read <- if (route %in% c("data", "bcf")) {
+        names(data)
+      } else if (route == "glm") {
+        c("y", "z", "x", "x2", "o")
+      } else {
+        c("y", "z", "x", "x2", if (route == "none") "o")
+      }
+      expect_equal(
+        drawsOf(fit),
+        drawsOf(fitOf(change(data[read]))),
+        info = info
+      )
     }
-    for (action in asFill) {
-      expect_identical(fitOn(action), fitOn(fill))
-    }
   }
-  ## a function that numbers the rows with text, whose names are then those of
-  ## other rows, on data whose names are out of order
-  names <- c(60:1)
-  shuffled <- data
-  row.names(shuffled) <- names
-  numbered <- function(d) {
-    d <- na.omit(d)
-    row.names(d) <- as.character(seq_len(nrow(d)))
+  ## a repeated row counts again in the average, as subset has it
+  whole <- na.omit(data)
+  row.names(whole) <- NULL
+  twice <- c(1L, 1L, 2:40)
+  expr <- quote(bartc(y, z, x, data = whole))
+  repeated <- naQuietly(as.call(c(
+    as.list(expr),
+    na.action = function(d) d[twice, ]
+  )))
+  bySubset <- naQuietly(as.call(c(as.list(expr), subset = quote(twice))))
+  expect_identical(naDraws(repeated), naDraws(bySubset))
+  expect_identical(
+    summary(repeated)$estimates,
+    summary(bySubset)$estimates
+  )
+})
+
+test_that("na.action(fit) is the function's own record, or made from the row names", {
+  data <- naData()[c("y", "z", "x")]
+  data$z[11] <- 0
+  gone <- naRows(data, names(data))
+  recordOf <- function(action, of = quote(bartc(y, z, x, data = data))) {
+    naQuietly(as.call(c(as.list(of), na.action = action)))$na.action
+  }
+  complete <- function(d) d[complete.cases(d), ]
+  unnamed <- function(d) {
+    d <- complete(d)
+    row.names(d) <- NULL
     d
   }
-  ## one that keeps no names and changes values, the same at each call
-  noisy <- function(d) {
-    d <- unnamed(na.omit(d))
-    d$x <- d$x + rnorm(nrow(d))
+  asOmit <- recordOf(na.omit)
+  expect_identical(as.vector(asOmit), gone)
+  for (of in alist(
+    bartc(y, z, x, data = data),
+    bcf(y ~ x, data, treatment = z)
+  )) {
+    expect_identical(recordOf(complete, of), asOmit)
+    expect_identical(
+      recordOf(function(d) complete(d)[40:1, ], of)[],
+      {
+        left <- match(row.names(complete(data))[1:40], row.names(data))
+        left <- setdiff(seq_len(nrow(data)), left)
+        structure(left, names = row.names(data)[left], class = "omit")
+      }[]
+    )
+    expect_null(recordOf(unnamed, of))
+    expect_null(recordOf(function(d) complete(d)[c(1L, 1:40), ], of))
+  }
+  ## na.exclude's pads fitted, in the order of the rows, as lm does
+  row.names(data) <- paste0("r", seq_len(nrow(data)))
+  data$x[58] <- NA
+  backwards <- function(d) {
+    d <- na.exclude(d)
+    d[rev(seq_len(nrow(d))), ]
+  }
+  fit <- naQuietly(quote(bartc(y, z, x, data = data, na.action = backwards)))
+  ofLm <- lm(y ~ z + x, data, na.action = backwards)
+  padded <- fitted(fit, "mu.obs", sample = "all")
+  expect_identical(is.na(as.vector(padded)), is.na(unname(residuals(ofLm))))
+  ## where it then left out others, the names say which
+  shorter <- function(d) na.exclude(d)[1:40, ]
+  fit <- naQuietly(quote(bartc(y, z, x, data = data, na.action = shorter)))
+  expect_length(fitted(fit, "mu.obs", sample = "all"), nrow(data))
+})
+
+test_that("given scores and a sparse matrix go with the rows, or stop", {
+  data <- naData()[c("y", "z", "x")]
+  data <- na.omit(data)
+  row.names(data) <- NULL
+  scores <- seq(0.2, 0.8, length.out = nrow(data))
+  sorted <- function(d) d[order(d$x), ]
+  lost <- function(d) {
+    d <- sorted(d)
+    row.names(d) <- NULL
     d
   }
-  noisyNamed <- function(d) {
-    d <- na.omit(d)
-    d$x <- d$x + rnorm(nrow(d))
-    d
-  }
-  halve <- function(d) {
-    d[] <- lapply(d, function(x) x / 2 + (x == 1) / 2)
-    d
-  }
-  ## one whose order comes from all its columns, and one that makes them again
-  sorted <- function(d) {
-    d <- d[order(rowMeans(d)), ]
-    d$x <- 2 * d$x
-    d
-  }
-  sortedUnnamed <- function(d) unnamed(sorted(d))
-  remade <- function(d) {
-    d <- d[order(d$x), ]
-    data.frame(y = d$y, z = d$z, x = 2 * d$x)
-  }
-  given <- function(action, on = shuffled, weights = NULL) {
-    set.seed(4)
+  at <- order(data$x)
+  for (action in list(sorted, lost)) {
     fit <- naQuietly(bquote(
-      bartc(y, z, x, data = on, weights = .(weights), na.action = action)
+      bartc(y, z, x, data = data, method.trt = scores, na.action = .(action))
     ))
-    after <- stats::runif(1L)
-    list(naDraws(fit), fit$na.action, after)
+    expect_equal(as.vector(fit$p.score), scores[at])
   }
-  ## names that say it leave no need of a second call
-  calls <- 0L
-  counted <- function(d) {
-    calls <<- calls + 1L
-    na.omit(d)
-  }
-  expect_identical(given(counted), given(na.omit))
-  expect_identical(calls, 1L)
-  expect_identical(given(numbered), given(na.omit))
-  expect_identical(
-    given(numbered, weights = quote(w)),
-    given(na.omit, weights = quote(w))
-  )
-  expect_identical(given(noisy), given(noisyNamed))
-  complete <- shuffled[-naRows(shuffled, c("y", "z", "x")), ]
-  expect_equal(
-    given(function(d) halve(na.omit(d)))[[1L]],
-    given(NULL, halve(complete))[[1L]]
-  )
-  ## ranks are whole numbers, but not those of the rows
-  ranked <- function(d) {
-    d <- na.omit(d)
-    d[names(d) != "z"] <- lapply(d[names(d) != "z"], rank)
-    d
-  }
-  expect_equal(
-    given(ranked)[[1L]],
-    given(NULL, ranked(complete[c("y", "z", "x")]))[[1L]]
-  )
-  expect_identical(given(ranked)[[2L]], given(na.omit)[[2L]])
-  ## what it fills in depends on every column, that of the numbers too
-  filled <- function(d) {
-    d <- d[!is.na(d$y) & !is.na(d$z), ]
-    d$x[is.na(d$x)] <- mean(unlist(d), na.rm = TRUE)
-    d
-  }
-  expect_identical(given(function(d) unnamed(filled(d))), given(filled))
-  expect_equal(
-    given(function(d) halve(filled(d)))[[1L]],
-    given(NULL, halve(filled(shuffled[c("y", "z", "x")])))[[1L]]
-  )
-  ## one that reads which column is the outcome
-  keptX <- function(d) {
-    d <- dbarts::na.keepPredictors(d)
-    d$x <- 2 * d$x
-    d
-  }
-  expect_identical(given(function(d) unnamed(keptX(d))), given(keptX))
-  ## no row left out, the names lost and the columns made again
-  refilled <- function(d) data.frame(y = d$y, z = d$z, x = fill(d)$x)
-  gap <- shuffled[!is.na(shuffled$y) & !is.na(shuffled$z), c("y", "z", "x")]
-  row.names(gap) <- rev(seq_len(nrow(gap)))
-  expect_identical(given(refilled, gap), given(fill, gap))
-  dropped <- function(d) na.omit(d)[c("y", "z", "x")]
-  expect_identical(given(function(d) unnamed(dropped(d))), given(na.omit))
-  whole <- data[-naRows(data, c("y", "z", "x", "w")), ]
-  usual <- unnamed(whole)
-  expect_identical(given(halve, usual), given(NULL, halve(usual)))
-  ## what is left is named 1 to k, by a function that keeps the names
-  short <- usual[c("y", "z", "x")]
-  short$y[nrow(usual)] <- NA
-  shorter <- function(d) halve(na.omit(d))
-  fit <- given(shorter, short)
-  expect_identical(fit[[1L]], given(NULL, shorter(short))[[1L]])
-  expect_identical(as.vector(fit[[2L]]), nrow(usual))
-  ## rows left out by their names, which the function does not find among ours
-  without <- function(d) halve(d[!rownames(d) %in% c("5", "9"), ])
-  fit <- given(without, usual)
-  expect_identical(fit[[1L]], given(NULL, without(usual))[[1L]])
-  expect_identical(as.vector(fit[[2L]]), c(5L, 9L))
-  ## rows taken by their names, which are rows of NA by ours
-  ids <- as.character(c(30:12, 3:1))
-  taken <- function(d) halve(d[ids, ])
-  fit <- given(taken, usual)
-  expect_identical(fit[[1L]], given(NULL, taken(usual)[rev(ids), ])[[1L]])
-  expect_identical(
-    as.vector(fit[[2L]]),
-    setdiff(seq_len(nrow(usual)), as.integer(ids))
-  )
-  ## rows left out by their names, and the names set again
-  leaves <- function(d) d[!rownames(d) %in% c("5", "9"), ]
-  expect_identical(
-    given(function(d) unnamed(leaves(d)), usual),
-    given(leaves, usual)
-  )
-  ## the names put back on rows that were sorted, which are not theirs
-  putBack <- function(d) {
-    names <- rownames(d)
-    d <- d[order(d$x), ]
-    row.names(d) <- names
-    d
-  }
-  expect_identical(given(putBack, usual), given(NULL, usual))
-  ## a function that sorts by the names keeps them, though ours sort another way:
-  ## with each value but the outcome's that of the row above, or halved
-  dates <- usual
-  row.names(dates) <- as.character(as.Date("2024-01-01") + seq_len(nrow(dates)))
-  sortedLag <- function(d) {
-    d <- d[order(rownames(d)), ]
-    d[-1L] <- lapply(d[-1L], function(x) c(NA, x[-length(x)]))
-    d[-1L, ]
-  }
-  fit <- given(sortedLag, dates)
-  expect_identical(fit[[1L]], given(NULL, sortedLag(dates))[[1L]])
-  expect_identical(as.vector(fit[[2L]]), 1L)
-  expect_identical(
-    given(
-      function(d) halve(d[order(as.integer(rownames(d))), ]),
-      usual[rev(seq_len(nrow(usual))), ]
+  skip_if_not_installed("Matrix")
+  x <- methods::as(
+    Matrix::Matrix(
+      cbind(a = data$x * (data$x > 0), b = 1:nrow(data)),
+      sparse = TRUE
     ),
-    given(NULL, halve(usual[rev(seq_len(nrow(usual))), ]))
+    "CsparseMatrix"
   )
-  ## one that sets them again does not, though they are given ones: the numbers
-  ## tell, or nothing does
-  worded <- usual
-  row.names(worded) <- paste0("r", seq_len(nrow(worded)))
-  wordedAgain <- function(change) {
-    function(d) {
-      d <- change(d[order(d$x), ])
-      row.names(d) <- paste0("r", seq_len(nrow(d)))
-      d
-    }
+  onMatrix <- function(x, data, action = NULL) {
+    fit <- naQuietly(quote(
+      bcf(x, data$y, treatment = data$z, na.action = action)
+    ))
+    list(fit$mu.hat.obs, fit$mu.hat.cf)
   }
-  doubledX <- function(d) {
-    d$x <- 2 * d$x
-    d
-  }
-  expect_identical(
-    given(wordedAgain(doubledX), worded),
-    given(NULL, doubledX(worded))
+  expect_equal(
+    onMatrix(x, data, function(d) d[at, ]),
+    onMatrix(x[at, ], data[at, ])
   )
   expect_error(
-    given(wordedAgain(halve), worded),
+    onMatrix(x, data, function(d) {
+      d <- d[rev(at), ]
+      row.names(d) <- NULL
+      d
+    }),
     "cannot tell which rows 'na.action' returned; it should keep the row names",
     fixed = TRUE
   )
-  ## one whose order the numbers of the rows change keeps them
-  expect_identical(
-    given(sorted, usual)[[1L]],
-    given(NULL, sorted(usual)[row.names(usual), ])[[1L]]
-  )
-  ## some left out, and new names of 1 to k, which are not those of its rows
-  renumbered <- function(d) {
-    d <- without(d)
-    row.names(d) <- as.character(seq_len(nrow(d)))
-    d
-  }
-  ## each value but the outcome's is that of the row above, and so is the number
-  ## of the row
-  lagged <- function(d) {
-    d[-1L] <- lapply(d[-1L], function(x) c(NA, x[-length(x)]))
-    d[-1L, ]
-  }
-  fit <- given(lagged, usual)
-  expect_identical(fit[[1L]], given(NULL, lagged(usual))[[1L]])
-  expect_identical(as.vector(fit[[2L]]), 1L)
-  ## the same, with the first row kept: it has the number of the second
-  laggedAll <- function(d) {
-    d[-1L] <- lapply(d[-1L], function(x) x[c(1L, seq_len(length(x) - 1L))])
-    unnamed(d)
-  }
-  ## the last column by its place
-  doubled <- function(d) {
-    d <- na.omit(d)
-    d[[ncol(d)]] <- 2 * d[[ncol(d)]]
-    d
-  }
-  expect_identical(given(function(d) unnamed(doubled(d))), given(doubled))
-  ## two that change the numbers of the rows into one another where they are
-  ## evenly spaced
-  moved <- function(d) {
-    d <- unnamed(d[-nrow(d), ])
-    d[names(d) != "z"] <- lapply(d[names(d) != "z"], `+`, 1)
-    d
-  }
-  mirrored <- function(d) {
-    d[names(d) != "z"] <- lapply(d[names(d) != "z"], function(x) {
-      max(x) + min(x) - x
-    })
-    unnamed(d)
-  }
-  unnamedHalf <- function(d) unnamed(halve(d))
-  for (action in list(
-    sortedUnnamed,
-    remade,
-    unnamedHalf,
-    moved,
-    mirrored,
-    laggedAll,
-    renumbered
-  )) {
-    expect_error(
-      given(action, usual),
-      "cannot tell which rows 'na.action' returned; it should keep the row names",
-      fixed = TRUE
-    )
-  }
 })
 
 test_that("na.action and subset together leave the rows that both keep, in order", {
