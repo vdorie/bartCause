@@ -498,7 +498,17 @@ callAfterNaAction <- function(
       function(expr) any(vapply(exprs[isChanged], readsTerm, NA, expr = expr)),
       NA
     )
-  if (is.null(at) || any(isComputed)) {
+  left <- rows[at]
+  ## copies of a row that 'subset' made can have been told apart
+  isApart <- anyDuplicated(left) > 0L &&
+    !all(vapply(
+      answer$columns,
+      function(x) {
+        sameColumn(rowsOfColumn(x, match(left, left)), x)
+      },
+      NA
+    ))
+  if (is.null(at) || any(isComputed) || isApart) {
     if (is.null(at) && any(vapply(values, isOpaque, NA))) {
       stopRowsUnknown()
     }
@@ -508,7 +518,6 @@ callAfterNaAction <- function(
     names <- answer$names
   } else {
     from <- seq_len(n)
-    left <- rows[at]
     names <- rowNames
     if (
       !identical(at, seq_along(rows)) ||
@@ -581,6 +590,15 @@ withChangedVariables <- function(
   isTreatment <- !isArgument & vapply(exprs, identical, NA, treatment)
 
   env <- new.env(parent = result$env)
+  read <- unlist(lapply(c(list(call), exprs), all.vars))
+  ## also what an 'na.action' was not shown, as a variable that only a function
+  ## written out in an offset reads
+  for (name in if (!anyNA(from)) setdiff(read, names(data))) {
+    value <- get0(name, result$env)
+    if (!is.null(value)) {
+      env[[name]] <- rowsOfValue(value, n, from)
+    }
+  }
   newData <- rowsOfValue(data, n, from)
   if (is.data.frame(data)) {
     attr(newData, "row.names") <- if (is.null(names)) {
@@ -589,7 +607,7 @@ withChangedVariables <- function(
       names
     }
   }
-  taken <- c(names(data), unlist(lapply(c(list(call), exprs), all.vars)))
+  taken <- c(names(data), read)
   bind <- function(name, value, inData = FALSE) {
     if (isDotsElement(as.symbol(name))) {
       name <- ".variable"
@@ -730,7 +748,7 @@ refuseOffsetReturned <- function(
     listRows(if (anyNA(from)) which(rows) else from[rows])
   }
   isMissing <- function(x) rowSums(is.na(as.matrix(x))) > 0
-  isComputed <- NROW(is) == length(from)
+  isComputed <- NROW(is) == length(from) && identical(dim(is), dim(value))
   missing <- isComputed & isMissing(is) & !isMissing(value)
   if (any(missing)) {
     refuse(

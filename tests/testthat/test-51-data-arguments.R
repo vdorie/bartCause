@@ -1541,6 +1541,47 @@ test_that("an offset that uses the treatment is of the rows na.action returns", 
       fitOf(expr, byHand, subset = which(!is.na(data$y) & !is.na(data$z)))
     )
   }
+  counted <- na.omit(data)
+  ## copies of a row that 'subset' made each keep the value returned for them
+  onlyX <- quote(bartc(y, z, x, data = on))
+  apart <- function(d) {
+    d$x <- d$x + seq_len(nrow(d)) / 10
+    d
+  }
+  copies <- c(1:20, 5:25, 30:40)
+  expect_equal(
+    fitOf(onlyX, counted, na.action = apart, subset = copies),
+    fitOf(onlyX, apart(counted[copies, ]))
+  )
+  ## a caller's variable that only a function written out in the offset reads
+  ## is cut to the rows, also where the offset is computed again
+  ofRow <- quote(bartc(
+    y,
+    z,
+    x,
+    data = on,
+    offset.rsp = vapply(seq_along(z), function(i) z[i] * beside[i], 0)
+  ))
+  beside <- counted$o
+  gone <- replace(counted, "z", list(replace(counted$z, 7L, NA)))
+  treated <- function(d) replace(d, is.na(d), 1L)[12:3, ]
+  expect_equal(
+    fitOf(ofRow, gone, na.action = treated),
+    {
+      beside <- beside[12:3]
+      fitOf(ofRow, treated(gone))
+    }
+  )
+  ## one offset returned as two is not the one that was given
+  centered <- quote(bartc(y, z, x, data = on, offset.rsp = z * (o - mean(o))))
+  expect_error(
+    fitOf(centered, counted, na.action = function(d) {
+      d[["(offset.rsp)"]] <- cbind(d[["(offset.rsp)"]], d[["(offset.rsp)"]])
+      d
+    }),
+    "'na.action' returned another value at rows",
+    fixed = TRUE
+  )
   ## one read by a function written out in the offset goes with the rows
   inFunction <- quote(bartc(
     y,
