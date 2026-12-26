@@ -207,12 +207,12 @@ argsListFamily <- function(argsExpr, args) {
 
 ## A name for a variable that the fits read by name, taken by no column of data
 ## and by no variable the call or its equations name.
-uniqueName <- function(stem, matchedCall, env) {
-  data <- if (!is.null(matchedCall[["data"]])) {
-    eval(matchedCall[["data"]], env)
-  } else {
-    NULL
-  }
+uniqueName <- function(
+  stem,
+  matchedCall,
+  env,
+  data = if (!is.null(matchedCall[["data"]])) eval(matchedCall[["data"]], env)
+) {
   ## without data the equations are values, and are not read ahead of the fits
   taken <- if (is.null(data)) {
     all.vars(matchedCall)
@@ -224,6 +224,19 @@ uniqueName <- function(stem, matchedCall, env) {
     name <- paste0(name, stem)
   }
   name
+}
+
+## 'call' with 'value' as its 'argument', by a name bound in a child of 'env'
+withValueBound <- function(call, env, argument, value) {
+  name <- if (argument == "data") {
+    uniqueName(argument, call, env, value)
+  } else {
+    uniqueName(argument, call, env)
+  }
+  env <- new.env(parent = env)
+  env[[name]] <- value
+  call[[argument]] <- as.symbol(name)
+  list(call = call, env = env)
 }
 
 ## The population weights of a fit over every row an effect is estimated for,

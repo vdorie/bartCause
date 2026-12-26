@@ -80,8 +80,8 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     and response model. Can also be the right-hand-side of a formula (e.g.
     \code{x1 + x2 + ...}), or, with \code{data}, a formula with no left side
     (\code{~ x1 + x2}), written or held in a variable. The \code{data} argument
-    will be searched if supplied, and then where \code{bartc} was called, also
-    for the variables of a formula. As in \code{\link{lm}}, \code{.} reads every column of
+    will be searched if supplied, and then where \code{bartc} was called, or,
+    for the variables of a formula, where the formula was made. As in \code{\link{lm}}, \code{.} reads every column of
     \code{data} but the response and the treatment, or the columns they are
     computed from, so a column of
     \code{data} named in \code{weights}, \code{subset}, \code{offset.rsp},
@@ -649,9 +649,9 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   The weights and the offsets are columns named \code{(weights)},
   \code{(weights.rsp)}, \code{(offset.rsp)} and \code{(offset.trt)}. A matrix
   or data frame of confounders gives one column for each of its own. A
-  function of your own is given every value of a sparse matrix, and what it returns
-  is fit. That takes the memory of ordinary columns: 8 MB for each column of
-  1,000,000 rows, and 400 MB for 100,000 rows and 500 columns. \code{na.omit},
+  function of your own is given every value of a sparse column, and what it returns
+  is fit. That takes the memory of an ordinary column: 8 MB for one of
+  1,000,000 rows. \code{na.omit},
   \code{na.exclude} and \code{dbarts::na.keepPredictors} do not make that copy.
 
   An \code{offset.rsp} that uses the treatment, such as \code{z * w}, is needed at

@@ -34,10 +34,10 @@ refuseOffsetNames <- function(names, listName = NULL, taken = "offset_type") {
 
 ## The call to bartc without an 'offset' or 'offset.test' that is NULL, which
 ## is none for either model. One that cannot be read stays, to be refused.
-withoutNullOffsets <- function(call, env) {
+withoutNullOffsets <- function(call, env, data) {
   for (name in intersect(c("offset", "offset.test"), names(call))) {
     value <- tryCatch(
-      eval(call[[name]], eval(call[["data"]], env), env),
+      eval(call[[name]], data, env),
       error = identity
     )
     if (is.null(value)) {
@@ -373,18 +373,15 @@ offsetRecord <- function(expr, treatment, columns, env, n, data, z) {
   }
   ## nor has it one for each row where it has 'n' of them for fewer rows
   if (is.data.frame(data) && n > 1L) {
-    fewer <- data[-n, , drop = FALSE]
-    value <- withSeedKept(tryCatch(
-      suppressWarnings(
-        if (is.null(treatment)) {
-          eval(expr, fewer, env)
-        } else {
-          evalOffset(expr, treatment$expr, z[-n], fewer, env)
-        }
-      ),
-      error = function(e) NULL
-    ))
-    if (length(value) == n) {
+    isOfRows <- isOfRowsFit(
+      n,
+      if (is.null(treatment)) {
+        eval(expr, data[-n, , drop = FALSE], env)
+      } else {
+        evalOffset(expr, treatment$expr, z[-n], data[-n, , drop = FALSE], env)
+      }
+    )
+    if (isOfRows) {
       return(list())
     }
   }

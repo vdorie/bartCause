@@ -226,7 +226,8 @@
       \item With \code{data} a list, \code{bartc} fits what it fits with
             \code{as.data.frame(data)}. It read \code{confounders = x1 + x2} as
             one confounder, the sum of the two, so estimates from such calls
-            change. \code{bcf} was not affected.
+            change. With one confounder the model is the same, but its random
+            draws change. \code{bcf} was not affected.
       \item \code{confounders} and \code{parametric} can be a formula with no
             left side, as in \code{confounders = ~ x1 + x2}. It stopped with
             \dQuote{invalid model formula}.

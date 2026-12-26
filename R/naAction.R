@@ -966,20 +966,23 @@ mapTerms <- function(e, swap, hidden = character(), namesOf = NULL) {
   e
 }
 
+## The functions that read an expression in a list or a data frame that they are
+## given, its elements before any variable
+elementReaders <- list(
+  with = function(data, expr, ...) NULL,
+  within = function(data, expr, ...) NULL,
+  transform = function(data, ...) NULL,
+  subset = function(x, subset, select, ...) NULL,
+  eval = function(expr, envir, enclos) NULL,
+  evalq = function(expr, envir, enclos) NULL
+)
+
 ## Which arguments of the call 'e' are read in another first, as with(x, expr)
 ## reads 'expr' in 'x', by their positions 'at', and the 'names' that are found
 ## there; NULL for any other call.
 scopeOf <- function(e, namesOf) {
-  readers <- list(
-    with = function(data, expr, ...) NULL,
-    within = function(data, expr, ...) NULL,
-    transform = function(data, ...) NULL,
-    subset = function(x, subset, select, ...) NULL,
-    eval = function(expr, envir, enclos) NULL,
-    evalq = function(expr, envir, enclos) NULL
-  )
   head <- if (is.symbol(e[[1L]])) as.character(e[[1L]]) else ""
-  if (head %not_in% names(readers) || length(e) < 3L) {
+  if (head %not_in% names(elementReaders) || length(e) < 3L) {
     return(NULL)
   }
   ## where each argument is
@@ -987,7 +990,7 @@ scopeOf <- function(e, namesOf) {
     e[[1L]],
     structure(seq_along(e)[-1L], names = names(e)[-1L])
   ))
-  reader <- readers[[head]]
+  reader <- elementReaders[[head]]
   places <- tryCatch(match.call(reader, places), error = function(e) NULL)
   of <- if (startsWith(head, "eval")) "envir" else names(formals(reader))[1L]
   if (is.null(places[[of]])) {
