@@ -77,8 +77,8 @@ refit(object, newresp, \dots)
   }
   \item{group.by}{
     The groups of the rows of \code{newdata}, for a fit with \code{group.by}; see \code{\link{bartc}}. When not
-    given, they are read as \code{bartc} reads \code{group.by}: its expression in the fit's call, evaluated within
-    \code{newdata} first, then where \code{predict} is called. A fit made with \code{keepCall = FALSE} has no
+    given, the expression for \code{group.by} in the fit's call is evaluated in \code{newdata}, which must have
+    the variables it is written with. A fit made with \code{keepCall = FALSE} has no
     expression to read: pass the groups, and leave a grouping column fit as a fixed effect out of \code{newdata}.
     A missing group of a fit by \pkg{stan4bart} is a new group, its effects drawn from the fitted distribution of
     the groups in each posterior draw, the same draw at both treatments.
@@ -86,8 +86,9 @@ refit(object, newresp, \dots)
   \item{offset}{
     The response model's offset for the rows of \code{newdata}, one number or one for each row, used at both
     treatments. An \code{offset.rsp} written in the columns of the fit's \code{data} is evaluated in
-    \code{newdata}, and one given here adds to it. One that was computed beforehand has no values for new rows, so
-    \code{offset} is then needed and is used in its place. That is so also for one with a part written with the
+    \code{newdata}, and one given here adds to it. One that was a variable outside \code{data} is read from
+    \code{newdata} where it has a column of that name, and one given here is used in its place. Any other that was
+    computed beforehand has no values for new rows, so \code{offset} is then needed. That is so also for one with a part written with the
     treatment, as in \code{10 * z + held}: use \code{type = "mu.0"} and \code{"mu.1"}, each with its own whole
     offset. It is not used for the propensity score: where
     \code{offset.trt} was computed beforehand, \code{predict} stops. For a

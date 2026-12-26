@@ -254,11 +254,6 @@ test_that("a formula with no left side is its right side", {
     "a formula given as 'parametric' must have no left side",
     fixed = TRUE
   )
-  expect_error(
-    handFit(quote(bartc(handData$y, handData$z, ~ handData$x1))),
-    "a formula given as 'confounders' needs 'data'",
-    fixed = TRUE
-  )
   skip_if_not_installed("stan4bart")
   skip_if_not_installed("lme4")
   expect_by_hand(
@@ -791,7 +786,8 @@ test_that("a function that finds an element of a list is read where it was writt
     bartc(y, z, x1 + splines::ns(x2, knots = knots), data = handData)
   )
   fit <- handFit(expr)
-  expect_false("besideData" %in% names(fit))
+  expect_null(fit$besideData$args.rsp$read)
+  expect_null(fit$besideData$args.rsp$held)
 })
 
 test_that("a confounder that draws random numbers has one value for each row", {
@@ -812,5 +808,200 @@ test_that("a confounder that draws random numbers has one value for each row", {
     )
     ## the call's own seed decides it
     expect_equal(handDraws(fits[[1L]]), handDraws(fits[[2L]]))
+  }
+})
+
+test_that("a formula without data has the terms that it has with it", {
+  whole <- handWhole
+  whole$total <- whole$x1 + whole$x2
+  y <- whole$y
+  z <- whole$z
+  x1 <- whole$x1
+  x2 <- whole$x2
+  v <- whole$v
+  g <- whole$g
+  X <- cbind(x1 = x1, x2 = x2)
+  levels3 <- whole$levels3 <- factor(rep_len(letters[1:3], handN))
+  frame <- data.frame(x1, levels3)
+  held <- ~ x1 + x2
+  heldList <- list(confounders = held)
+  make <- function() {
+    x1 <- whole$x2
+    ~ x1 + v
+  }
+  forward <- function(...) {
+    x1 <- seq_len(handN)
+    bartc(...)
+  }
+  compare <- function(calls, byHand) {
+    for (expr in calls) {
+      expect_by_hand(expr, byHand)
+    }
+  }
+  for (method.trt in c("bart", "glm", "none")) {
+    compare(
+      alist(
+        bartc(y, z, ~ x1 + x2, method.trt = method.trt),
+        bartc(y, z, held, method.trt = method.trt),
+        bartc(y, z, reformulate(c("x1", "x2")), method.trt = method.trt),
+        forward(y, z, ~ x1 + x2, method.trt = method.trt),
+        forward(y, z, held, method.trt = method.trt)
+      ),
+      quote(bartc(y, z, x1 + x2, data = whole, method.trt = method.trt))
+    )
+  }
+  compare(alist(bartc(y, z, make())), quote(bartc(y, z, x2 + v, data = whole)))
+  compare(
+    alist(bartc(y, z, ~ x1 + x2, subset = x1 > 0)),
+    quote(bartc(y, z, x1 + x2, subset = x1 > 0, data = whole))
+  )
+  ## what has no ~ stays its value, a sum here
+  compare(
+    alist(
+      bartc(y, z, x1 + x2, args.trt = heldList),
+      bartc(y, z, x1 + x2, args.trt = list(confounders = ~ x1 + x2))
+    ),
+    quote(
+      bartc(y, z, total, args.trt = list(confounders = x1 + x2), data = whole)
+    )
+  )
+  expect_error(
+    handFit(quote(bartc(y, z, ~.))),
+    "'.' in formula and no 'data' argument",
+    fixed = TRUE
+  )
+  short <- 1:7
+  expect_error(handFit(quote(bartc(y, z, ~ x1 + short))), "short")
+  expect_error(
+    handFit(quote(bartc(y, z, ~ x1 + offset(v)))),
+    "'confounders' has an offset() term",
+    fixed = TRUE
+  )
+  skip_if_not_installed("stan4bart")
+  skip_if_not_installed("lme4")
+  compare(
+    alist(bartc(y, z, ~ x1 + x2, parametric = ~ v + (1 | g))),
+    quote(bartc(y, z, x1 + x2, parametric = v + (1 | g), data = whole))
+  )
+  compare(
+    alist(bartc(y, z, X, parametric = ~v)),
+    quote(bartc(y, z, x1 + x2, parametric = v, data = whole))
+  )
+  compare(
+    alist(bartc(y, z, frame, parametric = ~v)),
+    quote(bartc(y, z, x1 + levels3, parametric = v, data = whole))
+  )
+})
+
+test_that("predict reads a variable of the caller's from newdata, or stops", {
+  own <- handData[c("y", "z", "x1", "x2")]
+  whole <- cbind(
+    own,
+    v = handBeside$v,
+    g = handData$g,
+    o = handBeside$o
+  )
+  v <- whole$v
+  g <- whole$g
+  o <- whole$o
+  predicted <- function(fit, new, ...) {
+    lapply(c("mu.1", "p.score"), function(type) {
+      set.seed(3L)
+      as.vector(predict(fit, new, type = type, ...))
+    })
+  }
+  ## values that are not those of the rows that were fit
+  new <- lapply(c(handN, 9L), function(n) {
+    set.seed(5L)
+    data.frame(
+      x1 = stats::rnorm(n),
+      x2 = stats::rnorm(n),
+      v = stats::rnorm(n, 0, 2),
+      g = sample(unique(g), n, TRUE),
+      o = stats::rnorm(n)
+    )
+  })
+  cases <- list(
+    list(what = "v", quote(bartc(y, z, x1 + v, data = own))),
+    list(
+      what = "o",
+      quote(bartc(y, z, x1, data = own, offset.rsp = o, offset.trt = o))
+    ),
+    list(
+      what = "o",
+      quote(
+        bartc(
+          y,
+          z,
+          x1,
+          data = own,
+          args.rsp = list(confounders = x1 + offset(o))
+        )
+      )
+    ),
+    list(
+      what = "g",
+      quote(bartc(y, z, x1, data = own, group.by = g, use.ranef = FALSE))
+    )
+  )
+  if (
+    requireNamespace("stan4bart", quietly = TRUE) &&
+      requireNamespace("lme4", quietly = TRUE)
+  ) {
+    cases <- c(
+      cases,
+      list(
+        list(what = "v", quote(bartc(y, z, x1, data = own, parametric = v))),
+        list(
+          what = "g",
+          quote(bartc(y, z, x1, data = own, parametric = x2 + (1 | g)))
+        ),
+        list(what = "g", quote(bartc(y, z, x1, data = own, group.by = g)))
+      )
+    )
+  }
+  for (case in cases) {
+    expr <- case[[2L]]
+    expr$keepTrees <- TRUE
+    byHand <- expr
+    byHand$data <- quote(whole)
+    fit <- handFit(expr)
+    byHand <- handFit(byHand)
+    for (rows in new) {
+      expect_equal(predicted(fit, rows), predicted(byHand, rows))
+      ## one that was a column of the fit's data is not the caller's either
+      for (one in list(fit, byHand)) {
+        expect_error(
+          predict(one, rows[names(rows) != case$what], type = "mu.1"),
+          case$what
+        )
+      }
+    }
+  }
+  ## an offset given is used in the place of a variable's
+  fit <- handFit(quote(
+    bartc(y, z, x1, data = own, offset.rsp = o, keepTrees = TRUE)
+  ))
+  rows <- new[[2L]]
+  expect_equal(
+    predict(fit, rows, type = "mu.1", offset = rows$o),
+    predict(fit, rows, type = "mu.1")
+  )
+  if (requireNamespace("Matrix", quietly = TRUE)) {
+    expr <- quote(bartc(
+      y,
+      z,
+      x1,
+      data = own,
+      offset.rsp = x2,
+      keepTrees = TRUE
+    ))
+    byHand <- handFit(expr)
+    expr$offset.rsp <- quote(Matrix::Matrix(x2))
+    fit <- handFit(expr)
+    expect_equal(
+      predict(fit, rows, type = "mu.1"),
+      predict(byHand, rows, type = "mu.1")
+    )
   }
 })

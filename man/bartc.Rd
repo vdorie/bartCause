@@ -78,8 +78,9 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   \item{confounders}{
     A matrix or data frame of covariates to be used in estimating the treatment
     and response model. Can also be the right-hand-side of a formula (e.g.
-    \code{x1 + x2 + ...}), or, with \code{data}, a formula with no left side
-    (\code{~ x1 + x2}), written or held in a variable. The \code{data} argument
+    \code{x1 + x2 + ...}), or a formula with no left side (\code{~ x1 + x2}),
+    written or held in a variable. Without \code{data}, \code{~ x1 + x2} is two
+    confounders, and \code{x1 + x2} is one, the sum of the two vectors. The \code{data} argument
     will be searched if supplied, and then where \code{bartc} was called, or,
     for the variables of a formula, where the formula was made. As in \code{\link{lm}}, \code{.} reads every column of
     \code{data} but the response and the treatment, or the columns they are

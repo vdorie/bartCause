@@ -168,7 +168,7 @@ isMatrixOfList <- function(call, data, env) {
 
 ## 'expr', the 'argument' of a model as equationAhead gives it, with a formula
 ## that has no left side as its right side
-rightSide <- function(expr, argument, hasData) {
+rightSide <- function(expr, argument) {
   if (!is.call(expr) || !identical(expr[[1L]], quote(`~`))) {
     return(expr)
   }
@@ -177,14 +177,6 @@ rightSide <- function(expr, argument, hasData) {
       "a formula given as '",
       argument,
       "' must have no left side, as in ~ x1 + x2",
-      call. = FALSE
-    )
-  }
-  if (!hasData) {
-    stop(
-      "a formula given as '",
-      argument,
-      "' needs 'data', which has its variables",
       call. = FALSE
     )
   }
@@ -207,6 +199,45 @@ withDataRead <- function(call, env, args, use.ranef, seed) {
     around <- .GlobalEnv[[".Random.seed"]]
     on.exit(restoreSeed(around))
     set.seed(seed)
+  }
+  overLists <- function(read) {
+    call <<- read(call, "call")
+    for (argName in names(args)) {
+      if (isListCall(call[[argName]])) {
+        call[[argName]] <<- read(call[[argName]], argName)
+      } else if (is.list(args[[argName]])) {
+        args[[argName]] <<- read(args[[argName]], argName)
+      }
+    }
+  }
+  if (is.null(data)) {
+    ## each equation is its value, of which x1 + x2 is a sum, evaluated once. The
+    ## variables of a formula are to be columns, of a data frame that has none.
+    env <- new.env(parent = env)
+    generated <- get0("generated names", env)
+    isFormula <- FALSE
+    overLists(function(arguments, label) {
+      for (argument in c("confounders", "parametric")) {
+        expr <- arguments[[argument]]
+        value <- tryCatch(eval(expr, env), error = function(e) NULL)
+        if (inherits(value, "formula")) {
+          refuseWithoutData(value, argument)
+          isFormula <<- TRUE
+          arguments[[argument]] <- value
+        } else if (is.call(expr) && !is.null(value)) {
+          name <- uniqueName(argument, call, env)
+          generated[[name]] <<- list(expr = expr, from = parent.env(env))
+          env[[name]] <- value
+          arguments[[argument]] <- as.name(name)
+        }
+      }
+      arguments
+    })
+    env[["generated names"]] <- generated
+    if (isFormula) {
+      n <- NROW(evalAhead(call[["treatment"]], NULL, env))
+      data <- as.data.frame(matrix(0, n, 0L))
+    }
   }
   if (isListOfColumns(data) && !isMatrixOfList(call, data, env)) {
     n <- NROW(tryCatch(
@@ -252,14 +283,8 @@ withDataRead <- function(call, env, args, use.ranef, seed) {
     arguments
   }
   besideParts <- c("columns", "asked", "held", "read", "group")
-  call <- readArguments(call, "call")
-  for (argName in names(args)) {
-    if (isListCall(call[[argName]])) {
-      call[[argName]] <- readArguments(call[[argName]], argName)
-    } else if (is.list(args[[argName]])) {
-      result$args[[argName]] <- readArguments(args[[argName]], argName)
-    }
-  }
+  overLists(readArguments)
+  result$args <- args
 
   beside <- lapply(structure(names(args), names = names(args)), function(name) {
     ## an equation in a model's list is read in the place of the call's
@@ -283,6 +308,16 @@ withDataRead <- function(call, env, args, use.ranef, seed) {
   result
 }
 
+## Stops for a formula of a call without data that has a '.', or an offset
+refuseWithoutData <- function(formula, argument) {
+  if ("." %in% all.vars(formula)) {
+    stop("'.' in formula and no 'data' argument", call. = FALSE)
+  }
+  if (hasOffsetTerm(formula)) {
+    refuseOffsetTerm(argument)
+  }
+}
+
 ## 'expr', the 'argument' of a model that is an equation, or a group that is a
 ## confounder, as the fits read it from the 'data' and the 'env' that are returned
 ## with it. A formula is its right side, read in 'given', the columns of the data
@@ -295,8 +330,7 @@ withDataRead <- function(call, env, args, use.ranef, seed) {
 ## whose values the fits would have others (columnOfTerm).
 ##
 ## For predict, 'columns' are those that were variables, with the names they were
-## written with, and 'asked' the ones that new rows need, which a group of
-## parametric is not. 'held' are the terms that are at the values of the rows
+## written with, and 'asked' the ones that new rows need. 'held' are the terms that are at the values of the rows
 ## that were fit, and 'read' the formulas of the others. 'group' is the column
 ## of a group.
 readEquation <- function(expr, argument, call, data, env, given, others) {
@@ -304,15 +338,23 @@ readEquation <- function(expr, argument, call, data, env, given, others) {
   writer <- NULL
   if (!isGroup) {
     ## without data an argument is its value, which the fits read
-    if (!is.null(data)) {
-      expr <- equationAhead(expr, data, env)
+    if (is.null(data)) {
+      return(list(expr = expr, data = data, env = env))
     }
+    expr <- equationAhead(expr, data, env)
     writer <- environment(expr)
-    expr <- rightSide(expr, argument, !is.null(data))
+    expr <- rightSide(expr, argument)
   }
   generated <- get0("generated names", env)
   written <- function(e) {
     deparse1(do.call(substitute, list(e, lapply(generated, `[[`, "expr"))))
+  }
+  if (is.symbol(expr) && as.character(expr) %not_in% names(data)) {
+    ## a data frame is no variable, and its columns are
+    value <- get0(as.character(expr), env)
+    if (is.data.frame(value)) {
+      expr <- sumOf(lapply(names(value), function(x) call("[[", expr, x)))
+    }
   }
   result <- list(expr = expr, data = data, env = env)
   isTable <- is.language(expr) && is.data.frame(given) && nrow(given) > 1L
@@ -379,12 +421,20 @@ readEquation <- function(expr, argument, call, data, env, given, others) {
     } else {
       columns <- vapply(lapply(beside, as.name), written, "")
       result$columns <- c(result$columns, structure(columns, names = beside))
-      ungrouped <- variablesBeside(
-        withoutBars(expr, groups = FALSE),
-        given,
-        env
+      ## those of the data as well, as the caller can have one of their name
+      read <- all.vars(expr)
+      if ("." %in% read) {
+        read <- c(read, names(given))
+      }
+      ofData <- setdiff(
+        intersect(read, names(given)),
+        c(
+          columnsMadeOf(call[["response"]], given, env),
+          columnsMadeOf(call[["treatment"]], given, env)
+        )
       )
-      result$asked <- c(result$asked, intersect(beside, ungrouped))
+      result$columns <- c(result$columns, structure(ofData, names = ofData))
+      result$asked <- c(result$asked, beside, ofData)
     }
   }
   result$expr <- expr
@@ -477,7 +527,10 @@ columnOfTerm <- function(e, given, from, ofTreatment, ofModel, isGroup) {
     restoreSeed(after)
   }
   if (!result$isHeld) {
-    result$asked <- Filter(isRead, beside)
+    result$asked <- Filter(
+      isRead,
+      union(beside, setdiff(intersect(all.vars(e), names(given)), ofModel))
+    )
   }
   result$value <- value
   result
@@ -1904,18 +1957,15 @@ withoutNaAction <- function(call, env, outcome = TRUE) {
 }
 
 ## An equation with each random-effect term, right of a '|', a sum with the rest
-withoutBars <- function(e, groups = TRUE) {
+withoutBars <- function(e) {
   if (!is.call(e)) {
     return(e)
   }
   if (identical(e[[1L]], as.name("|")) || identical(e[[1L]], as.name("||"))) {
-    if (!groups) {
-      return(withoutBars(e[[2L]], groups))
-    }
     e[[1L]] <- as.name("+")
   }
   for (i in seq_along(e)[-1L]) {
-    e[[i]] <- withoutBars(e[[i]], groups)
+    e[[i]] <- withoutBars(e[[i]])
   }
   e
 }

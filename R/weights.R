@@ -796,7 +796,8 @@ withOwnGroups <- function(call, env) {
 
   if ("." %in% all.vars(rhs)) {
     read <- setdiff(names(dataValue), all.vars(formula[[2L]]))
-    rhs <- swapSymbols(rhs, ".", list(sumOf(lapply(read, as.symbol))))
+    written <- sumOf(lapply(read, as.symbol))
+    rhs <- swapTerms(rhs, list(list(from = quote(.), to = written)))
   }
 
   taken <- c(names(dataValue), all.vars(call))
@@ -817,16 +818,15 @@ withOwnGroups <- function(call, env) {
       rownames(dataValue)
     ))
   }
+  swaps <- lapply(names(columns), function(copy) {
+    list(from = as.symbol(columns[[copy]]), to = as.symbol(copy))
+  })
   inGroups <- function(e) {
     if (!is.call(e)) {
       return(e)
     }
     if (identical(e[[1L]], as.name("|")) || identical(e[[1L]], as.name("||"))) {
-      e[[3L]] <- swapSymbols(
-        e[[3L]],
-        columns,
-        lapply(names(columns), as.symbol)
-      )
+      e[[3L]] <- swapTerms(e[[3L]], swaps)
       return(e)
     }
     for (i in seq_along(e)[-1L]) {

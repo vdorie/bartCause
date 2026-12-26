@@ -69,15 +69,19 @@ refuseOffsetTerms <- function(call, env, written) {
       expr <- eval(call("substitute", expr), env)
     }
     if (hasOffsetTerm(expr) || hasOffsetTerm(written[[name]])) {
-      stop(
-        "'",
-        name,
-        "' has an offset() term, which does not say which model it is for: ",
-        offsetAdvice,
-        call. = FALSE
-      )
+      refuseOffsetTerm(name)
     }
   }
+}
+
+refuseOffsetTerm <- function(name) {
+  stop(
+    "'",
+    name,
+    "' has an offset() term, which does not say which model it is for: ",
+    offsetAdvice,
+    call. = FALSE
+  )
 }
 
 ## Whether 'expr' has 'term' in it, a variable or an expression: not as the z
@@ -359,7 +363,9 @@ resolveOffset <- function(
 
 ## What predict needs of an offset: its expression, the treatment it is written
 ## with, the columns it reads and where it was written; none of them where its
-## values are the training rows' own.
+## values are the training rows' own. A variable of the caller's with a value for
+## each of those is a column that new rows can have as well, and 'isBeside' then
+## says that an offset given to predict is used in its place.
 offsetRecord <- function(expr, treatment, columns, env, n, data, z) {
   written <- expr
   name <- NULL
@@ -368,27 +374,48 @@ offsetRecord <- function(expr, treatment, columns, env, n, data, z) {
     swap <- list(from = treatment$expr, to = as.name(name))
     written <- swapTerms(expr, list(swap))
   }
-  if (holdsTrainingRows(written, c(columns, name), n, env)) {
-    return(list())
+  ## whether it has 'n' values for a row less of 'data', too
+  isOfRows <- function(data) {
+    n > 1L &&
+      isOfRowsFit(
+        n,
+        if (is.null(treatment)) {
+          eval(expr, data[-n, , drop = FALSE], env)
+        } else {
+          evalOffset(expr, treatment$expr, z[-n], data[-n, , drop = FALSE], env)
+        }
+      )
   }
-  ## nor has it one for each row where it has 'n' of them for fewer rows
-  if (is.data.frame(data) && n > 1L) {
-    isOfRows <- isOfRowsFit(
-      n,
-      if (is.null(treatment)) {
-        eval(expr, data[-n, , drop = FALSE], env)
-      } else {
-        evalOffset(expr, treatment$expr, z[-n], data[-n, , drop = FALSE], env)
-      }
-    )
-    if (isOfRows) {
+  isHeld <- holdsTrainingRows(written, c(columns, name), n, env) ||
+    is.data.frame(data) && isOfRows(data)
+  beside <- NULL
+  if (isHeld) {
+    if (!is.data.frame(data)) {
+      data <- as.data.frame(matrix(0, n, 0L))
+    }
+    beside <- variablesBeside(written, data, env)
+    data[beside] <- mget(beside, env, inherits = TRUE)
+    if (length(beside) == 0L || isOfRows(data)) {
       return(list())
     }
+    ## new rows have it by the name it was written with
+    generated <- get0("generated names", env)[beside]
+    swaps <- Map(
+      function(name, of) list(from = as.name(name), to = of$expr),
+      names(generated),
+      generated
+    )
+    expr <- swapTerms(expr, swaps)
+    beside <- all.vars(swapTerms(
+      as.call(c(quote(c), lapply(beside, as.name))),
+      swaps
+    ))
   }
   list(
     expr = expr,
     treatment = treatment,
-    columns = columnsRead(written, columns),
+    columns = c(columnsRead(written, columns), beside),
+    isBeside = isHeld,
     env = env
   )
 }
@@ -471,7 +498,8 @@ offsetOnNewRows <- function(record, newdata, z = NULL, given = NULL) {
     return(NULL)
   }
   n <- nrow(newdata)
-  own <- if (all(record$columns %in% names(newdata))) {
+  isReplaced <- isTRUE(record$isBeside) && !is.null(given)
+  own <- if (!isReplaced && all(record$columns %in% names(newdata))) {
     treatment <- record$treatment
     tryCatch(
       if (is.null(treatment)) {
@@ -484,7 +512,7 @@ offsetOnNewRows <- function(record, newdata, z = NULL, given = NULL) {
     )
   }
   isParts <- is.list(own) || is.list(given)
-  own <- Filter(Negate(is.null), asParts(own))
+  own <- lapply(Filter(Negate(is.null), asParts(own)), rowValues, n)
   given <- asParts(given)
   isValue <- function(x) is.numeric(x) && length(x) %in% c(1L, n)
   if (length(own) == 0L || !all(vapply(own, isValue, NA))) {
@@ -512,7 +540,9 @@ refuseNewRows <- function(record, names) {
     if (length(lacking) > 0L) {
       paste0(", which lacks '", paste(lacking, collapse = "', '"), "'")
     },
-    if (record$argument == "offset.trt") {
+    if (record$argument == "offset.trt" && length(lacking) > 0L) {
+      "; add it to 'newdata'"
+    } else if (record$argument == "offset.trt") {
       "; refit with it as a column of 'data' that 'newdata' has as well"
     } else {
       paste0(

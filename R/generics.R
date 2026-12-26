@@ -390,14 +390,22 @@ predict.bartcFit <-
       }
     }
 
-    ## the new rows' groups are read as bartc reads them, within newdata first,
-    ## then where predict was called
+    ## the new rows' groups are read as bartc reads them, from newdata: a value
+    ## for each row fewer where it has one row fewer
     groupExpr <- if (!is.null(object$call)) object$call$group.by
     if (!is.null(object[["group.by"]]) && missing(group.by)) {
       group.by <- if (!is.null(groupExpr)) {
-        tryCatch(eval(groupExpr, x.new, parent.frame()), error = function(e) {
-          NULL
-        })
+        env <- parent.frame()
+        read <- function(rows) {
+          tryCatch(eval(groupExpr, rows, env), error = function(e) NULL)
+        }
+        n <- nrow(x.new)
+        fewer <- read(x.new[-n, , drop = FALSE])
+        if (
+          length(fewer) == n - 1L && any(all.vars(groupExpr) %in% names(x.new))
+        ) {
+          read(x.new)
+        }
       }
       if (length(group.by) != nrow(x.new)) {
         stop(

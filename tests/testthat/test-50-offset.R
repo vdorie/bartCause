@@ -534,8 +534,7 @@ test_that("predict evaluates an offset on new rows, or asks for one", {
     for (rows in list(new, offData)) {
       expect_error(
         predict(fit, rows, type = "mu.1"),
-        "'offset.rsp' has no value for the rows of 'newdata'; give predict an 'offset'",
-        fixed = TRUE
+        "'offset.rsp' has no value for the rows of 'newdata'.*; give predict an 'offset'"
       )
     }
     offset <- eval(given, offData)
@@ -597,7 +596,7 @@ test_that("predict evaluates an offset on new rows, or asks for one", {
     )
     expect_error(
       predict(given(quote(offValues / 4)), new, type = "p.score"),
-      "'offset.trt' has no value for the rows of 'newdata'; refit with it as a column",
+      "'offset.trt' has no value for the rows of 'newdata', which lacks 'offValues'; add it to 'newdata'",
       fixed = TRUE
     )
   }
@@ -859,7 +858,7 @@ test_that("bcf says so where the response less its offset does not vary", {
   }
 })
 
-test_that("looking for an offset() term evaluates no argument ahead of the fits", {
+test_that("confounders given without data are evaluated once, from the call's seed", {
   y <- offData$y
   z <- offData$z
   seen <- list()
@@ -872,12 +871,10 @@ test_that("looking for an offset() term evaluates no argument ahead of the fits"
   forward <- function(...) bartc(y, z, ...)
   own <- function(rhs, ...) bartc(y, z, rhs, ...)
   set.seed(offSmall$seed)
-  sample.int(.Machine$integer.max, 1L)
   drawn <- .Random.seed
-  for (call in alist(forward(noisy(x)), own(noisy(x)))) {
+  for (call in alist(bartc(y, z, noisy(x)), forward(noisy(x)), own(noisy(x)))) {
     seen <- list()
     offFit(call)
-    ## the fit that first reads the confounders has drawn its seed by then
     expect_identical(seen, list(drawn))
   }
 })

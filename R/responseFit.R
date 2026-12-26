@@ -24,21 +24,6 @@ treatmentExpression <- function(treatmentName, data, env) {
   }
 }
 
-## 'e' with each symbol among 'from' replaced by the element of 'to' there
-swapSymbols <- function(e, from, to) {
-  if (is.symbol(e) && as.character(e) %in% from) {
-    return(to[[match(as.character(e), from)]])
-  }
-  if (is.call(e)) {
-    for (i in seq_along(e)[-1L]) {
-      if (!identical(e[[i]], quote(expr = ))) {
-        e[[i]] <- swapSymbols(e[[i]], from, to)
-      }
-    }
-  }
-  e
-}
-
 ## A stan4bart fit's call whose outcome is a column of data where it was written
 ## with a string, as d[["z"]], which stan4bart does not find, and the
 ## environment to read it in.
