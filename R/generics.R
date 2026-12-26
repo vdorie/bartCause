@@ -423,26 +423,14 @@ predict.bartcFit <-
         )
       }
     }
-    ## the grouping factor's column where it is a fixed effect: its term as
-    ## written, or the one design column newdata does not hold
-    groupTerm <- function(varNames) {
-      own <- c(beside$args.rsp$group, beside$args.trt$group)
-      if (length(own) > 0L) {
-        return(own[1L])
+    ## the new rows with their groups in the column that a model's fit has them in
+    withGroups <- function(rows, fit, model) {
+      column <- object[["groupNames"]][[model]]
+      if (!use.ranef) {
+        checkFixedGroups(fit, column, group.by)
       }
-      written <- if (!is.null(groupExpr)) deparse1(groupExpr)
-      if (length(written) == 1L && written %in% varNames) {
-        return(written)
-      }
-      unheld <- varNames[varNames %not_in% c(names(x.new), object$name.trt)]
-      if (is.null(groupExpr) && length(unheld) != 1L) {
-        stop(
-          "the grouping factor's column in the fit is found by the fit's call, which it does not keep (keepCall = ",
-          "FALSE); leave the grouping column out of newdata and pass the new rows' groups as group.by",
-          call. = FALSE
-        )
-      }
-      unheld[1L]
+      rows[[column]] <- group.by
+      rows
     }
     ## the response model's predictions laid out as bartc's draws
     responseDraws <- function(mu) {
@@ -511,37 +499,23 @@ predict.bartcFit <-
 
       if (object$method.trt == "glm") {
         if (!is.null(object[["group.by"]])) {
-          # have to put group.by in correct place
-          x.new.g <- x.new
-          if (use.ranef) {
-            # uses lmer
-            if (anyNA(group.by)) {
-              stop(
-                "method.trt = \"glm\" cannot use a row with a missing group, and group.by is missing in ",
-                sum(is.na(group.by)),
-                if (sum(is.na(group.by)) == 1L) " row" else " rows",
-                " of newdata; leave such rows out, or fit with method.trt = \"bart\"",
-                call. = FALSE
-              )
-            }
-            x.new.g[[groupByName(object$fit.trt)]] <- group.by
-            p.score <- predictGLMScores(
-              object$fit.trt,
-              x.new.g,
-              offsetOnNewRows(object$offsets$trt, x.new.g),
-              ...
-            )
-          } else {
-            # uses lm
-            varNames <- attr(object$fit.trt$terms, "term.labels")
-            x.new.g[[groupTerm(varNames)]] <- group.by
-            p.score <- predictGLMScores(
-              object$fit.trt,
-              x.new.g,
-              offsetOnNewRows(object$offsets$trt, x.new.g),
-              ...
+          # uses lmer where the groups have an intercept each, else lm
+          if (use.ranef && anyNA(group.by)) {
+            stop(
+              "method.trt = \"glm\" cannot use a row with a missing group, and group.by is missing in ",
+              sum(is.na(group.by)),
+              if (sum(is.na(group.by)) == 1L) " row" else " rows",
+              " of newdata; leave such rows out, or fit with method.trt = \"bart\"",
+              call. = FALSE
             )
           }
+          x.new.g <- withGroups(x.new, object$fit.trt, "trt")
+          p.score <- predictGLMScores(
+            object$fit.trt,
+            x.new.g,
+            offsetOnNewRows(object$offsets$trt, x.new.g),
+            ...
+          )
         } else {
           p.score <- predictGLMScores(
             object$fit.trt,
@@ -566,17 +540,10 @@ predict.bartcFit <-
           ))
         }
 
-        x.new.trt <- x.new
-        if (!is.null(object[["group.by"]])) {
-          # the grouping factor is a column of the design either way: named by the
-          # random-effect term when it is modeled, and by the one design column
-          # the new data does not carry when it is not
-          if (use.ranef) {
-            x.new.trt[[groupByName(object$fit.trt)]] <- group.by
-          } else {
-            varNames <- attr(object$fit.trt$fit$data@x, "term.labels")
-            x.new.trt[[groupTerm(varNames)]] <- group.by
-          }
+        x.new.trt <- if (is.null(object[["group.by"]])) {
+          x.new
+        } else {
+          withGroups(x.new, object$fit.trt, "trt")
         }
         if (inherits(object$fit.trt, "stan4bartFit")) {
           # stan4bart returns n.obs x n.samples x n.chains
@@ -630,13 +597,7 @@ predict.bartcFit <-
     }
 
     if (!is.null(object$group.by)) {
-      x.new.g <- x.new
-      if (use.ranef) {
-        x.new.g[[groupByName(object$fit.rsp)]] <- group.by
-      } else {
-        varNames <- attr(trees$data@x, "term.labels")
-        x.new.g[[groupTerm(varNames)]] <- group.by
-      }
+      x.new.g <- withGroups(x.new, object$fit.rsp, "rsp")
       predictArgs <- list(object$fit.rsp, x.new.g, combineChains = FALSE, ...)
     } else {
       predictArgs <- list(object$fit.rsp, x.new, combineChains = FALSE, ...)

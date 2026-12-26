@@ -290,6 +290,8 @@ withDataRead <- function(call, env, args, use.ranef, seed) {
   }
 
   columns <- data
+  ## what group.by was written as, and its column, where one was made
+  group <- NULL
   ## what was read of the call's arguments, and of those of each list
   read <- list()
   readArguments <- function(arguments, label) {
@@ -311,6 +313,9 @@ withDataRead <- function(call, env, args, use.ranef, seed) {
       )
       data <<- equation$data
       env <<- equation$env
+      if (!is.null(equation$group)) {
+        group <<- equation$group
+      }
       read[[label]][[argument]] <<- equation[besideParts]
       if (!identical(equation$expr, expr)) {
         arguments[[argument]] <- equation$expr
@@ -318,8 +323,25 @@ withDataRead <- function(call, env, args, use.ranef, seed) {
     }
     arguments
   }
-  besideParts <- c("columns", "held", "read", "group", "others")
+  besideParts <- c("columns", "held", "read", "others")
   overLists(readArguments)
+  ## a term of an equation that is what group.by is written as is the group's
+  ## column: kept apart, the two would have one name
+  if (!is.null(group)) {
+    generated <- get0("generated names", env)
+    overLists(function(arguments, label) {
+      for (argument in c("confounders", "parametric")) {
+        expr <- arguments[[argument]]
+        if (!is.null(expr)) {
+          swapped <- withGroupColumn(expr, group, generated)
+          if (!identical(swapped, expr)) {
+            arguments[[argument]] <- swapped
+          }
+        }
+      }
+      arguments
+    })
+  }
   result$args <- args
 
   beside <- lapply(structure(names(args), names = names(args)), function(name) {
@@ -381,7 +403,7 @@ refuseWithoutData <- function(formula, argument) {
 ##
 ## For predict, 'columns' are those that new rows need, with the names they were
 ## written with. 'held' are the terms that are at the values of the rows that were
-## fit, and 'read' the formulas of the others. 'group' is the column of a group.
+## fit, and 'read' the formulas of the others.
 readEquation <- function(expr, argument, call, data, env, given, others) {
   isGroup <- argument == "group.by"
   writer <- NULL
@@ -444,9 +466,7 @@ readEquation <- function(expr, argument, call, data, env, given, others) {
       }
       result$data[[name]] <- of$value
       swaps <- c(swaps, list(list(from = e, to = as.name(name))))
-      if (isGroup) {
-        result$group <- name
-      } else if (!of$isHeld) {
+      if (!isGroup && !of$isHeld) {
         result$read[[name]] <- stats::as.formula(
           call("~", stats::makepredictcall(of$value, e)),
           from
@@ -488,9 +508,7 @@ readEquation <- function(expr, argument, call, data, env, given, others) {
     for (name in beside) {
       result$data[[name]] <- get(name, env)
     }
-    if (isGroup) {
-      result$group <- c(result$group, beside)
-    } else {
+    if (!isGroup) {
       columns <- vapply(lapply(beside, as.name), written, "")
       result$columns <- c(result$columns, structure(columns, names = beside))
       ## new rows can have the tables too, and what is one number, by the names
@@ -524,6 +542,38 @@ readEquation <- function(expr, argument, call, data, env, given, others) {
       )
       result$columns <- c(result$columns, structure(ofData, names = ofData))
     }
+  }
+  ## a group that is not one column is made one, named as it was written, so that
+  ## predict has a column to put the new rows' groups in
+  if (isGroup && is.data.frame(given) && nrow(given) > 1L && !is.symbol(expr)) {
+    value <- eval(expr, result$data, env)
+    checkGroupByLength(value, nrow(result$data), result$data)
+    ## values given as they are have no writing to be named by
+    if (is.language(expr)) {
+      of <- written(expr)
+      name <- of
+      ## a column that a term of the same writing was made is the group's too
+      while (
+        name %in%
+          names(result$data) &&
+          (name %in% names(given) || !identical(result$data[[name]], value))
+      ) {
+        name <- paste0(name, ".")
+      }
+      bare <- expr
+      while (is.call(bare) && identical(bare[[1L]], as.name("("))) {
+        bare <- bare[[2L]]
+      }
+      bare <- do.call(substitute, list(bare, lapply(generated, `[[`, "expr")))
+      result$group <- list(of = bare, name = name)
+    } else {
+      name <- "g"
+      while (name %in% c(names(result$data), all.vars(call))) {
+        name <- paste0(name, "g")
+      }
+    }
+    result$data[[name]] <- value
+    expr <- as.name(name)
   }
   result$expr <- expr
   result$env <- env
@@ -1184,6 +1234,31 @@ namesRead <- function(call, env, except = character()) {
     )
   })
   unique(c(all.vars(call), unlist(equations)))
+}
+
+## The equation 'expr' with its terms, and the operands of its interactions, that
+## are written as group$of, parentheses apart, replaced by the column
+## group$name. A formula operator,
+## as in g:a, is left: there it makes columns of its own operands, not one factor.
+withGroupColumn <- function(expr, group, generated) {
+  if (!is.language(expr)) {
+    return(expr)
+  }
+  operators <- c("+", "-", "*", ":", "/", "^", "%in%", "(", "~")
+  head <- if (is.call(expr) && is.symbol(expr[[1L]])) {
+    as.character(expr[[1L]])
+  } else {
+    ""
+  }
+  if (head %in% operators) {
+    for (i in seq_along(expr)[-1L]) {
+      expr[[i]] <- withGroupColumn(expr[[i]], group, generated)
+    }
+    return(expr)
+  }
+  written <- do.call(substitute, list(expr, lapply(generated, `[[`, "expr")))
+  ## as language: a column named `factor(s)` is not the call factor(s)
+  if (identical(written, group$of)) as.name(group$name) else expr
 }
 
 ## The sum of 'terms', a list of expressions, in their order. A long one is

@@ -498,7 +498,7 @@ bartc <- function(
     )
   )
 
-  fit.trt <- p.score <- samples.p.score <- groupColumns.trt <- NULL
+  fit.trt <- p.score <- samples.p.score <- groupColumns.trt <- groupName.trt <- NULL
   ## an args.trt entry reaches no fit where there is no propensity model to fit
   ## an entry of NULL gives nothing, and is not among the names
   argsTrtGiven <- function() {
@@ -657,7 +657,8 @@ bartc <- function(
         fit.trt,
         p.score,
         samples.p.score,
-        groupColumns.trt
+        groupColumns.trt,
+        groupName.trt
       ] <-
         withBartcCall(eval(treatmentCall, envir = trtEnv), sysCall)
     }
@@ -886,7 +887,7 @@ bartc <- function(
   }
 
   fit <- data <- mu.hat.obs <- name.trt <- name.p.score <- trt <- sd.obs <-
-    sd.cf <- commonSup.sub <- missingRows <- newGroup <- groupColumns <- est <- fitPars <- NULL
+    sd.cf <- commonSup.sub <- missingRows <- newGroup <- groupColumns <- groupName <- est <- fitPars <- NULL
   assignAll(withBartcCall(eval(responseCall, envir = evalEnv), sysCall))
   ## each argument is named once for each reason, though both fits dropped it
   reports <- c(
@@ -998,6 +999,8 @@ bartc <- function(
   }
   if (!is.null(matchedCall[["group.by"]])) {
     result[["group.by"]] <- group.by
+    ## the column that predict puts new rows' groups in, for each model
+    result[["groupNames"]] <- c(rsp = groupName, trt = groupName.trt)
     if (use.ranef) {
       result[["use.ranef"]] <- use.ranef
     }

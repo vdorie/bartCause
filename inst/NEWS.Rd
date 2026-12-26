@@ -479,6 +479,11 @@
   }
   \subsection{BUG-FIXES}{
     \itemize{
+      \item \code{predict} on a fit with \code{group.by} and
+            \code{use.ranef = FALSE} uses the groups given as \code{group.by};
+            1.0-10 stopped with \dQuote{missing value where TRUE/FALSE
+            needed} or, for a \code{group.by} written as a call, such as
+            \code{factor(s)}, ignored them.
       \item A call without \code{data} whose \code{parametric} equation has
             a group's term, such as \code{(1 | g)}, fits; 1.0-10 stopped on
             it, or ended the R session.

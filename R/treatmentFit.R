@@ -172,7 +172,8 @@ getGLMTreatmentFit <- function(
     fit = glmFit,
     p.score = fitted(glmFit),
     samples = NULL,
-    groupColumns = NULL
+    groupColumns = NULL,
+    groupName = if (!is.null(matchedCall[["group.by"]])) groupName(glmCall)
   )
 }
 
@@ -691,7 +692,8 @@ getBartTreatmentFit <- function(
       fit = bartFit,
       p.score = apply(samples, length(dim(samples)), mean),
       samples = samples,
-      groupColumns = groupColumns
+      groupColumns = groupColumns,
+      groupName = if (!is.null(matchedCall[["group.by"]])) groupName(bartCall)
     )
 
   if (crossvalidate) {

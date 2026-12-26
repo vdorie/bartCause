@@ -356,6 +356,9 @@ getStan4BartResponseFit <- function(
   if (!is.null(groupColumns)) {
     result$groupColumns <- groupColumns
   }
+  if (!is.null(matchedCall[["group.by"]])) {
+    result$groupName <- groupName(stan4bartCall)
+  }
 
   result
 }
@@ -722,6 +725,9 @@ getBartResponseFit <- function(
 
   if (crossvalidate) {
     result[["k"]] <- bartCall[["k"]]
+  }
+  if (!is.null(matchedCall[["group.by"]])) {
+    result$groupName <- groupName(dbartsDataCall)
   }
 
   result
@@ -1126,7 +1132,7 @@ getPWeightResponseFit <-
     bartCall$calculateEstimates <- FALSE
 
     fit <- data <- mu.hat.obs <- mu.hat.cf <- name.trt <- name.p.score <- trt <- sd.obs <- sd.cf <- commonSup.sub <- missingRows <- newGroup <-
-      groupColumns <- NULL
+      groupColumns <- groupName <- NULL
     assignAll(eval(bartCall, envir = callingEnv))
 
     ## the estimates, the treatment and the scores run over every row
@@ -1249,6 +1255,7 @@ getPWeightResponseFit <-
       missingRows,
       newGroup,
       groupColumns,
+      groupName,
       est,
       fitPars = namedList(yBounds, p.scoreBounds)
     )
@@ -1662,7 +1669,7 @@ getTMLEResponseFit <-
     bartCall$calculateEstimates <- FALSE
 
     fit <- data <- mu.hat.obs <- mu.hat.cf <- name.trt <- name.p.score <- trt <- sd.obs <- sd.cf <- commonSup.sub <- missingRows <- newGroup <-
-      groupColumns <- NULL
+      groupColumns <- groupName <- NULL
     assignAll(eval(bartCall, envir = callingEnv))
 
     ## the estimates, the treatment and the scores run over every row
@@ -1840,6 +1847,7 @@ getTMLEResponseFit <-
       missingRows,
       newGroup,
       groupColumns,
+      groupName,
       est,
       fitPars = namedList(yBounds, p.scoreBounds, depsilon, maxIter)
     )
