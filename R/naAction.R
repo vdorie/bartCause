@@ -936,6 +936,9 @@ mapTerms <- function(e, swap, hidden = character(), namesOf = NULL) {
     return(e)
   }
   head <- e[[1L]]
+  if (is.symbol(head) && as.character(head) %in% c("::", ":::")) {
+    return(e)
+  }
   parts <- if (is.call(head)) seq_along(e) else seq_along(e)[-1L]
   if (is.symbol(head) && !is.null(value <- swap(head, hidden, "function"))) {
     e[[1L]] <- value
@@ -1021,9 +1024,14 @@ namesAssigned <- function(e) {
 ## an 'na.action' returned, each the value there of the expression 'read' has,
 ## which finds what is no column where the fit did, as that of a formula does.
 withReadColumns <- function(x, read) {
-  env <- attr(read, ".Environment")
   for (name in setdiff(names(read), names(x))) {
-    value <- tryCatch(eval(read[[name]], x, env), error = function(e) NULL)
+    expr <- read[[name]]
+    env <- attr(read, ".Environment")
+    if (!is.null(environment(expr))) {
+      env <- environment(expr)
+      expr <- expr[[2L]]
+    }
+    value <- tryCatch(eval(expr, x, env), error = function(e) NULL)
     if (NROW(value) == nrow(x) && !is.function(value)) {
       x[[name]] <- value
     } else if (length(value) == 1L && is.atomic(value)) {

@@ -235,10 +235,15 @@ resolveForwardedDots <- function(
     } else if (isEquation) {
       expr <- equationAhead(expr, data, writer)
     }
-    ## a formula's variables are those of where it was made
-    isFormula <- !is.null(environment(expr))
-    if (isFormula) {
-      writer <- environment(expr)
+    ## the terms of an equation are read where it was written (readEquation)
+    isValue <- length(own) == 0L || identical(writer, unknownWriter())
+    if (isEquation && is.language(expr) && !isValue) {
+      if (is.null(environment(expr))) {
+        isFormula <- is.call(expr) && identical(expr[[1L]], quote(`~`))
+        expr <- stats::as.formula(if (isFormula) expr else call("~", expr))
+        environment(expr) <- writer
+      }
+      return(expr)
     }
     ## what with(rates, o) names is an element of 'rates' before it is a variable
     namesOf <- function(e) {
@@ -282,10 +287,35 @@ resolveForwardedDots <- function(
       },
       namesOf = namesOf
     )
-    if (isFormula) {
-      environment(expr) <- bound
+    if (argument %not_in% readWithData || !is.list(data)) {
+      return(expr)
     }
-    expr
+    valueFrom(whole, expr, writer, label, treatment)
+  }
+  ## 'read', that a function's argument 'expr' became, or, where its values are
+  ## not those of 'expr' evaluated where it was written, a name for those: a
+  ## function as rates %$% v finds an element by a name that is a variable's too
+  valueFrom <- function(expr, read, writer, label, treatment) {
+    if (!is.call(expr) || !is.call(read) || identical(expr, read)) {
+      return(read)
+    }
+    at <- function(e, env) {
+      withSeedKept(tryCatch(
+        suppressWarnings(eval(e, data, env)),
+        error = function(e) NULL
+      ))
+    }
+    value <- at(expr, writer)
+    if (!is.atomic(value) || is.null(value)) {
+      return(read)
+    }
+    if (haveSameValues(value, at(read, bound))) {
+      return(read)
+    }
+    if (is.language(treatment) && readsTerm(expr, treatment)) {
+      refuseTreatmentWithElements(deparse1(expr))
+    }
+    bind(expr, label, "any", writer, value)
   }
 
   words <- c(columns, names(dbarts::dbartsPriors), names(dbarts::dbartsForests))

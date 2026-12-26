@@ -70,7 +70,14 @@ equationOf <- function(expr, data, env, value) {
       suppressWarnings(eval(expr, data, env)),
       error = function(e) NULL
     ))
-    if (!identical(ofColumns, value)) {
+    ## a formula made in a function has another environment each time
+    ofCode <- function(e) {
+      if (is.call(e)) {
+        attributes(e) <- NULL
+      }
+      e
+    }
+    if (!identical(ofCode(ofColumns), ofCode(value))) {
       return(expr)
     }
   }
@@ -145,6 +152,9 @@ isMatrixOfList <- function(call, data, env) {
   matrices <- names(data)[vapply(data, isMatrix, NA)]
   isWhole <- function(given) {
     expr <- given[["confounders"]]
+    if (is.call(expr) && identical(expr[[1L]], quote(`~`))) {
+      expr <- expr[[length(expr)]]
+    }
     is.null(expr) ||
       any(all.vars(expr) %in% matrices) &&
         (is.symbol(expr) || isPart(expr)) &&
@@ -186,11 +196,18 @@ rightSide <- function(expr, argument, hasData) {
 ## those of 'args.rsp' and 'args.trt', given by value. A list of data is its data
 ## frame, and each equation is as readEquation has it. 'beside' has, for each
 ## model, what predict has to know of the columns that this added to the data,
-## and 'columns' are their names.
-withDataRead <- function(call, env, args, use.ranef) {
+## and 'columns' are their names. What draws random numbers does so from 'seed',
+## where one is given, as the fits do.
+withDataRead <- function(call, env, args, use.ranef, seed) {
   result <- list(call = call, env = env, args = args)
   data <- if (!is.null(call[["data"]])) eval(call[["data"]], env)
   given <- data
+  others <- list()
+  if (!is.null(seed)) {
+    around <- .GlobalEnv[[".Random.seed"]]
+    on.exit(restoreSeed(around))
+    set.seed(seed)
+  }
   if (isListOfColumns(data) && !isMatrixOfList(call, data, env)) {
     n <- NROW(tryCatch(
       evalAhead(call[["treatment"]], data, env),
@@ -201,9 +218,11 @@ withDataRead <- function(call, env, args, use.ranef) {
     }
     asFrame <- listAsDataFrame(data, n)
     data <- asFrame$data
-    env <- list2env(asFrame$others, parent = env)
+    others <- asFrame$others
+    env <- list2env(others, parent = env)
   }
 
+  columns <- data
   ## what was read of the call's arguments, and of those of each list
   read <- list()
   readArguments <- function(arguments, label) {
@@ -214,7 +233,15 @@ withDataRead <- function(call, env, args, use.ranef) {
       if (is.null(expr) || argument == "group.by" && use.ranef) {
         next
       }
-      equation <- readEquation(expr, argument, call, data, env, names(given))
+      equation <- readEquation(
+        expr,
+        argument,
+        call,
+        data,
+        env,
+        columns,
+        others
+      )
       data <<- equation$data
       env <<- equation$env
       read[[label]][[argument]] <<- equation[besideParts]
@@ -238,14 +265,10 @@ withDataRead <- function(call, env, args, use.ranef) {
     ## an equation in a model's list is read in the place of the call's
     own <- c(read[[name]], read$call)
     own <- unname(own[!duplicated(names(own))])
-    parts <- lapply(
+    lapply(
       structure(besideParts, names = besideParts),
       function(part) unlist(lapply(own, `[[`, part), recursive = FALSE)
     )
-    if (length(parts$read) > 0L) {
-      attr(parts$read, ".Environment") <- env
-    }
-    parts
   })
   result$beside <- Filter(function(of) any(lengths(of) > 0L), beside)
   result$columns <- setdiff(names(data), names(given))
@@ -262,102 +285,244 @@ withDataRead <- function(call, env, args, use.ranef) {
 
 ## 'expr', the 'argument' of a model that is an equation, or a group that is a
 ## confounder, as the fits read it from the 'data' and the 'env' that are returned
-## with it. A formula is its right side, and its variables that are not among
-## 'own', the names of the data as it was given, are those of its environment.
+## with it. A formula is its right side, read in 'given', the columns of the data
+## as it was given, then in the 'others' of a list of data, and then in the
+## formula's environment.
 ##
-## What is in no column the fits hold at the values it had, in the rows at the
+## The fits hold what is in no column at the values it had, in the rows at the
 ## other treatment and in those of predict as well. So a variable of the
-## caller's with a value for each row is made a column, and so is a term that
-## has such values and is no such variable, as rates$v, and one that reads an
-## element by with() or its like, for which the fits take a variable of its
-## name. A term that reads the treatment is not, since that differs in those rows.
+## caller's with a value for each row is made a column, and so is a term for
+## whose values the fits would have others (columnOfTerm).
 ##
 ## For predict, 'columns' are those that were variables, with the names they were
 ## written with, and 'asked' the ones that new rows need, which a group of
 ## parametric is not. 'held' are the terms that are at the values of the rows
-## that were fit, and 'read' the expressions of the others. 'group' is the column
+## that were fit, and 'read' the formulas of the others. 'group' is the column
 ## of a group.
-readEquation <- function(expr, argument, call, data, env, own) {
+readEquation <- function(expr, argument, call, data, env, given, others) {
   isGroup <- argument == "group.by"
+  writer <- NULL
   if (!isGroup) {
     ## without data an argument is its value, which the fits read
     if (!is.null(data)) {
       expr <- equationAhead(expr, data, env)
     }
-    from <- environment(expr)
+    writer <- environment(expr)
     expr <- rightSide(expr, argument, !is.null(data))
-    if (!is.null(from)) {
-      bound <- boundFrom(expr, from, own, call, env)
-      expr <- bound$expr
-      env <- bound$env
-    }
+  }
+  generated <- get0("generated names", env)
+  written <- function(e) {
+    deparse1(do.call(substitute, list(e, lapply(generated, `[[`, "expr"))))
   }
   result <- list(expr = expr, data = data, env = env)
-  if (!is.language(expr) || !is.data.frame(data) || nrow(data) < 2L) {
-    return(result)
-  }
+  isTable <- is.language(expr) && is.data.frame(given) && nrow(given) > 1L
 
-  generated <- lapply(get0("generated names", env), `[[`, "expr")
-  written <- function(e) deparse1(do.call(substitute, list(e, generated)))
-  ofModel <- unlist(lapply(
-    as.list(call)[names(call) %in% c("response", "treatment")],
-    all.vars
-  ))
-  beside <- setdiff(variablesBeside(expr, own, data, env), ofModel)
-  if (!isGroup || is.symbol(expr)) {
-    for (name in beside) {
-      result$data[[name]] <- get(name, env)
-    }
-  }
-  if (!isGroup) {
-    result$columns <- vapply(lapply(beside, as.name), written, "")
-    names(result$columns) <- beside
-    ungrouped <- withoutBars(expr, groups = FALSE)
-    result$asked <- intersect(
-      beside,
-      variablesBeside(ungrouped, own, data, env)
+  if (isTable) {
+    from <- if (is.null(writer)) env else list2env(others, parent = writer)
+    ofTreatment <- namesWritten(call[["treatment"]], generated, writer)
+    ofModel <- c(
+      ofTreatment,
+      namesWritten(call[["response"]], generated, writer)
     )
-  } else if (length(beside) > 0L && is.symbol(expr)) {
-    result$group <- beside
-  }
-
-  swaps <- list()
-  for (e in Filter(is.call, if (isGroup) list(expr) else termsOf(expr))) {
-    ofElements <- readsElements(e)
-    if (ofElements && any(all.vars(call[["treatment"]]) %in% all.vars(e))) {
-      refuseTreatmentWithElements(e, call[["treatment"]], own, data, env)
-    }
-    isHeld <- isHeldTerm(e, result$data, env)
-    ofGroup <- isGroup && length(beside) > 0L
-    if (!isHeld && !ofElements && !ofGroup) {
-      next
-    }
-    value <- tryCatch(evalAhead(e, result$data, env), error = function(e) NULL)
-    name <- written(e)
-    if (
-      is.atomic(value) &&
-        NROW(value) == nrow(data) &&
-        !any(ofModel %in% variablesOf(e, data, env))
-    ) {
+    swaps <- list()
+    for (e in Filter(is.call, if (isGroup) list(expr) else termsOf(expr))) {
+      of <- columnOfTerm(e, given, from, ofTreatment, ofModel, isGroup)
+      if (of$isHeld && !isGroup) {
+        result$held <- c(result$held, written(e))
+      }
+      if (is.null(of$value)) {
+        next
+      }
+      name <- written(e)
       while (
-        name %in% names(result$data) && !identical(result$data[[name]], value)
+        name %in%
+          names(result$data) &&
+          !identical(result$data[[name]], of$value)
       ) {
         name <- paste0(name, ".")
       }
-      result$data[[name]] <- value
+      result$data[[name]] <- of$value
       swaps <- c(swaps, list(list(from = e, to = as.name(name))))
       if (isGroup) {
         result$group <- name
-      } else if (!isHeld) {
-        result$read[[name]] <- stats::makepredictcall(value, e)
+      } else if (!of$isHeld) {
+        result$read[[name]] <- stats::as.formula(
+          call("~", stats::makepredictcall(of$value, e)),
+          from
+        )
+        asked <- vapply(lapply(of$asked, as.name), written, "")
+        result$columns <- c(result$columns, structure(asked, names = asked))
+        result$asked <- c(result$asked, asked)
       }
     }
-    if (isHeld && !isGroup) {
-      result$held <- c(result$held, written(e))
+    expr <- swapTerms(expr, swaps)
+  }
+
+  if (!is.null(writer)) {
+    own <- c(names(result$data), names(others), names(data))
+    bound <- boundFrom(expr, writer, own, call, env)
+    expr <- bound$expr
+    env <- bound$env
+    generated <- get0("generated names", env)
+  }
+  if (isTable) {
+    ofModel <- unlist(lapply(
+      as.list(call)[names(call) %in% c("response", "treatment")],
+      all.vars
+    ))
+    beside <- setdiff(variablesBeside(expr, given, env), ofModel)
+    for (name in beside) {
+      result$data[[name]] <- get(name, env)
+    }
+    if (isGroup) {
+      result$group <- c(result$group, beside)
+    } else {
+      columns <- vapply(lapply(beside, as.name), written, "")
+      result$columns <- c(result$columns, structure(columns, names = beside))
+      ungrouped <- variablesBeside(
+        withoutBars(expr, groups = FALSE),
+        given,
+        env
+      )
+      result$asked <- c(result$asked, intersect(beside, ungrouped))
     }
   }
-  result$expr <- swapTerms(expr, swaps)
+  result$expr <- expr
+  result$env <- env
   result
+}
+
+## The variables that 'expr' of bartc's call, whose 'generated' names stand for
+## others, reads, by the names they have in 'writer', or where the call is
+## for NULL
+namesWritten <- function(expr, generated, writer) {
+  unlist(lapply(all.vars(expr), function(name) {
+    is <- generated[[name]]
+    if (is.null(writer) || is.null(is)) {
+      name
+    } else if (identical(is$from, writer)) {
+      all.vars(is$expr)
+    }
+  }))
+}
+
+## What a column of the term 'e' of an equation has, evaluated as it was written:
+## in 'given', the data's columns, and then in 'from', where it was written. Its
+## 'value' is NULL where it needs no column. It needs one where the fits, which
+## have only the values of its variables, would get another from them, since a
+## function as with(rates, v) or rates %$% v finds an element by a name that is a
+## variable's too, or since it draws random numbers, once for each model and
+## again for the rows at the other treatment. It also needs one where it 'isHeld'
+## at a value for each row that new rows do not have. 'asked' are the variables
+## with a value for each row that it reads, which new rows need.
+##
+## A term that reads the treatment, one of the names 'ofTreatment', differs in the
+## rows at the other one and can be no column. Such a one whose value the fits
+## would not get stops the call.
+columnOfTerm <- function(e, given, from, ofTreatment, ofModel, isGroup) {
+  result <- list(isHeld = FALSE)
+  n <- nrow(given)
+  read <- function(e, data) {
+    tryCatch(suppressWarnings(eval(e, data, from)), error = function(e) NULL)
+  }
+  before <- .GlobalEnv[[".Random.seed"]]
+  value <- read(e, given)
+  after <- .GlobalEnv[[".Random.seed"]]
+  restoreSeed(before)
+  if (!is.atomic(value) || NROW(value) != n) {
+    return(result)
+  }
+
+  beside <- setdiff(variablesBeside(e, given, from), ofModel)
+  ## the value on rows without the last, but for the variables 'whole'
+  onFewer <- function(whole = character()) {
+    fewer <- as.list(given[intersect(names(given), all.vars(e))])
+    fewer[beside] <- mget(beside, from, inherits = TRUE)
+    isCut <- names(fewer) %not_in% whole
+    fewer[isCut] <- lapply(fewer[isCut], function(x) {
+      if (is.null(dim(x))) x[-n] else x[-n, , drop = FALSE]
+    })
+    withSeedKept(read(e, fewer))
+  }
+  isOfPackages <- function(name) {
+    value <- get0(name, from)
+    is.primitive(value) ||
+      is.function(value) && isNamespace(environment(value))
+  }
+  functions <- setdiff(all.names(e, unique = TRUE), c(names(given), beside))
+  result$isHeld <- !all(vapply(functions, isOfPackages, NA)) &&
+    isOfRowsFit(n, onFewer())
+  held <- withValues(e, names(given), from)
+  isOther <- !identical(held$expr, e) &&
+    !haveSameValues(value, withSeedKept(read(held$expr, given))) ||
+    length(held$missing) > 0L
+  isRandom <- !identical(before, after)
+  ofGroup <- isGroup && length(beside) > 0L
+  if (!isOther && !isRandom && !result$isHeld && !ofGroup) {
+    return(result)
+  }
+
+  ## leaving one that it reads as it was gives another value
+  isRead <- function(name) {
+    whole <- onFewer(name)
+    NROW(whole) != n - 1L || !haveSameValues(whole, onFewer())
+  }
+  if (any(vapply(intersect(all.vars(e), ofTreatment), isRead, NA))) {
+    if (isOther) {
+      refuseTreatmentWithElements(deparse1(e))
+    }
+    return(result)
+  }
+  if (isRandom) {
+    restoreSeed(after)
+  }
+  if (!result$isHeld) {
+    result$asked <- Filter(isRead, beside)
+  }
+  result$value <- value
+  result
+}
+
+## The call 'e' with the value in 'from' of each variable in it that is not among
+## 'own', as a fit that keeps no environment has it, as 'expr', and the names of
+## the 'missing' ones, which are not there and which such a fit asks for
+withValues <- function(e, own, from) {
+  own <- c(own, namesAssigned(e))
+  missing <- character()
+  expr <- mapTerms(e, function(e, hidden, mode) {
+    name <- if (mode == "any" && is.symbol(e)) as.character(e) else ""
+    if (name %in% c("", own, hidden)) {
+      return(NULL)
+    }
+    if (!isDotsElement(e) && !exists(name, from)) {
+      missing <<- c(missing, name)
+      return(NULL)
+    }
+    tryCatch(eval(e, from), error = function(e) NULL)
+  })
+  list(expr = expr, missing = missing)
+}
+
+## Whether 'a' and 'b' have the same values in the same shape, whatever the names
+haveSameValues <- function(a, b) {
+  identical(a, b) ||
+    is.atomic(a) &&
+      is.atomic(b) &&
+      identical(dim(a), dim(b)) &&
+      identical(as.vector(a), as.vector(b))
+}
+
+## Stops for 'text', which cannot be read at both treatments: what it takes of
+## the treatment differs between them, and what else it reads is found by its
+## own functions alone
+refuseTreatmentWithElements <- function(text) {
+  stop(
+    "'",
+    text,
+    "' reads the treatment and a value that is not a column of 'data'; ",
+    "add that value to 'data'",
+    call. = FALSE
+  )
 }
 
 ## 'expr', the right side of a formula made in 'from', with its variables and
@@ -371,72 +536,60 @@ boundFrom <- function(expr, from, own, call, env) {
   expr <- mapTerms(
     expr,
     function(e, hidden, mode) {
+      is <- list(expr = e, from = from)
+      as <- names(generated)[vapply(generated, identical, NA, is)]
+      if (mode == "any" && length(as) > 0L && !any(all.vars(e) %in% hidden)) {
+        return(as.symbol(as[1L]))
+      }
       name <- if (is.symbol(e)) as.character(e) else ""
       if (name %in% c("", if (mode == "any") c(".", own, hidden))) {
         return(NULL)
       }
-      isThere <- exists(name, from, mode = mode)
+      isDots <- isDotsElement(e)
+      isThere <- isDots || exists(name, from, mode = mode)
       if (
         isShared(e, from, env, mode) ||
-          identical(holderOf(name, from), holderOf(name, env)) ||
+          !isDots && identical(holderOf(name, from), holderOf(name, env)) ||
           !isThere && !exists(name, env, mode = mode)
       ) {
         return(NULL)
       }
       if (!isThere) {
-        ## one of that name where bartc was called is not the formula's
-        text <- "'%s' is not in 'data' or where the formula that reads it was made"
-        stop(sprintf(text, name), call. = FALSE)
+        ## one of that name where bartc was called is another
+        stop("object '", name, "' not found", call. = FALSE)
       }
-      is <- list(expr = e, from = from)
-      as <- names(generated)[vapply(generated, identical, NA, is)]
-      if (length(as) == 0L) {
-        as <- name
-        while (as %in% taken || exists(as, bound)) {
-          as <- paste0(as, ".")
-        }
-        bound[[as]] <- get(name, from, mode = mode)
-        generated[[as]] <<- is
+      as <- if (isDots) ".variable" else name
+      while (as %in% taken || exists(as, bound)) {
+        as <- paste0(as, ".")
       }
-      as.symbol(as[1L])
-    },
-    namesOf = function(e) names(withSeedKept(eval(e, NULL, from)))
+      bound[[as]] <- if (isDots) eval(e, from) else get(name, from, mode = mode)
+      generated[[as]] <<- is
+      as.symbol(as)
+    }
   )
   bound[["generated names"]] <- generated
   list(expr = expr, env = bound)
 }
 
-## The variables of 'expr', without the names that with() and its like, or a
-## function, find first
-variablesOf <- function(expr, data, env) {
+## The variables that 'expr', an equation, reads which are not in 'data' but the
+## caller's, with one value for each of its rows. A part of one is a term by
+## itself, and what a function written out in it names is its own.
+variablesBeside <- function(expr, data, env) {
   found <- character()
-  mapTerms(
-    expr,
-    function(e, hidden, mode) {
-      if (mode == "any" && is.symbol(e) && as.character(e) %not_in% hidden) {
-        found <<- c(found, as.character(e))
-      }
-      NULL
-    },
-    namesOf = function(e) names(withSeedKept(eval(e, data, env)))
-  )
-  unique(found)
-}
-
-## The variables that 'expr', an equation, reads which are not among 'own', the
-## names of its data, but the caller's, with one value for each row of 'data'
-variablesBeside <- function(expr, own, data, env) {
-  ## a part of one is a term by itself
-  whole <- mapTerms(expr, function(e, hidden, mode) {
-    if (mode == "any" && isPart(e)) 1
-  })
-  Filter(
-    function(name) {
+  mapTerms(expr, function(e, hidden, mode) {
+    if (mode == "any" && isPart(e)) {
+      return(e)
+    }
+    name <- if (mode == "any" && is.symbol(e)) as.character(e) else ""
+    if (name %not_in% c("", ".", names(data), hidden, found)) {
       value <- get0(name, env)
-      is.atomic(value) && NROW(value) == nrow(data)
-    },
-    setdiff(variablesOf(whole, data, env), c("", ".", own))
-  )
+      if (is.atomic(value) && NROW(value) == nrow(data)) {
+        found <<- c(found, name)
+      }
+    }
+    NULL
+  })
+  found
 }
 
 ## The terms of an equation, its variables as a model frame has them
@@ -453,52 +606,6 @@ termsOf <- function(expr) {
   )
 }
 
-## Whether 'e' reads elements of a list or the like by name
-readsElements <- function(e) {
-  isReader <- FALSE
-  mapTerms(e, function(e, hidden, mode) {
-    if (mode == "function" && as.character(e) %in% names(elementReaders)) {
-      isReader <<- TRUE
-    }
-    NULL
-  })
-  isReader
-}
-
-## Stops where the term 'e' reads the treatment beside an element that is not
-## among 'own', the names of the data: it can be no column, since the treatment
-## differs in the rows at the other one, and the fits do not find the element
-refuseTreatmentWithElements <- function(e, treatment, own, data, env) {
-  elements <- setdiff(all.vars(e), c(variablesOf(e, data, env), own))
-  if (
-    length(elements) > 0L &&
-      any(all.vars(treatment) %in% variablesOf(e, data, env))
-  ) {
-    stop(
-      "'",
-      deparse1(e),
-      "' reads the treatment and '",
-      elements[1L],
-      "', which is not a column of 'data'; add it to 'data'",
-      call. = FALSE
-    )
-  }
-}
-
-## Whether the term 'e' has a value for each row of 'data' that is not of its
-## columns alone. One that only functions of packages make of the columns has
-## the values of whatever rows it is read on.
-isHeldTerm <- function(e, data, env) {
-  isOfPackages <- function(name) {
-    value <- get0(name, env)
-    is.primitive(value) ||
-      is.function(value) && isNamespace(environment(value))
-  }
-  beside <- setdiff(all.names(e, unique = TRUE), names(data))
-  !all(vapply(beside, isOfPackages, NA)) &&
-    isOfRowsFit(nrow(data), eval(e, withoutLastRow(data, e), env))
-}
-
 ## Whether 'value', read on rows without the last of the 'n' that are fit, has
 ## one for each of those all the same: it is then not of the rows it is read on
 isOfRowsFit <- function(n, value) {
@@ -507,11 +614,6 @@ isOfRowsFit <- function(n, value) {
     error = function(e) NULL
   ))
   NROW(rowValues(value, n)) == n
-}
-
-## The columns of 'data' that 'expr' reads, without the last row
-withoutLastRow <- function(data, expr) {
-  data[-nrow(data), intersect(names(data), all.vars(expr)), drop = FALSE]
 }
 
 ## 'newdata' with the columns that a model's fit read beside its data, by what

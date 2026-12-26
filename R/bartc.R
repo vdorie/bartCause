@@ -116,6 +116,7 @@ bartc <- function(
   ) {
     matchedCall[["treatment"]] <- matchedCall[["treatment"]][[2L]]
   }
+  seed <- resolveSeedNA(seed, "bartc")
   ## a list( ) written in the call is read as its expressions, not evaluated
   read <- withDataRead(
     matchedCall,
@@ -124,7 +125,8 @@ bartc <- function(
       args.rsp = if (!isListCall(matchedCall[["args.rsp"]])) args.rsp,
       args.trt = if (!isListCall(matchedCall[["args.trt"]])) args.trt
     ),
-    isTRUE(use.ranef)
+    isTRUE(use.ranef),
+    seed
   )
   matchedCall <- read$call
   callingEnv <- read$env
@@ -284,7 +286,6 @@ bartc <- function(
   if (!is.null(matchedCall[["seed"]])) {
     matchedCall[["seed"]] <- NULL
   }
-  seed <- resolveSeedNA(seed, "bartc")
   if (!is.null(seed)) {
     oldSeed <- .GlobalEnv[[".Random.seed"]]
     set.seed(seed)
