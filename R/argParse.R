@@ -420,6 +420,12 @@ readEquation <- function(expr, argument, call, data, env, given, others) {
       }
     }
     expr <- swapTerms(expr, swaps)
+    for (swap in swaps) {
+      if (as.character(swap$to) %not_in% all.vars(expr)) {
+        text <- "the values of '%s' cannot be put on the rows of the fit; make it a column of 'data'"
+        stop(sprintf(text, written(swap$from)), call. = FALSE)
+      }
+    }
   }
 
   if (!is.null(writer)) {
@@ -434,7 +440,12 @@ readEquation <- function(expr, argument, call, data, env, given, others) {
       as.list(call)[names(call) %in% c("response", "treatment")],
       all.vars
     ))
-    beside <- setdiff(variablesBeside(expr, given, env), ofModel)
+    terms <- if (isGroup) list(expr) else termsOf(expr)
+    apart <- tablesApart(expr, terms, result$data, env)
+    expr <- apart$expr
+    env <- apart$env
+    generated <- get0("generated names", env)
+    beside <- setdiff(apart$beside, ofModel)
     for (name in beside) {
       result$data[[name]] <- get(name, env)
     }
@@ -648,30 +659,120 @@ boundFrom <- function(expr, from, own, call, env) {
   list(expr = expr, env = bound)
 }
 
-## The variables that 'expr', an equation, reads which are not in 'data' but the
+## The variables that the term 'expr' reads which are not in 'data' but the
 ## caller's, with one value for each of its rows. A part of one that is taken by
 ## no column, and by no index of a function there, is a term by itself, and what a
 ## function written out in it names is its own.
 variablesBeside <- function(expr, data, env) {
-  found <- character()
-  mapTerms(expr, function(e, hidden, mode) {
-    if (
-      mode == "any" &&
-        isPart(e) &&
-        !any(all.vars(e) %in% c(names(data), ".", hidden))
-    ) {
-      return(e)
+  variableRoles(expr, data, env)$beside
+}
+
+## The caller's variables with a value for each row of 'data' that the term 'expr'
+## reads, by what they are in it: those 'beside' the data, which new rows need, and
+## as 'tables' the parts, such as rate[state], that look one up by what is in the
+## data. Such a part follows the rows into any order while the variable stays as
+## it is, which v[seq_along(x)] does not. An index that is a function's own, as in
+## function(i) v[i], has no values here, and its variable is one beside the data.
+variableRoles <- function(expr, data, env, hidden = character()) {
+  n <- nrow(data)
+  beside <- character()
+  tables <- list()
+  isOfRows <- function(name, hidden) {
+    if (name %in% c("", ".", names(data), hidden)) {
+      return(FALSE)
     }
-    name <- if (mode == "any" && is.symbol(e)) as.character(e) else ""
-    if (name %not_in% c("", ".", names(data), hidden, found)) {
-      value <- get0(name, env)
-      if (is.atomic(value) && NROW(value) == nrow(data)) {
-        found <<- c(found, name)
+    value <- get0(name, env)
+    is.atomic(value) && NROW(value) == n
+  }
+  isTable <- function(e, moved) {
+    rows <- as.list(data[intersect(names(data), all.vars(e))])
+    rows[moved] <- mget(moved, env, inherits = TRUE)
+    ## a value that is repeated would agree with that of another row
+    value <- get(tableName(e), env)
+    places <- seq_along(value)
+    dim(places) <- dim(value)
+    dimnames(places) <- dimnames(value)
+    names(places) <- names(value)
+    within <- new.env(parent = env)
+    within[[tableName(e)]] <- places
+    NROW(valueOnRows(e, rows, within, n, seq_len(n))) == n &&
+      followsRows(e, rows, within, n)
+  }
+  mapTerms(
+    expr,
+    function(e, hidden, mode) {
+      if (mode != "any") {
+        return(NULL)
       }
-    }
-    NULL
-  })
-  found
+      if (isPart(e) && !any(all.vars(e) %in% c(names(data), ".", hidden))) {
+        return(e)
+      }
+      if (is.symbol(e) && isOfRows(as.character(e), hidden)) {
+        beside <<- union(beside, as.character(e))
+      }
+      if (
+        n > 1L &&
+          isIndexed(e) &&
+          isOfRows(tableName(e), hidden) &&
+          !any(all.vars(e) %in% hidden)
+      ) {
+        index <- as.call(c(quote(list), givenArguments(e)[-1L]))
+        index <- variableRoles(index, data, env, hidden)
+        if (isTable(e, index$beside)) {
+          beside <<- union(beside, index$beside)
+          tables <<- c(tables, list(e), index$tables)
+          return(e)
+        }
+      }
+      NULL
+    },
+    hidden
+  )
+  list(beside = beside, tables = tables)
+}
+
+## Whether 'e' takes values of a variable by an index, as v[i], and which one
+isIndexed <- function(e) {
+  isPart(e) && as.character(e[[1L]]) %in% c("[", "[[") && is.symbol(e[[2L]])
+}
+tableName <- function(e) as.character(e[[2L]])
+
+## The roles of the variables in the 'terms' of 'expr', and 'expr' with one that
+## is both beside the data and a table, as in v + v[id], under another name where
+## it is a table: the column of the first has the values of other rows at predict,
+## and no names. With 'all' every table has one, as new rows can have a column of
+## its name. 'env' has those names.
+tablesApart <- function(expr, terms, data, env, all = FALSE) {
+  roles <- lapply(terms, variableRoles, data, env)
+  beside <- unique(unlist(lapply(roles, `[[`, "beside")))
+  tables <- unlist(lapply(roles, `[[`, "tables"))
+  isApart <- all | vapply(tables, tableName, "") %in% beside
+  if (any(isApart)) {
+    generated <- get0("generated names", env)
+    bound <- new.env(parent = env)
+    swaps <- lapply(tables[isApart], function(e) {
+      name <- tableName(e)
+      as <- paste0(name, ".")
+      while (as %in% c(names(data), all.vars(expr)) || exists(as, env)) {
+        as <- paste0(as, ".")
+      }
+      bound[[as]] <- get(name, env)
+      of <- generated[[name]]
+      generated[[as]] <<- if (is.null(of)) {
+        list(expr = as.name(name), from = env)
+      } else {
+        of
+      }
+      to <- e
+      to[[2L]] <- as.name(as)
+      list(from = e, to = to)
+    })
+    expr <- swapTerms(expr, swaps)
+    tables[isApart] <- lapply(swaps, `[[`, "to")
+    bound[["generated names"]] <- generated
+    env <- bound
+  }
+  list(expr = expr, env = env, beside = beside, tables = tables)
 }
 
 ## The terms of an equation, its variables as a model frame has them
@@ -693,40 +794,39 @@ termsOf <- function(expr) {
 ## on a row less, or, where something else that it reads is large enough to hold
 ## them, does not follow the rows into another order. What depends on the order
 ## itself, as cumsum(x), cannot be told from that and is taken for it.
-holdsRows <- function(
-  expr,
-  data,
-  env,
-  n,
-  evaluate = function(data) eval(expr, data, env)
-) {
+holdsRows <- function(expr, data, env, n) {
   if (n <= 1L) {
     return(FALSE)
   }
-  read <- function(at) {
-    value <- withSeedKept(tryCatch(
-      suppressWarnings(evaluate(rowsOfValue(data, n, at))),
-      error = function(e) NULL
-    ))
-    if (is.list(value)) lapply(value, rowValues, n) else rowValues(value, n)
-  }
-  if (NROW(read(-n)) == n) {
+  if (NROW(valueOnRows(expr, data, env, n, -n)) == n) {
     return(TRUE)
   }
   names <- setdiff(all.names(expr, unique = TRUE), names(data))
   sizes <- vapply(names, function(name) sizeOf(get0(name, env)), 0)
-  if (sum(sizes) < n) {
-    return(FALSE)
-  }
-  value <- read(seq_len(n))
+  sum(sizes) >= n && !followsRows(expr, data, env, n)
+}
+
+## The value of 'expr' with the rows 'at' of 'data', NULL where it has none
+valueOnRows <- function(expr, data, env, n, at) {
+  value <- withSeedKept(tryCatch(
+    suppressWarnings(eval(expr, rowsOfValue(data, n, at), env)),
+    error = function(e) NULL
+  ))
+  if (is.list(value)) lapply(value, rowValues, n) else rowValues(value, n)
+}
+
+## Whether 'expr' with the rows of 'data' in two other orders has its values in
+## those orders
+followsRows <- function(expr, data, env, n) {
+  value <- valueOnRows(expr, data, env, n, seq_len(n))
   follows <- function(at) {
     isTRUE(all.equal(
-      read(at),
+      valueOnRows(expr, data, env, n, at),
       rowsOfValue(value, n, at),
       check.attributes = FALSE
     ))
   }
-  !all(vapply(otherOrders(n), follows, NA))
+  all(vapply(otherOrders(n), follows, NA))
 }
 
 ## Two orders of 'n' rows, without random numbers, in which none is in its place

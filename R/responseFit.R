@@ -72,7 +72,7 @@ treatmentAsColumn <- function(call, env, treatmentName) {
     columnName <- paste0(columnName, "_")
   }
   replace <- function(e) {
-    if (identical(e, treatment)) {
+    if (isSameTerm(e, treatment)) {
       return(as.symbol(columnName))
     }
     if (is.call(e)) {

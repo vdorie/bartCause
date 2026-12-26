@@ -707,17 +707,29 @@ withChangedVariables <- function(
   treatment <- call[["treatment"]]
   exprs <- lapply(variables, `[[`, "expr")
   isArgument <- !vapply(lapply(variables, `[[`, "path"), is.null, NA)
-  isTreatment <- !isArgument & vapply(exprs, identical, NA, treatment)
+  isTreatment <- !isArgument & vapply(exprs, isSameTerm, NA, treatment)
 
   env <- new.env(parent = result$env)
   ofComputed <- lapply(computed, `[[`, "expr")
   read <- unlist(lapply(c(list(call), exprs, ofComputed), all.vars))
+  tables <- if (is.data.frame(data)) {
+    roles <- lapply(c(exprs, ofComputed), variableRoles, data, result$env)
+    setdiff(
+      unlist(lapply(roles, function(of) lapply(of$tables, tableName))),
+      unlist(lapply(roles, `[[`, "beside"))
+    )
+  }
   ## also what an 'na.action' was not shown, as a variable that only a function
   ## written out in an offset reads
   for (name in if (!anyNA(from)) setdiff(read, names(data))) {
     value <- get0(name, result$env)
     if (!is.null(value)) {
-      env[[name]] <- rowsOfValue(value, n, from)
+      ## a table that the data index has no rows of the data's
+      env[[name]] <- if (name %in% tables) {
+        value
+      } else {
+        rowsOfValue(value, n, from)
+      }
     }
   }
   newData <- rowsOfValue(data, n, from)
@@ -909,10 +921,13 @@ refuseRowsBeside <- function(expr, label, data, env, n, unknown) {
 ## ('from') and what is read in its place ('to') each, replaced.
 swapTerms <- function(e, swaps) {
   mapTerms(e, function(e, hidden, mode) {
+    if (!is.language(e)) {
+      return(NULL)
+    }
     for (swap in swaps) {
       if (
         mode == "any" &&
-          identical(e, swap$from) &&
+          isSameTerm(e, swap$from) &&
           !any(all.vars(e) %in% hidden)
       ) {
         return(swap$to)

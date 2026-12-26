@@ -288,7 +288,7 @@ resolveForwardedDots <- function(
           reads <- all.vars(e)
           if (
             is.language(treatment) &&
-              identical(e, treatment) &&
+              isSameTerm(e, treatment) &&
               !any(reads %in% hidden)
           ) {
             return(call[["treatment"]])
