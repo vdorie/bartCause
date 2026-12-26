@@ -1,14 +1,13 @@
 # Workflow derived from https://github.com/r-lib/actions/tree/v2/examples
 # Need help debugging build failures? Start at https://github.com/r-lib/actions#where-to-find-help
+# A pull request's checks tested the commit main takes, so a push to main runs
+# none of them again.
 on:
-  push:
-    branches: [main]
-    # documentation-only pushes cannot change what R CMD check builds and tests
-    paths-ignore: &ignored
-      - '**.md'
   pull_request:
     branches: [main]
-    paths-ignore: *ignored
+    # documentation-only pushes cannot change what R CMD check builds and tests
+    paths-ignore:
+      - '**.md'
   workflow_dispatch:
   # stan4bart-weekly.yaml and nightly.yaml each run one of the jobs below on a
   # schedule
@@ -18,10 +17,10 @@ on:
         description: JSON list of matrix entries to run; empty runs them all
         type: string
 
-# On main each commit is its own group, so a push never cancels the
-# previous commit's run; elsewhere a newer push supersedes an older one.
+# A pull request's newer push supersedes its older run; every other run keeps
+# its own group.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  group: check-standard-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 name: R-CMD-check

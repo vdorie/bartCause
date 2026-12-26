@@ -2,21 +2,20 @@
 # jobs hard-fail on any finding. Workflow derived from
 # https://github.com/r-lib/actions/tree/v2/examples and
 # https://github.com/posit-dev/setup-air
+# A pull request's checks tested the commit main takes, so a push to main runs
+# none of them again.
 on:
-  push:
-    branches: [main]
-    # lintr and air check R files only
-    paths-ignore: &ignored
-      - '**.md'
   pull_request:
     branches: [main]
-    paths-ignore: *ignored
+    # lintr and air check R files only
+    paths-ignore:
+      - '**.md'
   workflow_dispatch:
 
-# On main each commit is its own group, so a push never cancels the
-# previous commit's run; elsewhere a newer push supersedes an older one.
+# A pull request's newer push supersedes its older run; every other run keeps
+# its own group.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  group: lint-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 name: lint.yaml
