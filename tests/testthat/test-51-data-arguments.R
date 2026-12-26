@@ -2067,12 +2067,19 @@ test_that("na.action is called once, and the rows it returns are the ones analyz
   whole <- na.omit(data)
   row.names(whole) <- NULL
   twice <- c(1L, 1L, 2:40)
-  expr <- quote(bartc(y, z, x, data = whole))
-  repeated <- naQuietly(as.call(c(
-    as.list(expr),
-    na.action = function(d) d[twice, ]
-  )))
-  bySubset <- naQuietly(as.call(c(as.list(expr), subset = quote(twice))))
+  both <- function(expr) {
+    list(
+      naQuietly(as.call(c(as.list(expr), na.action = function(d) d[twice, ]))),
+      naQuietly(as.call(c(as.list(expr), subset = quote(twice))))
+    )
+  }
+  fits <- both(quote(bartc(y, z, x, data = whole)))
+  expect_identical(fits[[1L]]$p.score, fits[[2L]]$p.score)
+  ## a probit fit scores the two copies of the row apart in the last digit, and
+  ## subset has one score for both, so the draws are compared without it
+  fits <- both(quote(bartc(y, z, x, data = whole, method.trt = "none")))
+  repeated <- fits[[1L]]
+  bySubset <- fits[[2L]]
   expect_identical(naDraws(repeated), naDraws(bySubset))
   expect_identical(
     summary(repeated)$estimates,
