@@ -414,40 +414,59 @@ offsetRecord <- function(expr, treatment, columns, env, n, data, z) {
   if (!is.null(name)) {
     data[[name]] <- z
   }
-  apart <- tablesApart(written, list(written), data, env, all = TRUE)
+  ## a part handed on by a call has the variables that it was written with
+  generated <- get0("generated names", env)
+  isWhole <- vapply(generated, function(of) is.call(of$expr), NA)
+  env <- new.env(parent = env)
+  env[["generated names"]] <- generated[!isWhole]
+  for (name in intersect(all.vars(written), names(generated)[isWhole])) {
+    of <- generated[[name]]
+    call <- call("offset", written)
+    bound <- tryCatch(
+      boundFrom(of$expr, of$from, names(data), call, env),
+      error = function(e) NULL
+    )
+    ## what finds an element by a variable's name keeps its value
+    value <- valueOnRows(as.name(name), data, env, n)
+    isSame <- is.function(value) ||
+      sameOnRows(value, valueOnRows(bound$expr, data, bound$env, n))
+    if (is.null(bound) || !isSame) {
+      env[["generated names"]][[name]] <- of
+      next
+    }
+    env <- bound$env
+    written <- withNames(written, structure(list(bound$expr), names = name))
+  }
+  apart <- tablesApart(written, list(written), data, env)
   written <- apart$expr
   env <- apart$env
   beside <- apart$beside
-  tables <- vapply(apart$tables, tableName, "")
-  ## new rows have it by the name it was written with, and not a value made of it
+  ## new rows have a variable by the name it was written with, and not a value
+  ## made of it
   generated <- get0("generated names", env)
   generated <- generated[intersect(all.vars(written), names(generated))]
   ofRows <- asGiven <- list()
-  for (name in names(generated)) {
-    of <- generated[[name]]
-    names <- setdiff(all.vars(of$expr), names(data))
-    read <- lapply(structure(names, names = names), function(name) {
-      tryCatch(get0(name, of$from), error = function(e) NULL)
-    })
-    isOfRows <- vapply(
-      read,
-      function(x) (is.atomic(x) || is.data.frame(x)) && NROW(x) == n,
-      NA
-    )
-    isTable <- name %in% tables
-    if (n == 1L || isTable || !any(isOfRows) && name %not_in% beside) {
+  env <- new.env(parent = env)
+  for (name in setdiff(names(generated), apart$names)) {
+    of <- generated[[name]]$expr
+    value <- get(name, env)
+    ## what the offset assigns starts from the variable of that name
+    others <- setdiff(all.vars(written), c(name, namesAssigned(written)))
+    taken <- c(names(data), names(ofRows), others)
+    isNamed <- is.symbol(of) &&
+      !isDotsElement(of) &&
+      as.character(of) %not_in% taken
+    if (name %in% beside) {
+      if (!isNamed) {
+        return(list())
+      }
+      ofRows[[as.character(of)]] <- value
+    } else if (!isNamed || is.function(value)) {
       next
+    } else {
+      env[[as.character(of)]] <- value
     }
-    isLarge <- vapply(read, sizeOf, 0) >= n
-    if (!any(isOfRows) || any(isLarge & !isOfRows)) {
-      return(list())
-    }
-    ofRows[names(read)[isOfRows]] <- read[isOfRows]
-    ## one number is not to be found by its name, which can be another's
-    asGiven[[name]] <- do.call(
-      substitute,
-      list(of$expr, Filter(Negate(is.null), read[!isOfRows]))
-    )
+    asGiven[[name]] <- of
   }
   written <- do.call(substitute, list(written, asGiven))
   beside <- setdiff(beside, names(asGiven))

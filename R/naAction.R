@@ -97,7 +97,9 @@ holdsColumns <- function(value) {
 ## The columns of 'value' with one value for each of 'n' rows, named for 'name',
 ## or by their own names alone where 'bare'
 columnsOf <- function(value, n, name, bare) {
-  if (is.function(value) || NROW(value) != n && !is.list(value)) {
+  isObject <- is.list(value) && is.object(value) && !is.data.frame(value)
+  if (is.function(value) || isObject || NROW(value) != n && !is.list(value)) {
+    ## a list that has a class, as a fitted model, is no list of columns
     return(list())
   }
   if (!holdsColumns(value)) {
@@ -715,7 +717,7 @@ withChangedVariables <- function(
   tables <- if (is.data.frame(data)) {
     roles <- lapply(c(exprs, ofComputed), variableRoles, data, result$env)
     setdiff(
-      unlist(lapply(roles, function(of) lapply(of$tables, tableName))),
+      unlist(lapply(roles, `[[`, "tables")),
       unlist(lapply(roles, `[[`, "beside"))
     )
   }
@@ -960,7 +962,9 @@ mapTerms <- function(e, swap, hidden = character(), namesOf = NULL) {
   }
   if (identical(head, quote(`function`))) {
     own <- as.list(e[[2L]])
-    hidden <- c(hidden, names(own))
+    ## what it assigns is its own as well
+    made <- setdiff(namesAssigned(e[[3L]]), namesReadFirst(e))
+    hidden <- c(hidden, names(own), made)
     hasDefault <- !vapply(own, identical, NA, quote(expr = ))
     own[hasDefault] <- lapply(
       own[hasDefault],
@@ -1021,10 +1025,60 @@ scopeOf <- function(e, namesOf) {
   list(at = at, names = c(names, unlist(made)))
 }
 
-## The variables that 'e' assigns
+## The variables that 'e' reads before it assigns them, if it does: their values
+## are those from outside
+namesReadFirst <- function(e) {
+  read <- character()
+  look <- function(e, assigned) {
+    if (is.symbol(e)) {
+      read <<- union(read, setdiff(as.character(e), assigned))
+    }
+    if (!is.call(e)) {
+      return(assigned)
+    }
+    head <- if (is.symbol(e[[1L]])) as.character(e[[1L]]) else ""
+    if (head == "function") {
+      look(e[[3L]], c(assigned, names(e[[2L]])))
+      return(assigned)
+    }
+    if (head %in% c("<-", "=") && length(e) == 3L) {
+      now <- look(e[[3L]], assigned)
+      if (is.call(e[[2L]])) {
+        look(e[[2L]], now)
+      }
+      return(c(now, namesAssigned(e)))
+    }
+    parts <- givenArguments(e)
+    if (head == "for") {
+      look(
+        parts[[3L]],
+        c(look(parts[[2L]], assigned), as.character(parts[[1L]]))
+      )
+      return(assigned)
+    }
+    now <- assigned
+    for (part in parts) {
+      after <- look(part, now)
+      ## elsewhere it is not known to be evaluated, or not first
+      if (head %in% c("{", "(")) {
+        now <- after
+      }
+    }
+    now
+  }
+  look(e, character())
+  read
+}
+
+## The variables that 'e' assigns. Those that a function written out in it does
+## are the function's own, but for one that starts from the value outside.
 namesAssigned <- function(e) {
   if (!is.call(e)) {
     return(NULL)
+  }
+  if (identical(e[[1L]], quote(`function`))) {
+    own <- setdiff(namesAssigned(e[[3L]]), names(e[[2L]]))
+    return(intersect(own, namesReadFirst(e)))
   }
   name <- if (
     is.symbol(e[[1L]]) && as.character(e[[1L]]) %in% c("<-", "=", "for")
