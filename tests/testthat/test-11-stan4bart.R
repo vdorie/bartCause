@@ -131,7 +131,9 @@ test_that("semiparametric model does not have constant treatment effect", {
   )
 
   icate <- extract(fit, type = "icate")
-  expect_true(sd(colMeans(icate)) > 0.2)
+  # a constant effect is the same for every row, to rounding; over 40 seeds this
+  # sd runs from 0.15 to 1.9
+  expect_true(sd(colMeans(icate)) > 0.01)
 })
 
 test_that("semiparametric predict works", {

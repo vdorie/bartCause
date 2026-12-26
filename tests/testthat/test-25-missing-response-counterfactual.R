@@ -130,8 +130,14 @@ test_that("a missing-response row is predicted at both treatments at its own pre
 })
 
 test_that("a missing-response row is predicted at both treatments at its own predictors with a common support rule and weights", {
-  for (rule in c("sd", "chisq")) {
-    fit <- mrFit(estimand = "att", commonSup.rule = rule, commonSup.cut = 0.5)
+  ## cuts at which, over 100 seeds, each rule drops some rows and keeps some treated
+  cuts <- c(sd = -1, chisq = 0.2)
+  for (rule in names(cuts)) {
+    fit <- mrFit(
+      estimand = "att",
+      commonSup.rule = rule,
+      commonSup.cut = cuts[[rule]]
+    )
     expectOwnCounterfactual(fit)
     ## the rule cuts some rows, and the estimate averages the hand effects of the rest
     rows <- fit$commonSup.sub & fit$trt > 0
