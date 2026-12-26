@@ -256,15 +256,13 @@ test_that("predict on a grouped fit that keeps no call names keepCall where it n
     "the fit keeps no call (keepCall = FALSE)",
     fixed = TRUE
   )
-  expect_error(
-    predict(fit, ptNew, group.by = ptNew$g),
-    "which it does not keep (keepCall = FALSE)",
-    fixed = TRUE
-  )
-  expect_equal(
-    predict(fit, ptNew[, c("x1", "x2", "z")], group.by = ptNew$g),
-    predict(ptFit(quote(z), group.by = quote(g), use.ranef = FALSE), ptNew)
-  )
+  ## the groups that are passed need no call, with or without their column
+  for (rows in list(ptNew, ptNew[, c("x1", "x2", "z")])) {
+    expect_equal(
+      predict(fit, rows, group.by = ptNew$g),
+      predict(ptFit(quote(z), group.by = quote(g), use.ranef = FALSE), ptNew)
+    )
+  }
 })
 
 test_that("a treatment written as an expression is named for it without data too, so predict evaluates it", {

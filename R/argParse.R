@@ -305,7 +305,7 @@ withDataRead <- function(call, env, args, use.ranef, seed) {
     }
     arguments
   }
-  besideParts <- c("columns", "held", "read", "group", "others")
+  besideParts <- c("columns", "held", "read", "others")
   overLists(readArguments)
   result$args <- args
 
@@ -368,7 +368,7 @@ refuseWithoutData <- function(formula, argument) {
 ##
 ## For predict, 'columns' are those that new rows need, with the names they were
 ## written with. 'held' are the terms that are at the values of the rows that were
-## fit, and 'read' the formulas of the others. 'group' is the column of a group.
+## fit, and 'read' the formulas of the others.
 readEquation <- function(expr, argument, call, data, env, given, others) {
   isGroup <- argument == "group.by"
   writer <- NULL
@@ -431,9 +431,7 @@ readEquation <- function(expr, argument, call, data, env, given, others) {
       }
       result$data[[name]] <- of$value
       swaps <- c(swaps, list(list(from = e, to = as.name(name))))
-      if (isGroup) {
-        result$group <- name
-      } else if (!of$isHeld) {
+      if (!isGroup && !of$isHeld) {
         result$read[[name]] <- stats::as.formula(
           call("~", stats::makepredictcall(of$value, e)),
           from
@@ -475,9 +473,7 @@ readEquation <- function(expr, argument, call, data, env, given, others) {
     for (name in beside) {
       result$data[[name]] <- get(name, env)
     }
-    if (isGroup) {
-      result$group <- c(result$group, beside)
-    } else {
+    if (!isGroup) {
       columns <- vapply(lapply(beside, as.name), written, "")
       result$columns <- c(result$columns, structure(columns, names = beside))
       ## new rows can have the tables too, and what is one number, by the names
@@ -511,6 +507,18 @@ readEquation <- function(expr, argument, call, data, env, given, others) {
       )
       result$columns <- c(result$columns, structure(ofData, names = ofData))
     }
+  }
+  ## a group that is not one column is made one, named as it was written, so that
+  ## predict has a column to put the new rows' groups in
+  if (isGroup && isTable && is.call(expr)) {
+    value <- eval(expr, result$data, env)
+    checkGroupByLength(value, nrow(result$data), result$data)
+    name <- written(expr)
+    while (name %in% names(result$data)) {
+      name <- paste0(name, ".")
+    }
+    result$data[[name]] <- value
+    expr <- as.name(name)
   }
   result$expr <- expr
   result$env <- env

@@ -860,13 +860,68 @@ fittedGroupLevels <- function(fit) {
   unlist(lapply(fit$reTrms$flist, levels), use.names = FALSE)
 }
 
-## The name of group.by's factor in a fit that gives it a varying intercept:
-## that of the equation's last term, where addGroupTerm puts it. A fit lists its
-## factors by their number of groups, so place in that list says nothing.
-groupByName <- function(fit) {
+## The column that group.by has in a fit: that of the last term, where
+## addGroupTerm puts it, a factor of its own intercept (1 | g) or a column g. A
+## stan4bart or lmer fit lists its factors by their number of groups, so place
+## in that list says nothing.
+groupColumn <- function(fit) {
+  if (inherits(fit, "bart")) {
+    terms <- attr(fit$fit$data@x, "term.labels")
+    return(terms[length(terms)])
+  }
   equation <- formula(fit)
-  term <- equation[[length(equation)]][[3L]]
-  as.character(term[[2L]][[3L]])
+  term <- equation[[length(equation)]]
+  term <- term[[length(term)]]
+  if (!is.symbol(term)) {
+    term <- term[[2L]][[3L]]
+  }
+  as.character(term)
+}
+
+## Stops where 'groups', those of new rows, hold one that no row fit took, under
+## group.by as a fixed effect of a stan4bart, glm or glmer fit, in the words that
+## dbarts has for its own. A group that is a number has no levels.
+checkFixedGroups <- function(fit, column, groups) {
+  if (inherits(fit, "bart")) {
+    return(invisible(NULL))
+  }
+  frame <- if (inherits(fit, "stan4bartFit")) {
+    fit$frame
+  } else {
+    stats::model.frame(fit)
+  }
+  seen <- frame[[column]]
+  if (!is.factor(seen) && !is.character(seen)) {
+    return(invisible(NULL))
+  }
+  groups <- as.character(groups)
+  unseen <- unique(groups[!is.na(groups) & groups %not_in% as.character(seen)])
+  if (length(unseen) == 0L) {
+    return(invisible(NULL))
+  }
+  several <- length(unseen) > 1L
+  shown <- paste0("'", utils::head(unseen, 5L), "'")
+  shown <- if (length(unseen) > 5L) {
+    paste0(toString(shown), " and ", length(unseen) - 5L, " more")
+  } else if (several) {
+    paste(toString(utils::head(shown, -1L)), "and", utils::tail(shown, 1L))
+  } else {
+    shown
+  }
+  stop(
+    "test data factor '",
+    column,
+    "' has ",
+    if (several) "levels" else "a level",
+    " not present in the training data: ",
+    shown,
+    ". Recode ",
+    if (several) "them to training levels" else "it to a training level",
+    " or drop the rows that take ",
+    if (several) "them" else "it",
+    ".",
+    call. = FALSE
+  )
 }
 
 ## The parametric equation 'expr' as the fits read it (equationOf)
