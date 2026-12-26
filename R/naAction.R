@@ -786,7 +786,10 @@ withChangedVariables <- function(
       !isTreatment[i] &&
         is.language(expr) &&
         !(is.data.frame(data) &&
-          holdsTrainingRows(expr, names(data), length(from), env))
+          isOfRowsFit(
+            length(from),
+            eval(expr, newData[-length(from), , drop = FALSE], env)
+          ))
     ) {
       read[[name]] <- stats::makepredictcall(values[[i]], expr)
     }
@@ -1011,11 +1014,17 @@ namesAssigned <- function(e) {
   if (!is.call(e)) {
     return(NULL)
   }
-  isAssigned <- is.symbol(e[[1L]]) &&
-    as.character(e[[1L]]) %in% c("<-", "=") &&
-    is.symbol(e[[2L]])
+  name <- if (
+    is.symbol(e[[1L]]) && as.character(e[[1L]]) %in% c("<-", "=", "for")
+  ) {
+    e[[2L]]
+  }
+  ## names(o)[1] <- 'a' assigns to o
+  while (is.call(name) && length(name) > 1L) {
+    name <- name[[2L]]
+  }
   c(
-    if (isAssigned) as.character(e[[2L]]),
+    if (is.symbol(name) || is.character(name)) as.character(name),
     unlist(lapply(givenArguments(e), namesAssigned))
   )
 }

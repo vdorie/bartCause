@@ -215,44 +215,42 @@ withDataRead <- function(call, env, args, use.ranef, seed) {
     ## where it draws random numbers or another is a formula, whose variables are
     ## to be columns, of a data frame that has none.
     env <- new.env(parent = env)
+    values <- isRandom <- list()
+    overLists(function(arguments, label) {
+      for (argument in c("confounders", "parametric")) {
+        key <- paste(label, argument)
+        seed <- .GlobalEnv[[".Random.seed"]]
+        values[[key]] <<- tryCatch(
+          eval(arguments[[argument]], env),
+          error = function(e) NULL
+        )
+        isRandom[[key]] <<- !identical(seed, .GlobalEnv[[".Random.seed"]])
+      }
+      arguments
+    })
+    hasFormula <- any(vapply(values, inherits, NA, "formula"))
     generated <- get0("generated names", env)
-    isFormula <- FALSE
-    asWritten <- list()
     overLists(function(arguments, label) {
       for (argument in c("confounders", "parametric")) {
         expr <- arguments[[argument]]
-        before <- .GlobalEnv[[".Random.seed"]]
-        value <- tryCatch(eval(expr, env), error = function(e) NULL)
+        value <- values[[paste(label, argument)]]
+        isBound <- hasFormula || isRandom[[paste(label, argument)]]
         if (inherits(value, "formula")) {
           refuseWithoutData(value, argument)
-          isFormula <<- TRUE
           arguments[[argument]] <- value
-        } else if (is.call(expr) && !is.null(value)) {
+        } else if (isBound && is.call(expr) && !is.null(value)) {
           name <- uniqueName(argument, call, env)
           generated[[name]] <<- list(expr = expr, from = parent.env(env))
           env[[name]] <- value
-          if (identical(before, .GlobalEnv[[".Random.seed"]])) {
-            asWritten[[name]] <<- expr
-          }
           arguments[[argument]] <- as.name(name)
         }
       }
       arguments
     })
     env[["generated names"]] <- generated
-    if (isFormula) {
+    if (hasFormula) {
       n <- NROW(evalAhead(call[["treatment"]], NULL, env))
       data <- as.data.frame(matrix(0, n, 0L))
-    } else {
-      overLists(function(arguments, label) {
-        for (argument in c("confounders", "parametric")) {
-          expr <- arguments[[argument]]
-          if (is.symbol(expr) && as.character(expr) %in% names(asWritten)) {
-            arguments[[argument]] <- asWritten[[as.character(expr)]]
-          }
-        }
-        arguments
-      })
     }
   }
   if (isListOfColumns(data) && !isMatrixOfList(call, data, env)) {
@@ -298,7 +296,7 @@ withDataRead <- function(call, env, args, use.ranef, seed) {
     }
     arguments
   }
-  besideParts <- c("columns", "asked", "held", "read", "group")
+  besideParts <- c("columns", "held", "read", "group")
   overLists(readArguments)
   result$args <- args
 
@@ -345,10 +343,9 @@ refuseWithoutData <- function(formula, argument) {
 ## caller's with a value for each row is made a column, and so is a term for
 ## whose values the fits would have others (columnOfTerm).
 ##
-## For predict, 'columns' are those that were variables, with the names they were
-## written with, and 'asked' the ones that new rows need. 'held' are the terms that are at the values of the rows
-## that were fit, and 'read' the formulas of the others. 'group' is the column
-## of a group.
+## For predict, 'columns' are those that new rows need, with the names they were
+## written with. 'held' are the terms that are at the values of the rows that were
+## fit, and 'read' the formulas of the others. 'group' is the column of a group.
 readEquation <- function(expr, argument, call, data, env, given, others) {
   isGroup <- argument == "group.by"
   writer <- NULL
@@ -410,7 +407,6 @@ readEquation <- function(expr, argument, call, data, env, given, others) {
         )
         asked <- vapply(lapply(of$asked, as.name), written, "")
         result$columns <- c(result$columns, structure(asked, names = asked))
-        result$asked <- c(result$asked, asked)
       }
     }
     expr <- swapTerms(expr, swaps)
@@ -450,7 +446,6 @@ readEquation <- function(expr, argument, call, data, env, given, others) {
         )
       )
       result$columns <- c(result$columns, structure(ofData, names = ofData))
-      result$asked <- c(result$asked, beside, ofData)
     }
   }
   result$expr <- expr
@@ -692,7 +687,8 @@ withColumnsBeside <- function(newdata, beside) {
   for (name in setdiff(names(beside$columns), names(newdata))) {
     newdata[[name]] <- newdata[[beside$columns[[name]]]]
   }
-  lacking <- unname(beside$columns[setdiff(beside$asked, names(newdata))])
+  lacking <- setdiff(names(beside$columns), names(newdata))
+  lacking <- unname(beside$columns[lacking])
   if (length(lacking) == 0L && length(beside$held) == 0L) {
     return(withReadColumns(newdata, beside$read))
   }

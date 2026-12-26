@@ -155,6 +155,16 @@ resolveForwardedDots <- function(
   given <- given[isGiven]
   isDots <- vapply(as.list(call), isDotsElement, NA)
   written <- given[nzchar(names(call))]
+  ## without data an argument is evaluated in 'env', and more than once
+  isAssigning <- names(call) %in%
+    readWithData &
+    vapply(given, function(expr) length(namesAssigned(expr)) > 0L, NA)
+  if (!is.list(data)) {
+    call[isAssigning & !isDots] <- lapply(
+      given[isAssigning & !isDots],
+      function(expr) call("with", quote(list()), expr)
+    )
+  }
   isRead <- isDots &
     names(call) %in% c("data", "formula", "args.rsp", "args.trt") |
     (isDots | !is.null(formula) | isBaseFrame(env)) &
@@ -164,7 +174,9 @@ resolveForwardedDots <- function(
   }
 
   columns <- if (is.list(data)) names(data)
-  taken <- c(columns, namesRead(call, env))
+  named <- call
+  named[isAssigning] <- given[isAssigning]
+  taken <- c(columns, namesRead(named, env))
   writers <- Map(forwardingWriter, as.list(call), list(env), given)
   bound <- new.env(parent = env)
   if (!is.null(formula)) {
@@ -249,6 +261,15 @@ resolveForwardedDots <- function(
     namesOf <- function(e) {
       names(withSeedKept(evalAhead(e, as.list(data), writer)))
     }
+    ## what assigns stays whole, and has the values that its names had there
+    assigned <- if (argument %in% readWithData && !isEquation) {
+      unique(namesAssigned(expr))
+    }
+    if (length(assigned) > 0L) {
+      promise <- NULL
+      isThere <- vapply(assigned, exists, NA, writer)
+      own <- c(own, assigned)
+    }
     names <- list()
     expr <- mapTerms(
       expr,
@@ -287,6 +308,13 @@ resolveForwardedDots <- function(
       },
       namesOf = namesOf
     )
+    if (length(assigned) > 0L) {
+      start <- setdiff(assigned[isThere], columns)
+      start <- lapply(structure(start, names = start), function(name) {
+        bind(as.name(name), label, "any", writer)
+      })
+      expr <- call("with", as.call(c(quote(list), start)), expr)
+    }
     if (argument %not_in% readWithData || !is.list(data)) {
       return(expr)
     }
@@ -331,6 +359,7 @@ resolveForwardedDots <- function(
     } else if (
       isListCall(expr) &&
         (any(all.names(expr) %in% words) ||
+          length(namesAssigned(expr)) > 0L ||
           is.list(data) && any(names(expr) %in% equations) ||
           readsTerm(expr, given$treatment))
     ) {
@@ -397,6 +426,8 @@ restoreGeneratedNames <- function(fit, generated) {
 ## the one that was made, as for Recall, which 'given', the true expression, tells.
 forwardingWriter <- function(expr, env, given) {
   if (!isDotsElement(expr)) {
+    ## 'given' has not the source references that a session keeps with a { }
+    expr <- do.call(substitute, list(expr, list()))
     isMade <- identical(expr, given) || isDotsElement(given)
     return(if (isMade) env else unknownWriter())
   }
@@ -857,6 +888,10 @@ isListCall <- function(expr) {
 ## given. Where the expression is an argument that a function was given, which
 ## is evaluated once, those of this evaluation are what the fit would have had.
 evalAhead <- function(expr, data, env) {
+  if (is.null(data) && length(namesAssigned(expr)) > 0L) {
+    ## what it assigns is not the caller's
+    data <- list()
+  }
   warnings <- list()
   read <- function() {
     warnings <<- list()
