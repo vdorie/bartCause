@@ -28,13 +28,27 @@ bartc <- function(
 ) {
   matchedCall <- match.call()
   writtenEnv <- parent.frame(1L)
-  matchedCall <- withoutNullOffsets(matchedCall, writtenEnv)
+  matchedCall <- withoutNullOffsets(
+    matchedCall,
+    writtenEnv,
+    if (!missing(data)) data
+  )
   refuseOffsetNames(names(matchedCall))
   sysCall <- sys.call()
   callingEnv <- writtenEnv
-  forwarded <- resolveForwardedDots(matchedCall, callingEnv)
+  forwarded <- resolveForwardedDots(
+    matchedCall,
+    callingEnv,
+    if (!missing(data)) data
+  )
   matchedCall <- forwarded$call
   callingEnv <- forwarded$env
+  ## data written as a call is evaluated once: it can be of random rows
+  if (is.call(matchedCall[["data"]])) {
+    bound <- withValueBound(matchedCall, callingEnv, "data", data)
+    matchedCall <- bound$call
+    callingEnv <- bound$env
+  }
   for (argName in intersect(c("args.rsp", "args.trt"), names(matchedCall))) {
     args <- matchedCall[[argName]]
     refuseOffsetNames(
@@ -109,7 +123,8 @@ bartc <- function(
     list(
       args.rsp = if (!isListCall(matchedCall[["args.rsp"]])) args.rsp,
       args.trt = if (!isListCall(matchedCall[["args.trt"]])) args.trt
-    )
+    ),
+    isTRUE(use.ranef)
   )
   matchedCall <- read$call
   callingEnv <- read$env
@@ -315,10 +330,14 @@ bartc <- function(
   }
   ## a row of n values, as its vector
   if (!is.null(rspWeights) && !rspWeights$isVector) {
-    name <- uniqueName("weights.rsp", matchedCall, callingEnv)
-    callingEnv <- new.env(parent = callingEnv)
-    callingEnv[[name]] <- rspWeights$full
-    matchedCall[["weights.rsp"]] <- as.symbol(name)
+    bound <- withValueBound(
+      matchedCall,
+      callingEnv,
+      "weights.rsp",
+      rspWeights$full
+    )
+    matchedCall <- bound$call
+    callingEnv <- bound$env
   }
   ## an estimand that the weights and the treatment leave no weight is refused
   ## before anything is fit; a common support rule that leaves none, after

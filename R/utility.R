@@ -235,12 +235,17 @@ resolveForwardedDots <- function(
     } else if (isEquation) {
       expr <- equationAhead(expr, data, writer)
     }
+    ## a formula's variables are those of where it was made
+    isFormula <- !is.null(environment(expr))
+    if (isFormula) {
+      writer <- environment(expr)
+    }
     ## what with(rates, o) names is an element of 'rates' before it is a variable
     namesOf <- function(e) {
       names(withSeedKept(evalAhead(e, as.list(data), writer)))
     }
     names <- list()
-    mapTerms(
+    expr <- mapTerms(
       expr,
       function(e, hidden, mode) {
         if (!is.language(e) || is.call(e) && byName && !readsDots(e)) {
@@ -277,6 +282,10 @@ resolveForwardedDots <- function(
       },
       namesOf = namesOf
     )
+    if (isFormula) {
+      environment(expr) <- bound
+    }
+    expr
   }
 
   words <- c(columns, names(dbarts::dbartsPriors), names(dbarts::dbartsForests))

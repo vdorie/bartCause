@@ -418,6 +418,10 @@ predict.bartcFit <-
     ## the grouping factor's column where it is a fixed effect: its term as
     ## written, or the one design column newdata does not hold
     groupTerm <- function(varNames) {
+      own <- c(beside$args.rsp$group, beside$args.trt$group)
+      if (length(own) > 0L) {
+        return(own[1L])
+      }
       written <- if (!is.null(groupExpr)) deparse1(groupExpr)
       if (length(written) == 1L && written %in% varNames) {
         return(written)

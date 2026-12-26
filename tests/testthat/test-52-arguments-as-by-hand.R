@@ -42,7 +42,7 @@ expect_by_hand <- function(expr, byHand, env = parent.frame()) {
   force(env)
   expect_equal(
     handDraws(handFit(expr, env)),
-    handDraws(handFit(byHand)),
+    handDraws(handFit(byHand, env)),
     info = paste(deparse(expr), collapse = "")
   )
 }
@@ -424,4 +424,268 @@ test_that("an element that lapply hands on is its value, whatever the data's col
       handDraws(handFit(quote(bartc(y, z, x2, data = handWhole))))
     )
   )
+})
+
+test_that("a confounder is read where the call or the formula says, in the rows at the other treatment too", {
+  v2 <- handBeside$v
+  rates <- list(v = v2, k = 2)
+  ## of the same name, and not what the calls below mean
+  v <- 5 * rev(v2)
+  k <- 9
+  forward <- function(...) {
+    v <- 100 + seq_len(handN)
+    k <- 7
+    bartc(...)
+  }
+  make <- function() {
+    v <- v2
+    ~ x1 + v
+  }
+  held <- make()
+  heldList <- list(confounders = held)
+  onFormula <- function(equation, ...) {
+    v <- rev(v2)
+    bartc(y, z, equation, data = handData, ...)
+  }
+  byHand <- quote(bartc(y, z, x1 + v, data = handWhole))
+  for (expr in alist(
+    ## the variables of a formula
+    bartc(y, z, held, data = handData),
+    bartc(y, z, make(), data = handData),
+    bartc(y, z, held, data = as.list(handData)),
+    forward(y, z, held, data = handData),
+    forward(y, z, make(), data = handData),
+    onFormula(held),
+    ## the elements of a list
+    bartc(y, z, x1 + with(rates, v), data = handData),
+    bartc(y, z, x1 + with(list(v = v2), v + 0 * x1), data = handData),
+    bartc(y, z, x1 + eval(quote(v), rates), data = handData),
+    bartc(y, z, x1 + evalq(v, rates), data = handData),
+    bartc(y, z, x1 + within(list(a = v2), v <- a)$v, data = handData),
+    forward(y, z, x1 + with(rates, v), data = handData),
+    forward(y, z, ~ x1 + eval(quote(v), rates), data = handData)
+  )) {
+    expect_by_hand(expr, byHand)
+    ## as are the rows that a subset leaves
+    expr$subset <- byHand$subset <- quote(x2 > -1)
+    expect_by_hand(expr, byHand)
+    byHand$subset <- NULL
+  }
+  own <- list(
+    list(
+      quote(bartc(y, z, x2, data = handData, args.trt = heldList)),
+      quote(bartc(
+        y,
+        z,
+        x2,
+        data = handData,
+        args.trt = list(confounders = held)
+      )),
+      quote(bartc(
+        y,
+        z,
+        x2,
+        data = handData,
+        args.trt = list(confounders = x1 + with(rates, v))
+      )),
+      quote(bartc(
+        y,
+        z,
+        x2,
+        data = handWhole,
+        args.trt = list(confounders = x1 + v)
+      ))
+    ),
+    list(
+      quote(bartc(y, z, x2, data = handData, args.rsp = heldList)),
+      quote(bartc(
+        y,
+        z,
+        x2,
+        data = handData,
+        args.rsp = list(confounders = x1 + with(rates, v))
+      )),
+      quote(bartc(
+        y,
+        z,
+        x2,
+        data = handWhole,
+        args.rsp = list(confounders = x1 + v)
+      ))
+    )
+  )
+  for (calls in own) {
+    for (expr in calls[-length(calls)]) {
+      expect_by_hand(expr, calls[[length(calls)]])
+    }
+  }
+  ## new rows have the column that the list's element is made of, and a number
+  new <- handWhole[c(9:1, 20:30), ]
+  for (expr in alist(
+    bartc(y, z, x1 + with(rates, k * x2), data = handData, keepTrees = TRUE),
+    forward(y, z, x1 + with(rates, k * x2), data = handData, keepTrees = TRUE)
+  )) {
+    fit <- handFit(expr)
+    byHand <- handFit(quote(
+      bartc(y, z, x1 + I(2 * x2), data = handData, keepTrees = TRUE)
+    ))
+    expect_equal(handDraws(fit), handDraws(byHand))
+    for (type in c("mu.0", "p.score")) {
+      expect_equal(
+        predict(fit, new, type = type),
+        predict(byHand, new, type = type),
+        check.attributes = FALSE
+      )
+    }
+  }
+  fit <- handFit(quote(
+    bartc(y, z, x1 + with(rates, v), data = handData, keepTrees = TRUE)
+  ))
+  expect_error(
+    predict(fit, new, type = "mu.1"),
+    "'with(rates, v)' has no value for the rows of 'newdata'; refit with it",
+    fixed = TRUE
+  )
+  expect_error(
+    handFit(quote(bartc(y, z, x1 + with(rates, k * z), data = handData))),
+    "'with(rates, k * z)' reads the treatment and 'k', which is not a column",
+    fixed = TRUE
+  )
+  ## it is an error for lm too, whatever is of that name here
+  environment(held) <- baseenv()
+  expect_error(
+    handFit(quote(bartc(y, z, held, data = handData))),
+    "'v' is not in 'data' or where the formula that reads it was made",
+    fixed = TRUE
+  )
+  skip_if_not_installed("stan4bart")
+  skip_if_not_installed("lme4")
+  held <- make()
+  for (expr in alist(
+    bartc(y, z, x2, parametric = held, data = handData),
+    bartc(y, z, x2, parametric = x1 + with(rates, v), data = handData)
+  )) {
+    expect_by_hand(
+      expr,
+      quote(bartc(y, z, x2, parametric = x1 + v, data = handWhole))
+    )
+  }
+})
+
+test_that("predict reads a group that is the caller's variable from newdata", {
+  groups <- handData$g
+  ofList <- list(groups = groups)
+  forward <- function(...) {
+    groups <- 1
+    bartc(...)
+  }
+  own <- handData[names(handData) != "g"]
+  whole <- cbind(own, groups = groups)
+  new <- whole[c(9:1, 20:30), ]
+  new$groups <- rev(new$groups)
+  lacking <- new[names(new) != "groups"]
+  predicted <- function(fit, new, ...) {
+    lapply(c("mu.1", "p.score"), function(type) {
+      as.vector(predict(fit, new, type = type, ...))
+    })
+  }
+  for (route in c("bart", "glm")) {
+    for (group in alist(groups, factor(groups))) {
+      for (expr in alist(
+        bartc(y, z, x1, data = own),
+        forward(y, z, x1, data = own)
+      )) {
+        expr <- as.call(c(
+          as.list(expr),
+          group.by = group,
+          use.ranef = FALSE,
+          method.trt = route,
+          keepTrees = TRUE
+        ))
+        byHand <- expr
+        byHand[[1L]] <- quote(bartc)
+        byHand$data <- quote(whole)
+        fit <- handFit(expr)
+        byHand <- handFit(byHand)
+        expect_equal(handDraws(fit), handDraws(byHand))
+        expect_equal(predicted(fit, new), predicted(byHand, new))
+        expect_equal(
+          predicted(fit, lacking, group.by = eval(group, new)),
+          predicted(byHand, new)
+        )
+      }
+    }
+  }
+  expect_by_hand(
+    quote(forward(
+      y,
+      z,
+      x1,
+      data = own,
+      group.by = with(ofList, groups),
+      use.ranef = FALSE
+    )),
+    quote(bartc(
+      y,
+      z,
+      x1,
+      data = whole,
+      group.by = groups,
+      use.ranef = FALSE
+    ))
+  )
+  skip_if_not_installed("stan4bart")
+  skip_if_not_installed("lme4")
+  for (data in alist(own, whole)) {
+    expr <- quote(bartc(
+      y,
+      z,
+      x1,
+      parametric = (1 | groups),
+      data = whole,
+      keepTrees = TRUE
+    ))
+    byHand <- handFit(expr)
+    expr$data <- data
+    fit <- handFit(expr)
+    expect_equal(handDraws(fit), handDraws(byHand))
+    expect_equal(predicted(fit, new), predicted(byHand, new))
+    ## new rows without one are what they are where it is a column of the data
+    messages <- vapply(
+      list(fit, byHand),
+      function(fit) {
+        conditionMessage(expect_error(suppressWarnings(
+          predict(fit, lacking, type = "mu.1")
+        )))
+      },
+      ""
+    )
+    expect_equal(messages[1L], messages[2L])
+  }
+})
+
+test_that("data written as an expression is evaluated once", {
+  times <- 0L
+  forward <- function(...) bartc(...)
+  counted <- function(data) {
+    times <<- times + 1L
+    data
+  }
+  v <- handBeside$v
+  for (expr in alist(
+    bartc(y, z, x1 + x2, data = counted(handData)),
+    bartc(y, z, x1 + v, data = counted(handData)),
+    bartc(y, z, x1 + x2, data = counted(as.list(handData))),
+    forward(y, z, x1 + x2, data = counted(handData))
+  )) {
+    times <- 0L
+    handFit(expr)
+    expect_equal(times, 1L, info = deparse1(expr))
+  }
+  fit <- handFit(quote(
+    bartc(y, z, x1 + x2, data = handData[sample(handN), ])
+  ))
+  rows <- match(fit$data.rsp@y, handData$y)
+  expect_equal(as.vector(fit$trt), handData$z[rows])
+  expect_equal(as.vector(fit$data.rsp@x[, "x1"]), handData$x1[rows])
 })
