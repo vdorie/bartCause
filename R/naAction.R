@@ -95,15 +95,14 @@ holdsColumns <- function(value) {
 }
 
 ## The columns of 'value' with one value for each of 'n' rows, named for 'name',
-## or by their own names alone where 'bare'. A class that is no vector, as a
-## sparse matrix, shows where it is missing.
+## or by their own names alone where 'bare'
 columnsOf <- function(value, n, name, bare) {
   if (is.function(value) || NROW(value) != n && !is.list(value)) {
     return(list())
   }
   if (!holdsColumns(value)) {
     if (!is.atomic(value)) {
-      value <- ifelse(rowSums(is.na(as.matrix(value))) > 0, NA_real_, 0)
+      value <- whereMissing(value)
     }
     return(structure(list(value), names = name))
   }
@@ -121,6 +120,103 @@ columnsOf <- function(value, n, name, bare) {
     paste(name, labels, sep = ".")
   }
   Filter(function(column) is.atomic(column) && NROW(column) == n, columns)
+}
+
+## 'value' with 'f' of each object in it that is no vector and no function, as a
+## sparse matrix or a sparse column of a data frame is
+mapObjects <- function(value, f) {
+  if (is.list(value) && (is.data.frame(value) || !is.object(value))) {
+    isObject <- vapply(value, isOpaque, NA) & !vapply(value, is.list, NA)
+    value[isObject] <- lapply(value[isObject], f)
+    value
+  } else if (!is.list(value) && isOpaque(value)) {
+    f(value)
+  } else {
+    value
+  }
+}
+
+## 0 for each row of the object 'x', and NA where one of its values is missing.
+## Of a sparse one the values stored are read, so that it is never copied whole.
+whereMissing <- function(x) {
+  n <- NROW(x)
+  rows <- if (methods::is(x, "sparseFactor")) {
+    x@i[is.na(x@values)]
+  } else if (methods::is(x, "sparseVector")) {
+    if (.hasSlot(x, "x")) x@i[is.na(x@x)]
+  } else if (methods::is(x, "sparseMatrix")) {
+    x <- methods::as(methods::as(x, "CsparseMatrix"), "generalMatrix")
+    if (.hasSlot(x, "x")) x@i[is.na(x@x)] + 1L
+  } else {
+    which(rowSums(is.na(as.matrix(x))) > 0)
+  }
+  replace(numeric(n), rows, NA_real_)
+}
+
+## A vector or matrix of the Matrix package, or a sparse factor, as the ordinary
+## one; anything else as it is
+ordinaryValue <- function(x) {
+  if (methods::is(x, "sparseFactor")) {
+    factor(as.character(x), levels = x@levels)
+  } else if (methods::is(x, "Matrix")) {
+    as.matrix(x)
+  } else if (methods::is(x, "sparseVector")) {
+    as.vector(x)
+  } else {
+    x
+  }
+}
+
+## 'value', the ordinary form of 'was' with what an 'na.action' returned in it,
+## with each part that was sparse stored so again where it still can be and that
+## takes less memory. The fits read the rows 'left' alone, and any other is 0.
+sparseAgain <- function(value, was, left) {
+  if (is.list(was)) {
+    if (is.list(value)) {
+      isSparse <- vapply(was, isOpaque, NA)
+      value[isSparse] <- Map(
+        sparseAgain,
+        value[isSparse],
+        was[isSparse],
+        list(left)
+      )
+    }
+    return(value)
+  }
+  if (methods::is(was, "sparseFactor")) {
+    canBe <- identical(oldClass(value), "factor") &&
+      !anyNA(levels(value)) &&
+      was@reference %in% levels(value)
+    return(
+      if (canBe) {
+        dbarts::sparseFactor(value, reference = was@reference)
+      } else {
+        value
+      }
+    )
+  }
+  isMatrix <- methods::is(was, "sparseMatrix")
+  if (
+    !isMatrix &&
+      !methods::is(was, "sparseVector") ||
+      is.object(value) ||
+      !is.numeric(value) && !is.logical(value) ||
+      isMatrix != is.matrix(value)
+  ) {
+    return(value)
+  }
+  others <- seq_len(NROW(value)) %not_in% left
+  if (isMatrix) {
+    value[others, ] <- 0
+  } else {
+    value[others] <- 0
+  }
+  stored <- sum(is.na(value) | value != 0)
+  if (stored > max(length(was@i), length(value) / 5)) {
+    value
+  } else {
+    methods::as(value, if (isMatrix) "CsparseMatrix" else "sparseVector")
+  }
 }
 
 ## 'value' with its columns, as columnsOf gives them, replaced by 'columns'
@@ -310,6 +406,10 @@ refuseRowsLeft <- function(columns, labels, z, after, treatment) {
 ## The rows 'at' of 'value', of its elements where it is a list, where it has
 ## one for each of 'n' rows; anything else as it is
 rowsOfValue <- function(value, n, at) {
+  if (is.data.frame(value) && anyNA(at)) {
+    ## a sparse column has no row that is unknown
+    value <- mapObjects(value, function(x) rep_len(NA_real_, NROW(x)))
+  }
   if (is.data.frame(value) || !is.list(value) || is.object(value)) {
     if (is.function(value) || is.language(value) || NROW(value) != n) {
       return(value)
@@ -328,7 +428,7 @@ rowsOfValue <- function(value, n, at) {
   value
 }
 
-## Whether 'value' is, or has, a column whose values an 'na.action' is not shown
+## Whether 'value' is, or has, an object that is no vector, as a sparse one is
 isOpaque <- function(value) {
   if (is.list(value)) {
     return(any(vapply(value, isOpaque, NA)))
@@ -345,18 +445,22 @@ isOfTreatment <- function(variable, treatment) {
     readsTerm(variable$expr, treatment)
 }
 
-## The variables that the 'arguments' (argumentColumns) written with the
-## 'treatment' read beside it, for their value at the treatment a row did not
-## get: d$x is one, and log(x) reads x.
+## Whether 'expr' takes a part out of an object, as d$x does
+isPart <- function(expr) {
+  is.call(expr) &&
+    is.symbol(expr[[1L]]) &&
+    as.character(expr[[1L]]) %in% c("$", "@", "[[", "[")
+}
+
+## The variables that the 'arguments' (argumentColumns) and the confounders
+## written with the 'treatment' read beside it, for their value at the treatment
+## a row did not get: d$x is one, and log(x) reads x.
 variablesOfOffsets <- function(arguments, treatment) {
   read <- function(expr) {
     if (identical(expr, treatment)) {
       return(NULL)
     }
-    isPart <- is.call(expr) &&
-      is.symbol(expr[[1L]]) &&
-      as.character(expr[[1L]]) %in% c("$", "@", "[[", "[")
-    if (is.symbol(expr) || isPart && !readsTerm(expr, treatment)) {
+    if (is.symbol(expr) || isPart(expr) && !readsTerm(expr, treatment)) {
       return(list(expr))
     }
     if (is.call(expr) && !identical(expr[[1L]], quote(`function`))) {
@@ -387,10 +491,12 @@ stopRowsUnknown <- function() {
 ## the rows that 'subset' keeps. 'subset' is then the positions of the rows it
 ## returned, in their order, and a variable it changed has its new values there
 ## (withChangedVariables), so that what it did not change is read as na.omit has
-## it, on every row of the data. Where nothing tells the rows, or a variable
-## written with the treatment reads one that changed and so has to be computed
-## again, the analysis is of the rows returned alone, without 'subset'. 'scores',
-## where given, has one value or row for each row that 'subset' keeps.
+## it, on every row of the data. A function of the user's is not shown a variable
+## written with the treatment, which is needed at both, but what that reads, and
+## it is computed from what is returned. Where nothing tells the rows, or one so
+## written reads a variable that changed, the analysis is of the rows returned
+## alone, without 'subset'. 'scores', where given, has one value or row for each
+## row that 'subset' keeps.
 ##
 ## Also 'omitted', the record of the rows left out that base R's model frames
 ## keep, 'excluded', their treatment, and 'count', the number of rows returned,
@@ -429,9 +535,14 @@ callAfterNaAction <- function(
     NA,
     action
   ))
+  computed <- list()
   if (isOwn) {
-    ## a function may sort the rows, and what an offset reads goes with them
-    variables <- c(variables, variablesOfOffsets(variables, treatment))
+    ofTreatment <- vapply(variables, isOfTreatment, NA, treatment)
+    computed <- variables[ofTreatment]
+    variables <- c(
+      variables[!ofTreatment],
+      variablesOfOffsets(computed, treatment)
+    )
     ## each once, beside an argument that is the same variable
     isArgument <- !vapply(lapply(variables, `[[`, "path"), is.null, NA)
     exprs <- lapply(variables, `[[`, "expr")
@@ -449,11 +560,16 @@ callAfterNaAction <- function(
       list(list(label = "'method.trt'", name = "(method.trt)"))
     )
   }
+  shown <- lapply(
+    values,
+    mapObjects,
+    if (isOwn) ordinaryValue else whereMissing
+  )
   ofVariables <- Map(
     function(value, variable) {
       columnsOf(value, n, variable$name, !is.data.frame(data))
     },
-    values,
+    shown,
     variables
   )
   if (length(ofVariables[[1L]]) == 0L) {
@@ -492,12 +608,13 @@ callAfterNaAction <- function(
 
   exprs <- lapply(variables, `[[`, "expr")
   isChanged <- seq_along(variables) %in% of[answer$isChanged]
-  isComputed <- vapply(variables, isOfTreatment, NA, treatment) &
-    vapply(
-      exprs,
-      function(expr) any(vapply(exprs[isChanged], readsTerm, NA, expr = expr)),
-      NA
-    )
+  readsChanged <- vapply(
+    computed,
+    function(variable) {
+      any(vapply(exprs[isChanged], readsTerm, NA, expr = variable$expr))
+    },
+    NA
+  )
   left <- rows[at]
   ## copies of a row that 'subset' made can have been told apart
   isApart <- anyDuplicated(left) > 0L &&
@@ -508,8 +625,8 @@ callAfterNaAction <- function(
       },
       NA
     ))
-  if (is.null(at) || any(isComputed) || isApart) {
-    if (is.null(at) && any(vapply(values, isOpaque, NA))) {
+  if (is.null(at) || any(readsChanged) || isApart) {
+    if (is.null(at) && any(vapply(shown, isOpaque, NA))) {
       stopRowsUnknown()
     }
     result$call$subset <- NULL
@@ -533,9 +650,8 @@ callAfterNaAction <- function(
     }
   }
   newValues <- lapply(seq_along(values), function(i) {
-    value <- rowsOfValue(values[[i]], n, from)
     if (!isChanged[i]) {
-      return(value)
+      return(rowsOfValue(values[[i]], n, from))
     }
     ## the other rows of the data are read by no fit
     columns <- lapply(
@@ -543,11 +659,12 @@ callAfterNaAction <- function(
       rowsOfColumn,
       match(seq_along(from), left)
     )
+    value <- rowsOfValue(shown[[i]], n, from)
     value <- withColumns(value, columns, variables[[i]]$label)
     if (is.null(at) && is.matrix(value) && !is.null(rownames(value))) {
       rownames(value) <- names
     }
-    value
+    if (isOpaque(values[[i]])) sparseAgain(value, values[[i]], left) else value
   })
   if (!is.null(scores)) {
     result$scores <- rowsOfColumn(newValues[[length(values)]], left)
@@ -561,7 +678,8 @@ callAfterNaAction <- function(
     newValues[isVariable],
     n,
     from,
-    names
+    names,
+    computed
   )
 }
 
@@ -572,7 +690,8 @@ callAfterNaAction <- function(
 ## environment, where it is a variable, while an expression or an argument is
 ## made a variable, which the call names instead; 'columns' are those that are the
 ## data's, for which a '.' does not stand. 'read' has the expression that reads
-## each of those on new rows. 'values' are those before.
+## each of those on new rows. 'values' are those before. 'computed' are the
+## variables written with the treatment, each read as its expression.
 withChangedVariables <- function(
   result,
   data,
@@ -581,7 +700,8 @@ withChangedVariables <- function(
   newValues,
   n,
   from,
-  names
+  names,
+  computed
 ) {
   call <- result$call
   treatment <- call[["treatment"]]
@@ -590,7 +710,8 @@ withChangedVariables <- function(
   isTreatment <- !isArgument & vapply(exprs, identical, NA, treatment)
 
   env <- new.env(parent = result$env)
-  read <- unlist(lapply(c(list(call), exprs), all.vars))
+  ofComputed <- lapply(computed, `[[`, "expr")
+  read <- unlist(lapply(c(list(call), exprs, ofComputed), all.vars))
   ## also what an 'na.action' was not shown, as a variable that only a function
   ## written out in an offset reads
   for (name in if (!anyNA(from)) setdiff(read, names(data))) {
@@ -639,19 +760,6 @@ withChangedVariables <- function(
     if (NROW(value) != length(from) || identical(is, value)) {
       next
     }
-    if (isOfTreatment(variables[[i]], treatment)) {
-      was <- rowsOfValue(values[[i]], n, from)
-      refuseOffsetReturned(
-        variables[[i]],
-        is,
-        value,
-        was,
-        names(data),
-        env,
-        from
-      )
-      next
-    }
     if (isSymbol[i] && !isDotsElement(expr)) {
       name <- as.character(expr)
       if (name %in% names(data)) {
@@ -688,6 +796,29 @@ withChangedVariables <- function(
       swaps[[length(swaps) + 1L]] <- list(from = expr, to = to)
     }
   }
+  ## what is written with the treatment is computed from the variables returned:
+  ## its log(x) is that of the new x, though a model has a column log(x) too
+  isRead <- vapply(
+    swaps,
+    function(swap) {
+      identical(swap$from, treatment) ||
+        isPart(swap$from) ||
+        is.symbol(swap$from)
+    },
+    NA
+  )
+  ofParts <- swaps[isRead]
+  for (variable in computed) {
+    now <- swapTerms(variable$expr, ofParts)
+    if (!identical(from, seq_len(n))) {
+      refuseRowsBeside(now, variable$label, newData, env, n, anyNA(from))
+    }
+    if (!is.null(variable$path)) {
+      call[[variable$path]] <- now
+    } else if (!identical(now, swapTerms(variable$expr, swaps))) {
+      swaps <- c(list(list(from = variable$expr, to = now)), swaps)
+    }
+  }
   if (!is.null(data)) {
     call[["data"]] <- as.symbol(bind("data", newData))
   }
@@ -719,83 +850,55 @@ withChangedVariables <- function(
   result
 }
 
-## Stops where the 'value' that an 'na.action' returned of a 'variable' written
-## with the treatment, as an offset is, cannot be computed from the variables that it
-## returned. It is needed at both treatments, so it is its expression that is
-## read, which gives 'is', and the two must agree wherever the row was not missing
-## it: 'was' is the value there before, of the rows 'from'. 'columns' are those of
-## the data, and what else it reads is in 'env'.
-refuseOffsetReturned <- function(
-  variable,
-  is,
-  value,
-  was,
-  columns,
-  env,
-  from
-) {
-  label <- variable$label
-  refuse <- function(...) {
-    stop(
-      label,
-      " uses the treatment, so it is computed at both treatments from the ",
-      "variables that 'na.action' returned. ",
-      ...,
-      call. = FALSE
-    )
+## Stops where 'expr', called 'label', which is computed on the rows an 'na.action'
+## returned, reads a variable of the caller's with a value for each of the 'n'
+## rows of the data that could not be put on them: neither in 'data' nor in 'env'
+## itself, as one that only a function called in it reads, or, where the rows are
+## 'unknown', any that the 'na.action' was not shown.
+refuseRowsBeside <- function(expr, label, data, env, n, unknown) {
+  hasRows <- function(value) {
+    if (is.list(value) && !is.data.frame(value)) {
+      any(vapply(value, hasRows, NA))
+    } else {
+      (is.data.frame(value) || is.atomic(value) || isOpaque(value)) &&
+        NROW(value) == n
+    }
   }
-  listed <- function(rows) {
-    listRows(if (anyNA(from)) which(rows) else from[rows])
-  }
-  isMissing <- function(x) rowSums(is.na(as.matrix(x))) > 0
-  isComputed <- NROW(is) == length(from) && identical(dim(is), dim(value))
-  missing <- isComputed & isMissing(is) & !isMissing(value)
-  if (any(missing)) {
-    refuse(
-      "It is missing at ",
-      listed(missing),
-      "; fill in the variables it uses, or leave the ",
-      if (sum(missing) == 1L) "row" else "rows",
-      " out"
-    )
-  }
-  differs <- if (!isComputed) {
-    rep_len(TRUE, length(from))
-  } else if (is.numeric(value) && is.numeric(is)) {
-    largest <- max(abs(value), abs(is), na.rm = TRUE)
-    apart <- abs(value - is) > sqrt(.Machine$double.eps) * largest
-    rowSums(as.matrix(apart)) > 0
-  } else {
-    rowSums(as.matrix(as.character(value) != as.character(is))) > 0
-  }
-  ## a missing value among them is one that was not returned
-  differs <- (is.na(differs) | differs) &
-    !isMissing(if (anyNA(from)) value else was)
-  if (any(differs)) {
-    readsOutside <- function(name) {
-      value <- get0(name, env)
+  look <- function(expr, env, known) {
+    mapTerms(expr, function(e, hidden, mode) {
+      name <- if (is.symbol(e)) as.character(e) else ""
+      if (name %in% c("", known, hidden)) {
+        return(NULL)
+      }
+      value <- get0(name, env, mode = mode)
       if (is.function(value)) {
-        !is.primitive(value) && !isNamespace(environment(value))
-      } else {
-        !is.null(value) && name %not_in% columns
+        of <- environment(value)
+        isOfPackage <- is.primitive(value) ||
+          isNamespace(of) ||
+          !identical(of, emptyenv()) && isNamespace(parent.env(of))
+        if (!isOfPackage) {
+          look(body(value), of, c(known, name, names(formals(value))))
+        }
+      } else if (hasRows(value)) {
+        if (unknown) {
+          stopRowsUnknown()
+        }
+        stop(
+          label,
+          " uses '",
+          name,
+          "', which cannot be put on the rows that 'na.action' returned; ",
+          "write ",
+          label,
+          " with columns of the data alone",
+          call. = FALSE
+        )
       }
-    }
-    reads <- all.names(variable$expr, unique = TRUE)
-    isOutside <- any(vapply(reads, readsOutside, NA))
-    ## what is outside could not be cut to the rows, so the value may differ
-    ## for that alone
-    if (isOutside && anyNA(from)) {
-      stopRowsUnknown()
-    }
-    refuse(
-      "'na.action' returned another value at ",
-      listed(differs),
-      "; change the data before the call instead",
-      if (isOutside) {
-        paste0(", or write ", label, " with columns of the data alone")
-      }
-    )
+      NULL
+    })
   }
+  look(expr, env, c(names(data), ls(env, all.names = TRUE)))
+  invisible(NULL)
 }
 
 ## 'e' with each expression in it that 'swaps' has, a list of an expression

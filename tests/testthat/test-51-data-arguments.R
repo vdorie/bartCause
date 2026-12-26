@@ -1154,6 +1154,7 @@ test_that("each form of a call is fit as on data prepared by hand", {
     "bcf",
     "bcfScore"
   )
+  ofFilled <- c("offsetAndMore", "offsetOfTreatment", "ofTreatment")
   for (name in names(given)) {
     expr <- given[[name]]
     gone <- rows(reads[[name]])
@@ -1166,8 +1167,9 @@ test_that("each form of a call is fit as on data prepared by hand", {
       )
     }
     ## one that fills in a variable alone, and leaves out what is still missing;
-    ## an argument that reads the treatment has its own value, still missing
-    readsZ <- name %in% c(setdiff(ownValues, "weights"), offsetsAtOther)
+    ## a weight that reads the treatment has its own value, still missing, and
+    ## what is computed at both treatments has none
+    readsZ <- name %in% setdiff(ownValues, c("weights", ofFilled))
     for (variable in c("x", "z")) {
       fillOne <- function(d) {
         isOne <- grepl(paste0("(^|[^a-z(])", variable, "$"), names(d))
@@ -1204,12 +1206,11 @@ test_that("each form of a call is fit as on data prepared by hand", {
           d[names(d) != "o"] <- fill(d[names(d) != "o"])
           d
         }),
-        "computed at both treatments .* It is missing at row 8;",
+        "'offset.rsp' is missing at row 8;",
         info = name
       )
     }
-    ## an offset written with the treatment is computed from what was filled in
-    ofFilled <- c("offsetAndMore", "offsetOfTreatment")
+    ## what is written with the treatment is computed from what was filled in
     if (name %not_in% setdiff(ownValues, ofFilled)) {
       expect_identical(
         fitOn(expr, data, na.action = fill),
@@ -1360,12 +1361,17 @@ test_that("an offset that uses the treatment is of the rows na.action returns", 
     d$z <- how(d$z)
     d
   }
-  for (how in list(as.logical, factor, function(z) 1 - z)) {
-    expect_error(
-      fitOf(asOffset, data, na.action = function(d) recoded(d, how)),
-      "'offset.rsp' (uses the treatment|must be one number)"
-    )
-  }
+  whole <- na.omit(data[c("y", "z", "x")])
+  expect_equal(
+    fitOf(asOffset, whole, na.action = function(d) {
+      recoded(d, function(z) 1 - z)
+    }),
+    fitOf(asOffset, recoded(whole, function(z) 1 - z))
+  )
+  expect_error(
+    fitOf(asOffset, whole, na.action = function(d) recoded(d, factor)),
+    "'offset.rsp' must be one number"
+  )
   ## the outcome is observed, also where it reads the treatment
   outcome <- transform(data[c("y", "z", "x")], y = y - z)
   expect_equal(
@@ -1376,8 +1382,8 @@ test_that("an offset that uses the treatment is of the rows na.action returns", 
     ),
     fitOf(quote(bcf(y ~ x, on, treatment = z)), filled(outcome))
   )
-  ## what it is shown is each variable once, and no argument of a function
-  ## written in the offset; na.omit reads the offset alone
+  ## what it is shown is each variable once, without the offset itself or an
+  ## argument of a function written in it; na.omit reads the offset alone
   shown <- NULL
   invisible(fitOf(
     quote(bartc(
@@ -1393,7 +1399,7 @@ test_that("an offset that uses the treatment is of the rows na.action returns", 
       na.omit(d)
     }
   ))
-  expect_identical(shown, c("y", "z", "x", "(offset.rsp)"))
+  expect_identical(shown, c("y", "z", "x"))
   isWhole <- complete.cases(data)
   fewerW <- replace(data, "w", list(replace(data$w, which(isWhole)[1:2], NA)))
   asOne <- quote(
@@ -1403,7 +1409,7 @@ test_that("an offset that uses the treatment is of the rows na.action returns", 
     fitOf(asOne, fewerW, na.action = na.omit),
     fitOf(asOne, fewerW[complete.cases(fewerW[c("y", "z", "x")]), ])
   )
-  ## the median of the offsets is not the offset of a median: none counts
+  ## the median of the offsets is not the offset of a median, which it is
   expect_equal(
     fitOf(routes$alone, data, na.action = filled),
     fitOf(routes$alone, filled(data))
@@ -1428,70 +1434,55 @@ test_that("an offset that uses the treatment is of the rows na.action returns", 
     ),
     fitOf(quote(bartc(y, z, x, data = on)), opposite(whole), subset = isKept)
   )
-  ## one that was there and is not that of the variables returned stops
-  other <- "'na.action' returned another value at rows "
+  ## a function that a row's values are read in by itself is not on the rows
+  ## returned, and the call stops where that matters
   whole <- na.omit(data)
   row.names(whole) <- seq_len(nrow(whole))
-  sorted <- function(d) {
-    d <- d[order(d$x), ]
-    d$x <- exp(d$x)
-    d
-  }
   held <- whole$w
   ofHeld <- function(z) 3 * z * held
-  fewer <- function(d) sorted(d)[1:20, ]
+  unheld <- function(z) 3 * z
   switched <- function(d) {
     d$z[4] <- 1 - d$z[4]
     d
   }
-  for (expr in alist(
-    bartc(y, z, x, data = on, offset.rsp = 3 * z * w, na.action = function(d) {
-      d$w <- 2 * d$w
-      d
-    }),
-    bartc(y, z, x, data = on, offset.rsp = 2 * z, na.action = function(d) {
-      d[["(offset.rsp)"]] <- d[["(offset.rsp)"]] + 1
-      d
-    }),
-    bartc(
-      y,
-      z == 1,
-      x,
-      data = on,
-      offset.rsp = 2 * (z == 1),
-      na.action = function(d) {
-        d[["(offset.rsp)"]] <- d[["(offset.rsp)"]] + 1
-        d
-      }
-    ),
-    bartc(
-      y,
-      z,
-      x,
-      data = on,
-      offset.rsp = ofHeld(z),
-      na.action = function(d) sorted(switched(d))
-    ),
-    bartc(
-      y,
-      z,
-      x,
-      data = on,
-      offset.rsp = ofHeld(z),
-      na.action = function(d) fewer(switched(d))
-    )
+  sorted <- function(d) d[order(d$x), ]
+  nameless <- function(d) {
+    row.names(d) <- NULL
+    d
+  }
+  reads <- quote(bartc(y, z, x, data = on, offset.rsp = ofHeld(z)))
+  expect_equal(
+    fitOf(reads, whole, na.action = sorted),
+    fitOf(routes$alone, sorted(whole))
+  )
+  expect_equal(
+    fitOf(reads, whole, na.action = switched),
+    fitOf(routes$alone, switched(whole))
+  )
+  for (action in list(
+    function(d) sorted(switched(d)),
+    function(d) sorted(switched(d))[1:20, ]
   )) {
-    message <- tryCatch(
-      suppressWarnings(fitOf(expr, whole)),
-      error = conditionMessage
-    )
-    expect_match(message, other, fixed = TRUE)
-    ## there is more to say only of what the function was not shown
-    expect_identical(
-      grepl("with columns of the data alone", message, fixed = TRUE),
-      readsTerm(expr$offset.rsp, quote(ofHeld(z)))
+    expect_error(
+      fitOf(reads, whole, na.action = action),
+      "'offset.rsp' uses 'held', which cannot be put on the rows that 'na.act"
     )
   }
+  expect_error(
+    fitOf(reads, whole, na.action = function(d) nameless(sorted(d))),
+    "cannot tell which rows 'na.action' returned; it should keep the row names"
+  )
+  reads$offset.rsp <- quote(unheld(z))
+  expect_equal(
+    fitOf(reads, whole, na.action = function(d) nameless(sorted(d))),
+    fitOf(reads, nameless(sorted(whole)))
+  )
+  ## a variable of the caller's is shown, and goes with the rows
+  reads$offset.rsp <- quote(3 * z * held)
+  expect_equal(
+    fitOf(reads, whole, na.action = function(d) nameless(sorted(d))),
+    fitOf(routes$alone, nameless(sorted(whole)))
+  )
   ## but for rounding
   expect_equal(
     fitOf(routes$alone, whole, na.action = function(d) signif(d, 9)),
@@ -1572,16 +1563,6 @@ test_that("an offset that uses the treatment is of the rows na.action returns", 
       fitOf(ofRow, treated(gone))
     }
   )
-  ## one offset returned as two is not the one that was given
-  centered <- quote(bartc(y, z, x, data = on, offset.rsp = z * (o - mean(o))))
-  expect_error(
-    fitOf(centered, counted, na.action = function(d) {
-      d[["(offset.rsp)"]] <- cbind(d[["(offset.rsp)"]], d[["(offset.rsp)"]])
-      d
-    }),
-    "'na.action' returned another value at rows",
-    fixed = TRUE
-  )
   ## one read by a function written out in the offset goes with the rows
   inFunction <- quote(bartc(
     y,
@@ -1599,15 +1580,16 @@ test_that("an offset that uses the treatment is of the rows na.action returns", 
     "cannot tell which rows 'na.action' returned",
     fixed = TRUE
   )
-  ## what it reads of the data alone needs no rows, so there the value is it
-  expect_error(
-    fitOf(centered, counted, na.action = function(d) {
-      d <- lost(d)
-      d$o <- 2 * d$o
-      d
-    }),
-    "'na.action' returned another value at rows",
-    fixed = TRUE
+  ## what it reads of the data alone needs no rows
+  centered <- quote(bartc(y, z, x, data = on, offset.rsp = z * (o - mean(o))))
+  doubled <- function(d) {
+    d <- lost(d)
+    d$o <- 2 * d$o
+    d
+  }
+  expect_equal(
+    fitOf(centered, counted, na.action = doubled),
+    fitOf(centered, doubled(counted))
   )
   ## a treatment that is an expression, filled in
   expect_equal(
@@ -1696,7 +1678,100 @@ test_that("a value filled in for one variable is none of another made of it", {
   )
 })
 
-test_that("na.action leaves out rows of a sparse matrix but does not change it", {
+test_that("what is written with the treatment is computed from what na.action returns", {
+  data <- na.omit(naData()[c("y", "z", "x", "x2", "w")])
+  row.names(data) <- NULL
+  drawsOf <- function(expr, on, ...) {
+    fit <- naQuietly(as.call(c(as.list(expr), list(...))))
+    values <- lapply(c("mu.obs", "mu.cf"), function(type) {
+      as.vector(extract(fit, type))
+    })
+    c(values, as.vector(fit$p.score))
+  }
+  actions <- list(
+    rounded = function(d) {
+      isNumber <- names(d) %in% c("x", "x2", "w")
+      d[isNumber] <- lapply(d[isNumber], round, 1L)
+      d
+    },
+    scaled = function(d) {
+      d$w <- 2 * d$w
+      d
+    },
+    capped = function(d) {
+      d$w <- pmin(d$w, 2)
+      d[order(d$x), ]
+    },
+    nameless = function(d) {
+      d$w <- d$w + 1
+      d <- d[d$w > 2.2, ]
+      row.names(d) <- NULL
+      d
+    }
+  )
+  routes <- alist(
+    offset = bartc(y, z, x, data = on, offset.rsp = 3 * z * w),
+    centered = bartc(y, z, x, data = on, offset.rsp = z * (w - mean(w))),
+    log = bartc(y, z, x + w, data = on, offset.rsp = z * log(w)),
+    confounder = bartc(y, z, x + I(w * z), data = on, method.trt = "none"),
+    glm = bartc(y, z, x + w + I(x2 * z), data = on, method.trt = "glm"),
+    equality = bartc(y, z == 1, x + w, data = on, offset.rsp = w * (z == 1)),
+    bcf = bcf(y ~ x + w, on, treatment = z, offset = z * w)
+  )
+  for (route in names(routes)) {
+    expr <- routes[[route]]
+    read <- intersect(names(data), all.vars(expr))
+    for (action in names(actions)) {
+      expect_equal(
+        drawsOf(expr, data, na.action = actions[[action]]),
+        drawsOf(expr, actions[[action]](data[read])),
+        info = paste(route, action)
+      )
+    }
+  }
+  ## the offset reads the w returned, though a confounder is log(w) too
+  expect_equal(
+    drawsOf(
+      quote(bartc(y, z, x + log(w), data = on, offset.rsp = z * log(w))),
+      data,
+      na.action = actions$scaled
+    ),
+    drawsOf(
+      quote(bartc(y, z, x + v, data = on, offset.rsp = z * log(w))),
+      transform(data, v = log(w), w = 2 * w)
+    )
+  )
+  ## a part of an object is shown as it is written
+  held <- list(w = data$w)
+  expect_equal(
+    drawsOf(
+      quote(bartc(y, z, x, data = on, offset.rsp = z * held$w)),
+      data,
+      na.action = function(d) {
+        d[["held$w"]] <- round(d[["held$w"]], 1L)
+        d
+      }
+    ),
+    drawsOf(
+      quote(bartc(y, z, x, data = on, offset.rsp = z * w)),
+      transform(data, w = round(w, 1L))
+    )
+  )
+  ## the offset is no column, and a row that has none stops the call
+  expect_error(
+    drawsOf(routes$offset, data, na.action = function(d) {
+      d[!is.na(d[["(offset.rsp)"]]), ]
+    }),
+    "leaves out every row"
+  )
+  data$w[5] <- -1
+  expect_error(
+    drawsOf(routes$log, data, na.action = function(d) na.omit(d)),
+    "'offset.rsp' is missing at row"
+  )
+})
+
+test_that("na.action is given the values of a sparse confounder", {
   skip_if_not_installed("Matrix")
   data <- argData
   x <- Matrix::Matrix(cbind(a = data$x, b = rev(data$x)), sparse = TRUE)
@@ -1708,16 +1783,78 @@ test_that("na.action leaves out rows of a sparse matrix but does not change it",
   byHand <- data[-(5:6), ]
   plain <- naQuietly(quote(bcf(whole, byHand$y, treatment = byHand$z)))
   expect_identical(fit$mu.hat.cf, plain$mu.hat.cf)
-  shifted <- function(d) {
-    d[[3L]] <- d[[3L]] + 1
+  ## a value that is missing leaves its row out, read without the others
+  gaps <- x
+  gaps[7:8, "b"] <- NA
+  byHand <- data[-(5:8), ]
+  whole <- x[-(5:8), ]
+  expect_identical(
+    naQuietly(quote(
+      bcf(gaps, data$y, treatment = data$z, na.action = na.omit)
+    ))$mu.hat.cf,
+    naQuietly(quote(bcf(whole, byHand$y, treatment = byHand$z)))$mu.hat.cf
+  )
+
+  ## its own function sees and changes every value, of a matrix and a column
+  data <- argData
+  row.names(data) <- NULL
+  counts <- data.frame(a = pmax(data$x, 0), b = rep_len(c(0, 0, 0, 1.26), argN))
+  data$a <- counts$a
+  sparse <- data
+  sparse$a <- methods::as(data$a, "sparseVector")
+  asSparse <- function(d) {
+    methods::as(as.matrix(d), "CsparseMatrix")
+  }
+  surfaces <- function(fit) {
+    lapply(c("mu.obs", "mu.cf"), function(type) {
+      as.vector(extract(fit, type))
+    })
+  }
+  seen <- NULL
+  numbers <- function(d) names(d) %in% c("a", "b", "x", "m.a", "m.b")
+  rounded <- function(d) {
+    seen <<- d
+    d[numbers(d)] <- lapply(d[numbers(d)], round, 1L)
     d
   }
-  expect_error(
-    naQuietly(quote(
-      bcf(x, data$y, treatment = data$z, na.action = shifted)
-    )),
-    "can leave out rows of 'x' but not change its values"
+  actions <- list(
+    rounded,
+    function(d) rounded(d)[order(d$y), ],
+    function(d) rounded(d)[1:35, ],
+    function(d) {
+      d <- rounded(d)[60:20, ]
+      row.names(d) <- NULL
+      d
+    }
   )
+  for (action in actions) {
+    byHand <- action(data[c("y", "z", "a", "x")])
+    for (expr in alist(
+      bartc(y, z, a + x, data = on),
+      bartc(y, z, a + x, data = on, offset.rsp = z * x),
+      bcf(y ~ a + x, on, treatment = z)
+    )) {
+      on <- sparse
+      fit <- naQuietly(as.call(c(as.list(expr), na.action = action)))
+      expect_identical(as.vector(seen$a), data$a)
+      on <- byHand
+      on$a <- methods::as(byHand$a, "sparseVector")
+      expect_equal(surfaces(fit), surfaces(naQuietly(expr)))
+    }
+    y <- data$y
+    z <- data$z
+    m <- asSparse(counts)
+    fit <- naQuietly(quote(bcf(m, y, treatment = z, na.action = action)))
+    expect_identical(unname(as.list(seen[3:4])), unname(as.list(counts)))
+    kept <- action(data.frame(y = y, z = z, counts))
+    m <- asSparse(kept[c("a", "b")])
+    y <- kept$y
+    z <- kept$z
+    expect_equal(
+      surfaces(fit),
+      surfaces(naQuietly(quote(bcf(m, y, treatment = z))))
+    )
+  }
 })
 
 test_that("an na.action whose result cannot be used stops and says why", {
@@ -2206,14 +2343,13 @@ test_that("given scores and a sparse matrix go with the rows, or stop", {
     onMatrix(x, data, function(d) d[at, ]),
     onMatrix(x[at, ], data[at, ])
   )
-  expect_error(
+  expect_equal(
     onMatrix(x, data, function(d) {
       d <- d[rev(at), ]
       row.names(d) <- NULL
       d
     }),
-    "cannot tell which rows 'na.action' returned; it should keep the row names",
-    fixed = TRUE
+    onMatrix(x[rev(at), ], data[rev(at), ])
   )
 })
 

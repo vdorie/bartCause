@@ -263,14 +263,19 @@ bcf(formula, data, subset, weights, offset,
   A function can also be given by its name. It is called once, and what it
   returns is fit, as in \code{\link{lm}}. It must return a data frame with the
   columns it is given. It should keep the row names, not put them back on rows it
-  has sorted or left out, and not repeat rows: a sparse matrix is matched to the
-  rows by them. The columns \code{(weights)}, \code{(offset)} and
-  \code{(p.score)} have the values of those arguments. A function of your own is
-  also given the variables that an offset written with the treatment uses. If it
-  changes one of them, the offset is computed at both treatments from the rows it
-  returns. The call stops if one is missing, or if the function changed a value
-  of the offset itself to something else. R's option \code{na.action} is not
-  read.
+  has sorted or left out, and not repeat rows. The columns \code{(weights)},
+  \code{(offset)} and \code{(p.score)} have the values of those arguments. An
+  offset written with the treatment, such as \code{z * w}, is needed at both
+  treatments. So a function of
+  your own is given the variables the offset uses, and not the offset, which is
+  computed at both treatments from what the function returns. The call stops
+  where that is missing. The same is so for a confounder such as
+  \code{I(x * z)}. R's option \code{na.action} is not read.
+
+  A function of your own is given every value of a sparse matrix, and what it
+  returns is fit. That takes the memory of ordinary columns: 8 MB for each column of
+  1,000,000 rows, and 400 MB for 100,000 rows and 500 columns. \code{na.omit},
+  \code{na.exclude} and \code{dbarts::na.keepPredictors} do not make that copy.
 
   \code{fitted} returns posterior means and \code{extract} the draws. The types
   are:
