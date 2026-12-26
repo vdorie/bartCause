@@ -426,8 +426,11 @@ restoreGeneratedNames <- function(fit, generated) {
 ## the one that was made, as for Recall, which 'given', the true expression, tells.
 forwardingWriter <- function(expr, env, given) {
   if (!isDotsElement(expr)) {
-    ## 'given' has not the source references that a session keeps with a { }
-    expr <- do.call(substitute, list(expr, list()))
+    ## 'given' has not the source references that a session keeps with a { }. What
+    ## NextMethod records is no call, and has another writer.
+    if (is.call(expr)) {
+      expr <- do.call(substitute, list(expr, list()))
+    }
     isMade <- identical(expr, given) || isDotsElement(given)
     return(if (isMade) env else unknownWriter())
   }
