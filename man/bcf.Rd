@@ -75,8 +75,8 @@ bcf(formula, data, subset, weights, offset,
   }
   \item{offset}{
     A known part of the linear predictor, which is added to it and not
-    estimated: one number or a vector with one value for each row, evaluated in
-    \code{data}, like \code{weights}. If it is written with the treatment, as in
+    estimated: one number or a vector with one value for each row, or a matrix
+    of one row or one column that holds them, evaluated in \code{data}, like \code{weights}. If it is written with the treatment, as in
     \code{treatment = z, offset = 2 * z}, it is evaluated again at the other
     treatment, and adds to the effect. Write the treatment as the call has it:
     with \code{treatment = arm == 2}, as \code{2 * (arm == 2)}. Numbers

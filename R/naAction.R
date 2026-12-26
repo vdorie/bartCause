@@ -865,37 +865,41 @@ refuseRowsBeside <- function(expr, label, data, env, n, unknown) {
     }
   }
   look <- function(expr, env, known) {
-    mapTerms(expr, function(e, hidden, mode) {
-      name <- if (is.symbol(e)) as.character(e) else ""
-      if (name %in% c("", known, hidden)) {
-        return(NULL)
-      }
-      value <- get0(name, env, mode = mode)
-      if (is.function(value)) {
-        of <- environment(value)
-        isOfPackage <- is.primitive(value) ||
-          isNamespace(of) ||
-          !identical(of, emptyenv()) && isNamespace(parent.env(of))
-        if (!isOfPackage) {
-          look(body(value), of, c(known, name, names(formals(value))))
+    mapTerms(
+      expr,
+      function(e, hidden, mode) {
+        name <- if (is.symbol(e)) as.character(e) else ""
+        if (name %in% c("", known, hidden)) {
+          return(NULL)
         }
-      } else if (hasRows(value)) {
-        if (unknown) {
-          stopRowsUnknown()
+        value <- get0(name, env, mode = mode)
+        if (is.function(value)) {
+          of <- environment(value)
+          isOfPackage <- is.primitive(value) ||
+            isNamespace(of) ||
+            !identical(of, emptyenv()) && isNamespace(parent.env(of))
+          if (!isOfPackage) {
+            look(body(value), of, c(known, name, names(formals(value))))
+          }
+        } else if (hasRows(value)) {
+          if (unknown) {
+            stopRowsUnknown()
+          }
+          stop(
+            label,
+            " uses '",
+            name,
+            "', which cannot be put on the rows that 'na.action' returned; ",
+            "write ",
+            label,
+            " with columns of the data alone",
+            call. = FALSE
+          )
         }
-        stop(
-          label,
-          " uses '",
-          name,
-          "', which cannot be put on the rows that 'na.action' returned; ",
-          "write ",
-          label,
-          " with columns of the data alone",
-          call. = FALSE
-        )
-      }
-      NULL
-    })
+        NULL
+      },
+      namesOf = function(e) names(withSeedKept(eval(e, as.list(data), env)))
+    )
   }
   look(expr, env, c(names(data), ls(env, all.names = TRUE)))
   invisible(NULL)
@@ -921,7 +925,9 @@ swapTerms <- function(e, swaps) {
 ## gives for it, NULL for none. That is also given the arguments of a function
 ## written out around it, which are 'hidden', and "function" as the mode of the
 ## name of a function called. What is right of $ or @ is no variable, and stays.
-mapTerms <- function(e, swap, hidden = character()) {
+## With 'namesOf', which gives the names in what an expression evaluates to,
+## those that with(x, ) and its like read in 'x' are hidden there too.
+mapTerms <- function(e, swap, hidden = character(), namesOf = NULL) {
   value <- swap(e, hidden, "any")
   if (!is.null(value)) {
     return(value)
@@ -938,18 +944,74 @@ mapTerms <- function(e, swap, hidden = character()) {
     own <- as.list(e[[2L]])
     hidden <- c(hidden, names(own))
     hasDefault <- !vapply(own, identical, NA, quote(expr = ))
-    own[hasDefault] <- lapply(own[hasDefault], mapTerms, swap, hidden)
+    own[hasDefault] <- lapply(
+      own[hasDefault],
+      mapTerms,
+      swap,
+      hidden,
+      namesOf
+    )
     e[2L] <- list(as.pairlist(own))
     parts <- 3L
   } else if (is.symbol(head) && as.character(head) %in% c("$", "@")) {
     parts <- 2L
   }
+  scope <- if (!is.null(namesOf)) scopeOf(e, namesOf)
   for (i in parts) {
     if (!identical(e[[i]], quote(expr = ))) {
-      e[i] <- list(mapTerms(e[[i]], swap, hidden))
+      within <- c(hidden, if (i %in% scope$at) scope$names)
+      e[i] <- list(mapTerms(e[[i]], swap, within, namesOf))
     }
   }
   e
+}
+
+## Which arguments of the call 'e' are read in another first, as with(x, expr)
+## reads 'expr' in 'x', by their positions 'at', and the 'names' that are found
+## there; NULL for any other call.
+scopeOf <- function(e, namesOf) {
+  readers <- list(
+    with = function(data, expr, ...) NULL,
+    within = function(data, expr, ...) NULL,
+    transform = function(data, ...) NULL,
+    subset = function(x, subset, select, ...) NULL,
+    eval = function(expr, envir, enclos) NULL,
+    evalq = function(expr, envir, enclos) NULL
+  )
+  head <- if (is.symbol(e[[1L]])) as.character(e[[1L]]) else ""
+  if (head %not_in% names(readers) || length(e) < 3L) {
+    return(NULL)
+  }
+  ## where each argument is
+  places <- as.call(c(
+    e[[1L]],
+    structure(seq_along(e)[-1L], names = names(e)[-1L])
+  ))
+  reader <- readers[[head]]
+  places <- tryCatch(match.call(reader, places), error = function(e) NULL)
+  of <- if (startsWith(head, "eval")) "envir" else names(formals(reader))[1L]
+  if (is.null(places[[of]])) {
+    return(NULL)
+  }
+  names <- tryCatch(namesOf(e[[places[[of]]]]), error = function(e) NULL)
+  at <- setdiff(seq_along(e)[-1L], places[[of]])
+  ## within(x, u <- o)$u has made its u
+  made <- if (head == "within") lapply(as.list(e)[at], namesAssigned)
+  list(at = at, names = c(names, unlist(made)))
+}
+
+## The variables that 'e' assigns
+namesAssigned <- function(e) {
+  if (!is.call(e)) {
+    return(NULL)
+  }
+  isAssigned <- is.symbol(e[[1L]]) &&
+    as.character(e[[1L]]) %in% c("<-", "=") &&
+    is.symbol(e[[2L]])
+  c(
+    if (isAssigned) as.character(e[[2L]]),
+    unlist(lapply(givenArguments(e), namesAssigned))
+  )
 }
 
 ## newdata given the columns that a fit read in place of expressions whose values

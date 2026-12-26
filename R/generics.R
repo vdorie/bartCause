@@ -270,6 +270,14 @@ predict.bartcFit <-
         newdata
       }
     )
+    ## what each model that is asked read beside the data
+    beside <- object[["besideData"]]
+    if (type != "p.score") {
+      x.new <- withColumnsBeside(x.new, beside$args.rsp)
+    }
+    if (type == "p.score" || p.scoreAsCovariate) {
+      x.new <- withColumnsBeside(x.new, beside$args.trt)
+    }
     x.new <- withReadColumns(x.new, object[["readColumns"]])
     x.new <- withGroupColumns(x.new, object[["groupColumns"]])
 

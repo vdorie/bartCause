@@ -173,6 +173,22 @@ offsetAtBoth <- function(
   )
 }
 
+## A value for each of 'n' rows given as an array: a matrix of one column, which
+## scale(x) is, or of one row of 'n' values, which t(b) %*% t(x) is, as its
+## vector, and one of the Matrix package as the ordinary one; anything else as it
+## is.
+rowValues <- function(value, n) {
+  if (isS4(value)) {
+    value <- ordinaryValue(value)
+  }
+  isRow <- length(dim(value)) == 2L && nrow(value) == 1L && ncol(value) == n
+  if (is.numeric(value) && (NCOL(value) == 1L || isRow)) {
+    as.vector(value)
+  } else {
+    value
+  }
+}
+
 ## An offset's value with one number for each of the 'n' rows, or that of each
 ## part of a hurdle fit, list(zero = , positive = ), either of which can be left
 ## out. Stops where it is no such thing or has no number on one of 'rows'.
@@ -196,10 +212,7 @@ checkedOffset <- function(
       }
     )
   }
-  ## a matrix of one column is its vector, as in lm, and scale(x) is one
-  if (is.numeric(value) && NCOL(value) == 1L) {
-    value <- as.vector(value)
-  }
+  value <- rowValues(value, n)
   if (!is.numeric(value) || !is.null(dim(value))) {
     stop(
       label,
@@ -335,7 +348,9 @@ resolveOffset <- function(
     result$treatment[c("expr", "values")],
     c(names(data), columns),
     env,
-    read$n
+    read$n,
+    data,
+    read$z
   )
   result$record$argument <- argument
   result$record$parts <- names(asParts(result$is))
@@ -345,7 +360,7 @@ resolveOffset <- function(
 ## What predict needs of an offset: its expression, the treatment it is written
 ## with, the columns it reads and where it was written; none of them where its
 ## values are the training rows' own.
-offsetRecord <- function(expr, treatment, columns, env, n) {
+offsetRecord <- function(expr, treatment, columns, env, n, data, z) {
   written <- expr
   name <- NULL
   if (!is.null(treatment)) {
@@ -355,6 +370,23 @@ offsetRecord <- function(expr, treatment, columns, env, n) {
   }
   if (holdsTrainingRows(written, c(columns, name), n, env)) {
     return(list())
+  }
+  ## nor has it one for each row where it has 'n' of them for fewer rows
+  if (is.data.frame(data) && n > 1L) {
+    fewer <- data[-n, , drop = FALSE]
+    value <- withSeedKept(tryCatch(
+      suppressWarnings(
+        if (is.null(treatment)) {
+          eval(expr, fewer, env)
+        } else {
+          evalOffset(expr, treatment$expr, z[-n], fewer, env)
+        }
+      ),
+      error = function(e) NULL
+    ))
+    if (length(value) == n) {
+      return(list())
+    }
   }
   list(
     expr = expr,
@@ -377,10 +409,11 @@ columnsRead <- function(expr, columns) {
 ## One number belongs to every row, as does what reads only columns.
 holdsTrainingRows <- function(expr, columns, n, env) {
   count <- function(e) {
-    withSeedKept(tryCatch(
-      suppressWarnings(NROW(eval(e, NULL, env))),
-      error = function(e) 0L
+    value <- withSeedKept(tryCatch(
+      suppressWarnings(eval(e, NULL, env)),
+      error = function(e) NULL
     ))
+    if (NROW(value) == 1L) NCOL(value) else NROW(value)
   }
   readsColumn <- function(e) length(columnsRead(e, columns)) > 0L
   holds <- function(e) {

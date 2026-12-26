@@ -959,7 +959,8 @@ test_that("each name in a forwarded argument is read where that argument was wri
     )
   }
 
-  ## Recall and NextMethod, whose calls R records as the first one
+  ## Recall and NextMethod, whose calls R records as the first one: that of
+  ## Recall itself is there to read
   again <- function(k, ...) {
     if (k == 0) {
       return(h(...))
@@ -982,9 +983,9 @@ test_that("each name in a forwarded argument is read where that argument was wri
     NextMethod(forFit, object, offset.rsp = o * x)
   }
   expect_reads(again(1), offset.rsp = o2)
+  expect_reads(again(2), offset.rsp = o2 * x)
   expect_reads(forFit(structure(1, class = "whole")), offset.rsp = o2)
   lost <- "the variables of 'o' in 'offset.rsp' cannot be found"
-  expect_error(again(2), lost, fixed = TRUE)
   expect_error(forFit(structure(1, class = "part")), lost, fixed = TRUE)
 
   ## what the function between reads itself is not hidden by a name forwarded

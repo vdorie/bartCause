@@ -78,8 +78,10 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   \item{confounders}{
     A matrix or data frame of covariates to be used in estimating the treatment
     and response model. Can also be the right-hand-side of a formula (e.g.
-    \code{x1 + x2 + ...}). The \code{data} argument will be searched if
-    supplied. As in \code{\link{lm}}, \code{.} reads every column of
+    \code{x1 + x2 + ...}), or, with \code{data}, a formula with no left side
+    (\code{~ x1 + x2}), written or held in a variable. The \code{data} argument
+    will be searched if supplied, and then where \code{bartc} was called, also
+    for the variables of a formula. As in \code{\link{lm}}, \code{.} reads every column of
     \code{data} but the response and the treatment, or the columns they are
     computed from, so a column of
     \code{data} named in \code{weights}, \code{subset}, \code{offset.rsp},
@@ -91,20 +93,24 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   \item{parametric}{
     The right-hand-side of a formula (e.g. \code{x1 + x2 + (1 | g) ...}) giving the
     equation of a parametric form to be used for estimating the mean structure.
-    An \code{offset()} term is refused, as in \code{confounders}.
+    A formula with no left side is read as its right side, and an
+    \code{offset()} term is refused, as in \code{confounders}.
     See the details section below.
   }
   \item{data}{
     An optional data frame or named list containing the \code{response},
     \code{treatment}, and \code{confounders}. It is passed by name, as in
     \code{data = d}: the fourth argument of \code{bartc} is \code{parametric}.
+    A list is read as \code{as.data.frame(data)}, but that a matrix in it stays
+    one variable.
   }
   \item{subset}{
     An optional vector using to subset the data. Can refer to \code{data} if
     provided.
   }
   \item{weights}{
-    An optional vector of population weights - sampling, nonresponse or
+    An optional vector of population weights, or a matrix of one row or one
+    column that holds them - sampling, nonresponse or
     target-population weights - giving each row's share of the population the
     effects are averaged over. Can refer to \code{data} if provided, and is cut
     to \code{subset}; values must be finite and non-negative, with at least one
@@ -240,7 +246,7 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     A known part of the model's linear predictor, which is added to it and not
     estimated: \code{offset.rsp} for the response model and \code{offset.trt} for
     the treatment model. Each is one number or a vector with one value for each
-    row, and is evaluated in \code{data}, like \code{weights}. If
+    row, or a matrix of one row or one column that holds them, and is evaluated in \code{data}, like \code{weights}. If
     \code{offset.rsp} is written with the treatment, as in
     \code{treatment = z, offset.rsp = 2 * z}, it is evaluated again at the other
     treatment, and adds to the effect. Write the treatment as the call has it:

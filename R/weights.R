@@ -7,7 +7,8 @@
 ## to the subset, so that it runs over every row an effect is estimated for,
 ## those with a missing response included. Returns NULL where the argument is
 ## absent or NULL, else a list of the values on the rows modeled ('value'), on
-## every row of data ('full'), and the positions of the rows modeled ('rows').
+## every row of data ('full'), the positions of the rows modeled ('rows'), and
+## whether they were given as a model frame takes them ('isVector').
 resolveRowWeights <- function(matchedCall, argName, env) {
   expr <- matchedCall[[argName]]
   if (is.null(expr)) {
@@ -24,7 +25,14 @@ resolveRowWeights <- function(matchedCall, argName, env) {
     return(NULL)
   }
 
-  if (!is.numeric(value) || (!is.null(dim(value)) && NCOL(value) != 1L)) {
+  n <- if (is.data.frame(data)) {
+    nrow(data)
+  } else {
+    NROW(eval(matchedCall[["response"]], data, env))
+  }
+  given <- value
+  value <- rowValues(given, n)
+  if (!is.numeric(value) || !is.null(dim(value))) {
     stop(
       "'",
       argName,
@@ -39,13 +47,6 @@ resolveRowWeights <- function(matchedCall, argName, env) {
       },
       call. = FALSE
     )
-  }
-  value <- as.vector(value)
-
-  n <- if (is.data.frame(data)) {
-    nrow(data)
-  } else {
-    NROW(eval(matchedCall[["response"]], data, env))
   }
   if (length(value) != n) {
     stop(
@@ -99,7 +100,12 @@ resolveRowWeights <- function(matchedCall, argName, env) {
     )
   }
 
-  list(value = value, full = full, rows = rows)
+  list(
+    value = value,
+    full = full,
+    rows = rows,
+    isVector = !isS4(given) && NROW(given) == n
+  )
 }
 
 ## "row 3" or "rows 3, 9", naming up to five
