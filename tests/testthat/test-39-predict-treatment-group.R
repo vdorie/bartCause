@@ -228,17 +228,20 @@ test_that("a treatment written as an expression is a column of its own beside a 
   }
 })
 
-test_that("predict finds the new rows' groups where it is called when newdata does not hold them", {
-  fit <- ptFit(quote(z), group.by = quote(g), use.ranef = FALSE)
+test_that("groups that newdata lacks are not those of a variable of the caller's", {
+  g <- ptNew$g
   rows <- ptNew[, c("x1", "x2", "z")]
-  predictWithGroups <- function(groups) {
-    g <- groups
-    predict(fit, rows)
+  for (use.ranef in c(FALSE, TRUE)) {
+    if (use.ranef) {
+      skip_if_not_installed("stan4bart")
+    }
+    fit <- ptFit(quote(z), group.by = quote(g), use.ranef = use.ranef)
+    expect_error(
+      predict(fit, rows),
+      "the fit is grouped by group.by = g, which newdata does not hold",
+      fixed = TRUE
+    )
   }
-  expect_equal(
-    predictWithGroups(ptNew$g),
-    predict(fit, rows, group.by = ptNew$g)
-  )
 })
 
 test_that("predict on a grouped fit that keeps no call names keepCall where it needs the call", {

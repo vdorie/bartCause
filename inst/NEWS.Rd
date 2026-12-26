@@ -229,13 +229,20 @@
             change. With one confounder the model is the same, but its random
             draws change. \code{bcf} was not affected.
       \item \code{confounders} and \code{parametric} can be a formula with no
-            left side, as in \code{confounders = ~ x1 + x2}. It stopped with
-            \dQuote{invalid model formula}.
+            left side, as in \code{confounders = ~ x1 + x2}. Without
+            \code{data}, its variables are found where the formula was made.
+            It stopped with \dQuote{invalid model formula} or, without
+            \code{data}, \dQuote{invalid type (list) for variable 'z'}.
+      \item A confounder that draws random numbers, as in
+            \code{jitter(x1)}, is evaluated once. Each model evaluated it
+            again, and so did the rows at the other treatment, which had other
+            values.
       \item \code{weights} can be a matrix of one row, as a vector is after
             \code{t()}.
-      \item \code{predict} stops where \code{newdata} lacks a confounder that
-            the fit found outside \code{data}. It used the values of the rows
-            that were fit where \code{newdata} had as many rows.
+      \item \code{predict} stops where \code{newdata} lacks a variable of the
+            fit's models, and names it. Where there was a variable of that name
+            outside \code{newdata}, it could use that, with the values of the
+            rows that were fit.
       \item \code{group.by} is looked up in \code{data} first and then where
             the call was written, as a model frame reads \code{weights}. Where a
             column and a variable of the calling frame share a name, the
@@ -530,8 +537,7 @@
             apply only to factors}, and 1.0-10 with \dQuote{newdata missing old
             fixef names}.
       \item \code{predict} on a fit with \code{group.by} reads the new rows'
-            groups from \code{newdata} when \code{group.by} is not given, as
-            \code{bartc} reads it, and otherwise says that \code{newdata} does
+            groups from \code{newdata} when \code{group.by} is not given, and otherwise says that \code{newdata} does
             not hold it; 1.0-10 stopped with \dQuote{argument "group.by" is
             missing, with no default}. With \code{use.ranef = FALSE} and the
             grouping factor a column of \code{newdata}, \code{predict} stopped
