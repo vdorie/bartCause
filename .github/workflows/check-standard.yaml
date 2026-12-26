@@ -61,6 +61,9 @@ jobs:
       _R_CHECK_LIMIT_CORES_: true
       # a leg without stan4bart cannot satisfy Suggests; its tests skip
       _R_CHECK_FORCE_SUGGESTS_: false
+      # testthat runs the test files in two processes
+      TESTTHAT_PARALLEL: "TRUE"
+      TESTTHAT_CPUS: 2
 
     steps:
       - name: Configure git
