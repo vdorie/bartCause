@@ -220,8 +220,17 @@ withDataRead <- function(call, env, args, use.ranef, seed) {
       for (argument in c("confounders", "parametric")) {
         key <- paste(label, argument)
         seed <- .GlobalEnv[[".Random.seed"]]
+        ## a term such as (1 | g) has no value: what holds one is read as the
+        ## formula that it is, whose variables are found as a formula's are
+        equation <- if (argument == "parametric") {
+          equationAhead(arguments[[argument]], NULL, env)
+        }
         values[[key]] <<- tryCatch(
-          eval(arguments[[argument]], env),
+          if (hasBarTerm(equation) && !inherits(equation, "formula")) {
+            eval(call("~", equation), env)
+          } else {
+            eval(arguments[[argument]], env)
+          },
           error = function(e) NULL
         )
         isRandom[[key]] <<- !identical(seed, .GlobalEnv[[".Random.seed"]])
@@ -320,6 +329,20 @@ withDataRead <- function(call, env, args, use.ranef, seed) {
   result$env <- env
   result$data <- data
   result
+}
+
+## Whether 'e', an equation, has a group's term: a bar where terms are added or
+## crossed, not one inside a function, as in as.numeric(u | v)
+hasBarTerm <- function(e) {
+  if (!is.call(e) || !is.symbol(e[[1L]])) {
+    return(FALSE)
+  }
+  operator <- as.character(e[[1L]])
+  operator %in%
+    c("|", "||") ||
+    operator %in%
+      c("~", "(", "+", "-", "*", ":", "/") &&
+      any(vapply(as.list(e)[-1L], hasBarTerm, NA))
 }
 
 ## Stops for a formula of a call without data that has a '.', or an offset
