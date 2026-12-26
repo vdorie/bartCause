@@ -1263,6 +1263,7 @@ test_that("a term that indexes the caller's variable by the data's rows needs th
         head(o, length(x1)),
         ifelse(x1 > 0, o, 0),
         k * o + x1,
+        vapply(seq_along(x1), function(i) o[i] + x1[i], 0),
         x1 - mean(o)
       )) {
         info <- paste(argument, deparse(bartcOf), deparse(value))

@@ -650,13 +650,15 @@ boundFrom <- function(expr, from, own, call, env) {
 
 ## The variables that 'expr', an equation, reads which are not in 'data' but the
 ## caller's, with one value for each of its rows. A part of one that is taken by
-## no column is a term by itself, and what a function written out in it names is
-## its own.
+## no column, and by no index of a function there, is a term by itself, and what a
+## function written out in it names is its own.
 variablesBeside <- function(expr, data, env) {
   found <- character()
   mapTerms(expr, function(e, hidden, mode) {
     if (
-      mode == "any" && isPart(e) && !any(all.vars(e) %in% c(names(data), "."))
+      mode == "any" &&
+        isPart(e) &&
+        !any(all.vars(e) %in% c(names(data), ".", hidden))
     ) {
       return(e)
     }
