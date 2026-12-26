@@ -1263,8 +1263,7 @@ test_that("a term that indexes the caller's variable by the data's rows needs th
         head(o, length(x1)),
         ifelse(x1 > 0, o, 0),
         k * o + x1,
-        vapply(seq_along(x1), function(i) o[i] + x1[i], 0),
-        x1 - mean(o)
+        vapply(seq_along(x1), function(i) o[i] + x1[i], 0)
       )) {
         info <- paste(argument, deparse(bartcOf), deparse(value))
         fit <- fitOf(bartcOf, argument, value, quote(handData))
@@ -1361,6 +1360,35 @@ test_that("a term with a function written out in it is put on the rows of the fi
       expect_by_hand(expr, byHand)
     }
   }
+  ## a name that a function assigns is its own, whatever the caller has of it
+  a <- b <- lm(y ~ x1, handData)
+  data$t <- whole$t <- data$x1 + 1
+  term <- quote(vapply(
+    x1,
+    function(a) {
+      b <- a
+      b + 1
+    },
+    0
+  ))
+  for (bartcOf in alist(bartc, forward)) {
+    for (expr in rows) {
+      for (argument in c("offset.rsp", "group.by")) {
+        expr[[1L]] <- bartcOf
+        byHand <- expr
+        byHand[[1L]] <- quote(bartc)
+        expr[[argument]] <- bquote(z * .(term))
+        byHand[[argument]] <- quote(z * t)
+        if (argument == "group.by") {
+          expr[[argument]] <- bquote(.(term) > 1)
+          byHand[[argument]] <- quote(t > 1)
+          expr$use.ranef <- byHand$use.ranef <- FALSE
+        }
+        expect_by_hand(expr, byHand)
+        expr[[argument]] <- NULL
+      }
+    }
+  }
   ## a treatment written so is the one in an offset
   expr <- quote(bartc(
     y,
@@ -1376,89 +1404,315 @@ test_that("a term with a function written out in it is put on the rows of the fi
   expect_equal(of, v)
 })
 
-test_that("a variable that the data index is a table, however long it is", {
-  data <- handData
+test_that("each form of a term that reads the caller's variables is fit and predicted as by hand", {
+  ## one row for each state, so that the tables are as long as the data
+  n <- 50L
   set.seed(4)
-  data$id <- sample(handN)
-  data$state <- sprintf("s%02d", data$id)
-  num <- rnorm(handN)
-  pop <- setNames(num, sprintf("s%02d", seq_len(handN)))
+  complete <- data.frame(x1 = rnorm(n), x2 = rnorm(n), z = rep_len(0:1, n))
+  complete$y <- complete$x1 + complete$z + rnorm(n)
+  complete$id <- sample(n)
+  complete$state <- state.abb[complete$id]
+  complete$fst <- factor(complete$state)
+  complete$letter <- substr(complete$state, 1L, 1L)
+  data <- complete
   data$x2[c(4L, 9L)] <- NA
-  whole <- cbind(data, t = num[data$id], num = num, pop = num)
-  complete <- transform(data, x2 = handData$x2)
-  completeWhole <- transform(whole, x2 = handData$x2)
+
+  ## tables, which new rows do not need
+  abb <- state.abb
+  area <- log(state.area)
+  region <- state.region
+  num <- rnorm(n)
+  pop <- setNames(rnorm(n), state.abb)
+  M <- cbind(a = rnorm(n), b = num)
+  rownames(M) <- state.abb
+  tabl <- data.frame(abb = abb, area = area)
+  rate <- setNames(rnorm(26L), LETTERS)
+  same <- list(num = num)
+  model <- lm(y ~ x2, complete)
+  k <- 2
+  ## and what has a value for each row, some of it repeated
+  v <- rnorm(n)
+  one <- rep(1.5, n)
+  block <- rep(0:1, each = n / 2)
+  rates <- list(v = v, one = one, block = block)
+  nest <- list(a = list(v = v))
+  around <- list2env(list(v = v, block = block))
+  across <- rbind(a = v)
+  objects <- new.env()
+  Held <- methods::setClass(
+    "Held",
+    methods::representation(value = "numeric"),
+    where = objects
+  )
+  object <- Held(value = v)
+
+  isTable <- alist(
+    area[match(state, abb)],
+    log(state.area)[match(state, state.abb)],
+    state.area[match(state, state.abb)] / 1e5,
+    pop[match(state, names(pop))],
+    pop[match(state, abb)],
+    region[match(state, abb)],
+    tabl$area[match(state, tabl$abb)],
+    sapply(state, function(s) area[abb == s]),
+    vapply(id, function(i) num[i], 0),
+    pop[state],
+    unname(pop[state]),
+    pop[as.character(fst)],
+    rate[letter],
+    num[id],
+    num[51 - id],
+    num[id] * x1,
+    num[match(num[id], num)],
+    M[id, 1],
+    M[state, "b"],
+    M[cbind(id, 2)],
+    same$num[id],
+    x1 - mean(v),
+    one[id] * x1,
+    coef(model)[2] * x1,
+    sapply(x1, function(v) v + 1)
+  )
+  ## each with what it is by hand; 't' and 'tOfPop' are num[id] and pop[state]
+  isRead <- list(
+    alist(v[seq_along(x1)], v),
+    alist(rep_len(v, length(x1)), v),
+    alist(head(v, length(x1)), v),
+    alist(ifelse(x1 > 0, v[seq_along(x1)], 0), ifelse(x1 > 0, v, 0)),
+    alist(vapply(seq_along(x1), function(i) v[i] + x1[i], 0), v + x1),
+    alist(k * v + x1, 2 * v + x1),
+    alist(one[seq_along(x1)] * x1, one * x1),
+    alist(block[seq_along(x1)], block),
+    alist(num + num[id], num + t),
+    alist(pop + pop[state], pop + tOfPop),
+    alist(v[seq_along(x1)] + num[id], v + t),
+    alist(num[id] + num[seq_along(x1)], t + num),
+    alist(one + one[id], one + 1.5)
+  )
+  isHeld <- list(
+    alist(rates$v[seq_along(x1)], v),
+    alist(rates$one[seq_along(x1)] * x1, one * x1),
+    alist(rates$block[seq_along(x1)], block),
+    alist(ifelse(x1 > 0, nest$a$v, 0), ifelse(x1 > 0, v, 0)),
+    alist(ifelse(x1 > 0, around$v, 0), ifelse(x1 > 0, v, 0)),
+    alist(ifelse(x1 > 0, around$block, 0), ifelse(x1 > 0, block, 0)),
+    alist(ifelse(x1 > 0, across["a", ], 0), ifelse(x1 > 0, v, 0)),
+    alist(object@value[seq_along(x1)], v),
+    alist(mapply(function(a, b) a + b, x1, rates$v), x1 + v),
+    alist(sapply(rates$v[seq_along(x1)], function(p) p), v)
+  )
+  terms <- c(
+    lapply(isTable, function(term) {
+      list(term = term, value = eval(term, complete), needs = "none")
+    }),
+    lapply(isRead, function(of) {
+      list(term = of[[1L]], hand = of[[2L]], needs = "column")
+    }),
+    lapply(isHeld, function(of) {
+      list(term = of[[1L]], hand = of[[2L]], needs = "refit")
+    })
+  )
+
   forward <- function(...) {
-    num <- pop <- 100 + seq_len(handN)
+    abb <- area <- num <- pop <- M <- v <- one <- block <- rates <- NULL
     bartc(...)
   }
   reorder <- function(object, ...) {
     object[rev(which(stats::complete.cases(object))), , drop = FALSE]
   }
-  new <- completeWhole[c(60:31, 1:30), ]
-  row.names(new) <- NULL
-  new$num <- new$pop <- rev(num) + 1
-  lacking <- new[names(data)]
-  predicted <- function(fit, new) as.vector(predict(fit, new, type = "mu.1"))
-  ## each with what it is by hand, and whether it needs a column too
-  terms <- list(
-    alist(num[id], t, FALSE),
-    alist(pop[state], t, FALSE),
-    alist(num + num[id], num + t, TRUE),
-    alist(pop + pop[state], pop + t, TRUE),
-    alist(num[id] + num[seq_along(x1)], t + num, TRUE)
-  )
-  callOf <- function(bartcOf, argument, term, data) {
+  fitOf <- function(bartcOf, argument, term, data, na.action) {
     expr <- quote(bartc(y, z, x1 + x2, keepTrees = TRUE))
     expr[[1L]] <- bartcOf
-    expr$data <- data
     if (argument == "confounders") {
-      expr[[4L]] <- bquote(x1 + x2 + I(.(term)))
+      ## arithmetic is a term of its own in I()
+      if (is.call(term) && deparse(term[[1L]]) %in% c("+", "-", "*", "/")) {
+        term <- call("I", term)
+      }
+      expr[[4L]] <- bquote(x1 + x2 + .(term))
     } else {
       expr[[argument]] <- term
     }
-    expr
+    expr$data <- data
+    expr$na.action <- na.action
+    tryCatch(handFit(expr, parent.frame()), error = conditionMessage)
   }
-  for (argument in c("confounders", "offset.rsp")) {
-    for (term in terms) {
-      for (bartcOf in alist(bartc, forward)) {
-        info <- paste(argument, deparse(term[[1L]]), deparse(bartcOf))
-        fit <- handFit(callOf(bartcOf, argument, term[[1L]], quote(complete)))
-        byHand <- handFit(callOf(
+  predicted <- function(fit, new) {
+    tryCatch(
+      as.vector(predict(fit, new, type = "mu.1")),
+      error = conditionMessage
+    )
+  }
+  rows <- c(3L, 30L, 12L, 41L, 8L, 22L, 17L)
+  new <- complete[rows, ]
+  for (of in terms) {
+    ## new rows have other values than those that were fit
+    beside <- data.frame(v = v, one = one, block = block, num = num, pop = pop)
+    besideNew <- data.frame(
+      v = v[rows] + 1,
+      one = 2,
+      block = 1 - block[rows],
+      num = num[rows] - 1,
+      pop = pop[rows] + 2
+    )
+    valueOn <- function(data, beside, rows) {
+      if (of$needs == "none") {
+        return(
+          if (is.factor(of$value)) of$value[rows] else unname(of$value[rows])
+        )
+      }
+      looked <- list(t = num[data$id], tOfPop = unname(pop[data$id]))
+      eval(of$hand, c(data, beside, looked))
+    }
+    value <- valueOn(complete, beside, seq_len(n))
+    whole <- cbind(data, value = value)
+    completeWhole <- cbind(complete, value = value)
+    newWhole <- cbind(new, value = valueOn(new, besideNew, rows))
+    actions <- alist(na.fail, na.omit, reorder)
+    actions <- actions[c(TRUE, TRUE, of$needs == "column")]
+    for (argument in c("confounders", if (is.numeric(value)) "offset.rsp")) {
+      for (na.action in actions) {
+        isWhole <- identical(na.action, quote(na.fail))
+        byHand <- fitOf(
           quote(bartc),
           argument,
-          term[[2L]],
-          quote(completeWhole)
-        ))
-        expect_equal(handDraws(fit), handDraws(byHand), info = info)
-        for (rows in list(1:60, 1:7)) {
-          is <- predicted(byHand, new[rows, ])
-          expect_equal(predicted(fit, new[rows, ]), is, info = info)
-          if (term[[3L]]) {
-            expect_error(
-              predicted(fit, lacking[rows, ]),
+          quote(value),
+          if (isWhole) quote(completeWhole) else quote(whole),
+          na.action
+        )
+        for (bartcOf in alist(bartc, forward)) {
+          info <- paste(
+            c(argument, na.action, bartcOf, of$term),
+            collapse = " "
+          )
+          fit <- fitOf(
+            bartcOf,
+            argument,
+            of$term,
+            if (isWhole) quote(complete) else quote(data),
+            na.action
+          )
+          if (is.character(fit)) {
+            fail(paste(info, fit))
+            next
+          }
+          expect_equal(handDraws(fit), handDraws(byHand), info = info)
+          is <- predicted(byHand, newWhole)
+          if (of$needs == "none") {
+            expect_equal(predicted(fit, new), is, info = info)
+          } else {
+            expect_match(
+              predicted(fit, new),
               "has no value for the rows of 'newdata'",
               info = info
             )
-          } else {
-            expect_equal(predicted(fit, lacking[rows, ]), is, info = info)
           }
-        }
-        for (na.action in alist(na.omit, reorder)) {
-          expr <- callOf(bartcOf, argument, term[[1L]], quote(data))
-          byHandOf <- callOf(quote(bartc), argument, term[[2L]], quote(whole))
-          expr$na.action <- byHandOf$na.action <- na.action
-          expect_by_hand(expr, byHandOf)
+          if (of$needs == "column") {
+            asked <- intersect(names(besideNew), all.vars(of$hand))
+            newRows <- cbind(new, besideNew[asked])
+            expect_equal(predicted(fit, newRows), is, info = info)
+          }
         }
       }
     }
   }
 })
 
-test_that("values that repeat do not make a table of a variable", {
-  roles <- function(expr, data, env) {
-    is <- variableRoles(expr, data, env)
-    list(is$beside, unique(vapply(is$tables, tableName, "")))
+test_that("a table or a number is read from new rows that have a column of its name", {
+  n <- 50L
+  set.seed(4)
+  data <- data.frame(x1 = rnorm(n), x2 = rnorm(n), z = rep_len(0:1, n))
+  data$y <- data$x1 + data$z + rnorm(n)
+  data$id <- sample(n)
+  data$state <- state.abb[data$id]
+  num <- rnorm(n)
+  v <- rnorm(n)
+  abb <- state.abb
+  area <- log(state.area)
+  tabl <- list(area = area)
+  k <- 2
+  forward <- function(...) {
+    num <- v <- abb <- area <- tabl <- k <- NULL
+    bartc(...)
   }
+  new <- data[n:1, ]
+  row.names(new) <- NULL
+  other <- new
+  other$num <- rev(num) + 1
+  other$v <- v + 1
+  other$area <- area / 2
+  other$k <- 3
+  terms <- alist(
+    num[id],
+    x1 - mean(v),
+    k * x1,
+    area[match(state, abb)],
+    tabl$area[id] + num[id],
+    sapply(state, function(s) area[abb == s]),
+    vapply(id, function(i) num[i], 0)
+  )
+  predicted <- function(fit, new) as.vector(predict(fit, new, type = "mu.1"))
+  for (term in terms) {
+    valueOn <- function(rows) unname(eval(term, rows, environment(forward)))
+    whole <- cbind(data, value = valueOn(data))
+    ## a confounder that is no column is the fits' own to read
+    isColumn <- as.character(term[[1L]]) %in% c("sapply", "vapply")
+    for (argument in c("offset.rsp", if (isColumn) "confounders")) {
+      callOf <- function(bartcOf, term, data) {
+        expr <- quote(bartc(y, z, x1 + x2, keepTrees = TRUE))
+        expr[[1L]] <- bartcOf
+        expr$data <- data
+        if (argument == "confounders") {
+          expr[[4L]] <- bquote(x1 + x2 + .(term))
+        } else {
+          expr[[argument]] <- term
+        }
+        expr
+      }
+      byHand <- handFit(callOf(quote(bartc), quote(value), quote(whole)))
+      for (bartcOf in alist(bartc, forward)) {
+        info <- paste(c(argument, bartcOf, term), collapse = " ")
+        fit <- handFit(callOf(bartcOf, term, quote(data)))
+        expect_equal(handDraws(fit), handDraws(byHand), info = info)
+        for (rows in list(new, other)) {
+          expect_equal(
+            predicted(fit, rows),
+            predicted(byHand, cbind(rows, value = valueOn(rows))),
+            info = info
+          )
+        }
+      }
+    }
+  }
+  ## and what has to be in them, where the offset assigns or is handed on whole
+  for (term in alist(
+    {
+      v <- 2 * v
+      v + x1
+    },
+    matrix(v) * k
+  )) {
+    whole <- cbind(data, value = as.vector(eval(term, data, new.env())))
+    byHand <- handFit(quote(
+      bartc(y, z, x1, data = whole, offset.rsp = value, keepTrees = TRUE)
+    ))
+    rows <- cbind(other, value = as.vector(eval(term, other)))
+    for (bartcOf in alist(bartc, forward)) {
+      expr <- quote(bartc(y, z, x1, data = data, keepTrees = TRUE))
+      expr[[1L]] <- bartcOf
+      expr$offset.rsp <- term
+      fit <- handFit(expr)
+      expect_equal(handDraws(fit), handDraws(byHand))
+      expect_equal(predicted(fit, other), predicted(byHand, rows))
+      expect_error(
+        predicted(fit, new),
+        "'offset.rsp' has no value for the rows of 'newdata', which lacks 'v'",
+        fixed = TRUE
+      )
+    }
+  }
+})
+
+test_that("values that repeat do not make a table of a variable", {
   for (n in c(2:7, 60L)) {
     set.seed(n)
     data <- data.frame(x = rnorm(n), id = sample(n))
@@ -1473,19 +1727,17 @@ test_that("values that repeat do not make a table of a variable", {
     )) {
       env <- environment()
       info <- paste(n, paste(head(v), collapse = " "))
-      expect_identical(
-        roles(quote(v[id]), data, env),
-        list(character(), "v"),
-        info = info
-      )
+      is <- variableRoles(quote(v[id]), data, env)
+      expect_identical(is$beside, character(), info = info)
+      expect_identical(is$tables, "v", info = info)
       for (expr in alist(
         v[seq_along(x)],
         v[rev(seq_along(x))],
-        ifelse(x > 0, v[seq_along(x)], 0)
+        ifelse(x > -Inf, v[seq_along(x)], 0)
       )) {
-        is <- roles(expr, data, env)
-        expect_identical(is[[1L]], "v", info = info)
-        expect_length(is[[2L]], 0L)
+        is <- variableRoles(expr, data, env)
+        expect_identical(is$beside, "v", info = paste(info, deparse(expr)))
+        expect_length(is$tables, 0L)
       }
     }
   }

@@ -267,11 +267,15 @@ resolveForwardedDots <- function(
     }
     if (length(assigned) > 0L) {
       promise <- NULL
-      ## an argument that was not given is there, and has no value to start from
+      ## one that is assigned first starts from no value, and an argument that was
+      ## not given is there and has none
+      first <- namesReadFirst(expr)
       isThere <- vapply(
         assigned,
         function(name) {
-          !is.null(tryCatch(get0(name, writer), error = function(e) NULL))
+          name %in%
+            first &&
+            !is.null(tryCatch(get0(name, writer), error = function(e) NULL))
         },
         NA
       )
