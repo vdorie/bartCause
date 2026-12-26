@@ -379,53 +379,56 @@ offsetRecord <- function(expr, treatment, columns, env, n, data, z) {
     swap <- list(from = treatment$expr, to = as.name(name))
     written <- swapTerms(expr, list(swap))
   }
-  ## whether it has 'n' values for a row less of 'data', too
-  isOfRows <- function(expr, data) {
-    n > 1L &&
-      isOfRowsFit(
-        n,
-        if (is.null(treatment)) {
-          eval(expr, data[-n, , drop = FALSE], env)
-        } else {
-          evalOffset(expr, treatment$expr, z[-n], data[-n, , drop = FALSE], env)
-        }
-      )
-  }
   if (!is.data.frame(data)) {
     data <- as.data.frame(matrix(0, n, 0L))
   }
-  isHeld <- isOfRows(expr, data)
-  beside <- NULL
-  if (isHeld) {
-    ## new rows have it by the name it was written with
-    beside <- variablesBeside(written, data, env)
-    generated <- get0("generated names", env)
-    generated <- generated[intersect(beside, names(generated))]
-    expr <- do.call(substitute, list(expr, lapply(generated, `[[`, "expr")))
-    read <- lapply(beside, function(name) {
-      of <- generated[[name]]
-      if (is.null(of)) {
-        of <- list(expr = as.name(name), from = env)
-      }
-      names <- all.vars(of$expr)
-      lapply(structure(names, names = names), get0, of$from)
+  if (!is.null(name)) {
+    data[[name]] <- z
+  }
+  beside <- if (n > 1L) variablesBeside(written, data, env)
+  ## new rows have it by the name it was written with, and not a value made of it
+  generated <- get0("generated names", env)
+  generated <- generated[intersect(all.vars(written), names(generated))]
+  ofRows <- asGiven <- list()
+  for (name in names(generated)) {
+    of <- generated[[name]]
+    names <- setdiff(all.vars(of$expr), names(data))
+    read <- lapply(structure(names, names = names), function(name) {
+      tryCatch(get0(name, of$from), error = function(e) NULL)
     })
-    ## one that is not there is an element of what a function reads it in
-    read <- Filter(Negate(is.null), unlist(read, recursive = FALSE))
-    if (!all(vapply(read, function(x) NROW(x) %in% c(1L, n), NA))) {
+    isOfRows <- vapply(
+      read,
+      function(x) (is.atomic(x) || is.data.frame(x)) && NROW(x) == n,
+      NA
+    )
+    if (n == 1L || !any(isOfRows) && name %not_in% beside) {
+      next
+    }
+    isLarge <- vapply(read, sizeOf, 0) >= n
+    if (!any(isOfRows) || any(isLarge & !isOfRows)) {
       return(list())
     }
-    beside <- unique(names(read))
-    data[beside] <- read[beside]
-    if (length(beside) == 0L || isOfRows(expr, data)) {
-      return(list())
-    }
+    ofRows[names(read)[isOfRows]] <- read[isOfRows]
+    ## one number is not to be found by its name, which can be another's
+    asGiven[[name]] <- do.call(
+      substitute,
+      list(of$expr, Filter(Negate(is.null), read[!isOfRows]))
+    )
+  }
+  expr <- do.call(substitute, list(expr, asGiven))
+  written <- do.call(substitute, list(written, asGiven))
+  beside <- setdiff(beside, names(asGiven))
+  data[names(ofRows)] <- ofRows
+  data[beside] <- mget(beside, env, inherits = TRUE)
+  beside <- union(beside, names(ofRows))
+  if (holdsRows(written, as.list(data), env, n)) {
+    return(list())
   }
   list(
     expr = expr,
     treatment = treatment,
     columns = c(columnsRead(written, columns), beside),
-    isBeside = isHeld,
+    isBeside = length(beside) > 0L,
     env = env
   )
 }

@@ -1189,3 +1189,141 @@ test_that("an offset that draws random numbers has one value for each row at bot
     expect_by_hand(forwarded, direct)
   }
 })
+
+test_that("a term that indexes the caller's variable by the data's rows needs that variable's rows", {
+  data <- handData
+  v <- handBeside$v
+  o <- handBeside$o
+  k <- 2
+  rates <- list(v = v, o = o, k = 2)
+  nest <- list(a = list(o = o))
+  around <- new.env()
+  around$o <- o
+  across <- rbind(a = o)
+  pick <- function(x) o[seq_along(x)]
+  model <- lm(y ~ x2, handData)
+  forward <- function(...) {
+    v <- o <- 100 + seq_len(handN)
+    k <- 9
+    bartc(...)
+  }
+  ## rows that are left out are left out of it, at the other treatment too
+  data$x2[c(4L, 9L)] <- NA
+  whole <- handWhole
+  whole$x2 <- data$x2
+  for (term in alist(
+    v[seq_along(x1)],
+    rep_len(v, length(x1)),
+    rates$v[seq_along(x1)],
+    I(v[seq_along(x1)] * z)
+  )) {
+    byHand <- quote(bartc(y, z, x1 + x2 + v, data = whole, na.action = na.omit))
+    if ("z" %in% all.vars(term)) {
+      byHand[[4L]] <- quote(x1 + x2 + I(v * z))
+    }
+    for (bartcOf in alist(bartc, forward)) {
+      expr <- byHand
+      expr[[1L]] <- bartcOf
+      expr[[4L]] <- bquote(x1 + x2 + .(term))
+      expr$data <- quote(data)
+      expect_by_hand(expr, byHand)
+    }
+  }
+  expect_error(
+    handFit(quote(
+      bartc(y, z, x1 + x2 + I(rates$v[seq_along(x1)] * z), data = data)
+    )),
+    "reads the treatment and a value that is not a column of 'data'",
+    fixed = TRUE
+  )
+
+  new <- handWhole[c(31:60, 1:30), ]
+  new$o <- new$o + 1
+  new$v <- new$v + 1
+  row.names(new) <- NULL
+  predicted <- function(fit, new) as.vector(predict(fit, new, type = "mu.1"))
+  fitOf <- function(bartcOf, argument, value, data) {
+    expr <- quote(bartc(y, z, x1, data = data, keepTrees = TRUE))
+    expr[[1L]] <- bartcOf
+    expr$data <- data
+    expr[[argument]] <- if (argument == "confounders") {
+      expr[[4L]] <- NULL
+      bquote(x1 + I(.(value)))
+    } else {
+      value
+    }
+    handFit(expr, parent.frame())
+  }
+  lacking <- names(new) %not_in% c("v", "o")
+  for (argument in c("offset.rsp", "confounders")) {
+    for (bartcOf in alist(bartc, forward)) {
+      ## a variable is read from new rows
+      for (value in alist(
+        o[seq_along(x1)],
+        head(o, length(x1)),
+        ifelse(x1 > 0, o, 0),
+        k * o + x1,
+        x1 - mean(o)
+      )) {
+        info <- paste(argument, deparse(bartcOf), deparse(value))
+        fit <- fitOf(bartcOf, argument, value, quote(handData))
+        byHand <- fitOf(quote(bartc), argument, value, quote(handWhole))
+        expect_equal(handDraws(fit), handDraws(byHand), info = info)
+        for (rows in list(1:60, 1:7)) {
+          expect_equal(
+            predicted(fit, new[rows, ]),
+            predicted(byHand, new[rows, ]),
+            info = info
+          )
+          expect_error(
+            predicted(fit, new[rows, lacking]),
+            "has no value for the rows of 'newdata'",
+            info = info
+          )
+        }
+      }
+      ## what else holds the rows that were fit is on no other
+      for (value in alist(
+        rates$o[seq_along(x1)],
+        ifelse(x1 > 0, nest$a$o, 0),
+        ifelse(x1 > 0, around$o, 0),
+        ifelse(x1 > 0, across["a", ], 0),
+        pick(x1)
+      )) {
+        fit <- fitOf(bartcOf, argument, value, quote(handData))
+        expect_error(
+          predicted(fit, new),
+          "has no value for the rows of 'newdata'",
+          info = paste(argument, deparse(bartcOf), deparse(value))
+        )
+      }
+      ## and what holds none is
+      for (value in alist(
+        cumsum(x1) * k,
+        (x1 - mean(x1)) * coef(model)[2L],
+        rates$k * x1
+      )) {
+        fit <- fitOf(bartcOf, argument, value, quote(handData))
+        expect_length(predicted(fit, new[lacking]), 6L * handN)
+      }
+    }
+  }
+})
+
+test_that("an argument that was not given can be assigned in what is handed on", {
+  forward <- function(...) bartc(...)
+  scaled <- function(by) {
+    handFit(quote(forward(
+      y,
+      z,
+      x1,
+      data = handData,
+      offset.rsp = {
+        by <- 2
+        by * x1
+      }
+    )))
+  }
+  byHand <- quote(bartc(y, z, x1, data = handData, offset.rsp = 2 * x1))
+  expect_equal(handDraws(scaled()), handDraws(handFit(byHand)))
+})

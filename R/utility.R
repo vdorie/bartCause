@@ -267,7 +267,14 @@ resolveForwardedDots <- function(
     }
     if (length(assigned) > 0L) {
       promise <- NULL
-      isThere <- vapply(assigned, exists, NA, writer)
+      ## an argument that was not given is there, and has no value to start from
+      isThere <- vapply(
+        assigned,
+        function(name) {
+          !is.null(tryCatch(get0(name, writer), error = function(e) NULL))
+        },
+        NA
+      )
       own <- c(own, assigned)
     }
     names <- list()

@@ -786,10 +786,7 @@ withChangedVariables <- function(
       !isTreatment[i] &&
         is.language(expr) &&
         !(is.data.frame(data) &&
-          isOfRowsFit(
-            length(from),
-            eval(expr, newData[-length(from), , drop = FALSE], env)
-          ))
+          holdsRows(expr, newData, env, length(from)))
     ) {
       read[[name]] <- stats::makepredictcall(values[[i]], expr)
     }
