@@ -112,42 +112,27 @@ jobs:
           use-public-rspm: true
 
       # TEMPORARY, until dbarts 1.0-0 reaches CRAN: this package Imports
-      # dbarts (>= 1.0-0), which CRAN does not yet carry, so the dependency
-      # resolver below would install 0.9-x and fail the version requirement.
-      # Install dbarts from its main branch first; the resolver then sees a
-      # satisfied dependency and leaves it alone. DELETE this step when
-      # dbarts 1.0-0 is on CRAN.
-      - name: Install dbarts from its main branch
-        shell: Rscript {0}
-        run: |
-          install.packages("remotes", repos = "https://cloud.r-project.org")
-          remotes::install_github("vdorie/dbarts@main", upgrade = "never")
-
-      # One Ubuntu leg only: stan4bart builds from source in tens of minutes.
-      # CRAN does not carry the stan4bart that Suggests asks for (>= 0.0-14),
-      # so the solver below could not resolve it; install it from its main
-      # branch, built against the dbarts installed above, before the solve
-      # (TEMPORARY, deleted with the dbarts step when both reach CRAN).
-      - name: Install stan4bart from its main branch
-        if: matrix.config.stan4bart
-        shell: Rscript {0}
-        run: remotes::install_github("vdorie/stan4bart@main", upgrade = "never")
-
-      # A leg without stan4bart solves the hard dependencies only, and names
-      # the other Suggests the tests use; with stan4bart installed, the solve
-      # takes every dependency.
+      # dbarts (>= 1.0-0), which CRAN does not yet carry, so the solve takes
+      # dbarts from its main branch. It is named here and not installed in an
+      # earlier step, since the restored dependency cache would replace that
+      # install with an older build. DELETE the github:: refs, and remotes,
+      # when the releases are on CRAN.
+      # CRAN does not carry the stan4bart that Suggests asks for either
+      # (>= 0.0-14). A leg without stan4bart solves the hard dependencies only,
+      # and names the other Suggests the tests use; one Ubuntu leg takes
+      # stan4bart from its main branch too, and solves every dependency.
       - uses: r-lib/actions/setup-r-dependencies@v2
         timeout-minutes: 30
         with:
           dependencies: ${{ matrix.config.stan4bart && '"all"' || '"hard"' }}
-          extra-packages: any::rcmdcheck, any::testthat, any::lme4, any::rpart, any::tmle
+          extra-packages: >-
+            any::rcmdcheck, any::testthat, any::lme4, any::rpart, any::tmle,
+            any::remotes, github::vdorie/dbarts@main${{ matrix.config.stan4bart && ', github::vdorie/stan4bart@main' || '' }}
           needs: check
 
-      # TEMPORARY, deleted with the install steps above. pak's package cache is
-      # keyed by version, not commit, and the development version never bumps
-      # 1.0-0: a cached dbarts built from an older branch tip counts as "the
-      # latest build" and silently replaces the fresh install above. Put the
-      # branch build back whenever the shas disagree.
+      # TEMPORARY, deleted with the github:: ref above. The development version
+      # never bumps 1.0-0, so only the commit tells an old build from a new one:
+      # this puts the branch tip back if the library holds another commit.
       - name: Reinstall dbarts if the dependency cache replaced it
         shell: Rscript {0}
         run: |
@@ -168,10 +153,11 @@ jobs:
             cat("dbarts already at branch tip", tip, "\n")
           }
 
-      # The same cache replaces stan4bart, whose development version does not
-      # bump either: a build from before a dbarts change then runs against
-      # today's dbarts. Runs after the dbarts step, so that it builds against
-      # the dbarts the tests load.
+      # The same for stan4bart, whose development version does not bump
+      # either. The solve also keeps a cached stan4bart of the right commit
+      # that was built against an older dbarts, so one that no longer loads is
+      # built again. Runs after the dbarts step, so that it builds against the
+      # dbarts the tests load.
       - name: Reinstall stan4bart if the dependency cache replaced it
         if: matrix.config.stan4bart
         shell: Rscript {0}
@@ -184,9 +170,10 @@ jobs:
           if (!nzchar(tip)) {
             cat("could not read the branch tip; keeping installed stan4bart",
                 if (is.null(installed)) "<none>" else installed, "\n")
-          } else if (!identical(installed, tip)) {
+          } else if (!identical(installed, tip) ||
+                     !requireNamespace("stan4bart", quietly = TRUE)) {
             cat("installed stan4bart", if (is.null(installed)) "<none>" else installed,
-                "is not branch tip", tip, "- reinstalling\n")
+                "is not branch tip", tip, "or does not load - reinstalling\n")
             remotes::install_github("vdorie/stan4bart@main", upgrade = "never",
                                     force = TRUE)
           } else {

@@ -60,21 +60,16 @@ jobs:
         with:
           use-public-rspm: true
 
-      # TEMPORARY, until dbarts 1.0-0 reaches CRAN: see check-standard.yaml.
-      # lintr's object_usage linter needs the package's imports installed.
-      - name: Install dbarts from its main branch
-        shell: Rscript {0}
-        run: |
-          install.packages("remotes", repos = "https://cloud.r-project.org")
-          remotes::install_github("vdorie/dbarts@main", upgrade = "never")
-
       - uses: r-lib/actions/setup-r-dependencies@v2
         timeout-minutes: 15
         with:
           # hard dependencies only: Suggests includes stan4bart (>= 0.0-14),
           # which CRAN does not carry yet
           dependencies: '"hard"'
-          extra-packages: any::lintr, local::.
+          # lintr's object_usage linter needs the package's imports installed.
+          # TEMPORARY: dbarts from its main branch until 1.0-0 is on CRAN; see
+          # check-standard.yaml
+          extra-packages: any::lintr, local::., any::remotes, github::vdorie/dbarts@main
           needs: lint
 
       - name: Reinstall dbarts if the dependency cache replaced it
