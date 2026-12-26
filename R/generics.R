@@ -524,7 +524,7 @@ predict.bartcFit <-
                 call. = FALSE
               )
             }
-            x.new.g[[names(object$fit.trt@flist)]] <- group.by
+            x.new.g[[groupByName(object$fit.trt)]] <- group.by
             p.score <- predictGLMScores(
               object$fit.trt,
               x.new.g,
@@ -572,7 +572,7 @@ predict.bartcFit <-
           # random-effect term when it is modeled, and by the one design column
           # the new data does not carry when it is not
           if (use.ranef) {
-            x.new.trt[[names(object$fit.trt$reTrms$flist)[1L]]] <- group.by
+            x.new.trt[[groupByName(object$fit.trt)]] <- group.by
           } else {
             varNames <- attr(object$fit.trt$fit$data@x, "term.labels")
             x.new.trt[[groupTerm(varNames)]] <- group.by
@@ -632,7 +632,7 @@ predict.bartcFit <-
     if (!is.null(object$group.by)) {
       x.new.g <- x.new
       if (use.ranef) {
-        x.new.g[[names(object$fit.rsp$reTrms$flist)[1L]]] <- group.by
+        x.new.g[[groupByName(object$fit.rsp)]] <- group.by
       } else {
         varNames <- attr(trees$data@x, "term.labels")
         x.new.g[[groupTerm(varNames)]] <- group.by

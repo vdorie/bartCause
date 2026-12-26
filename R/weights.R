@@ -860,6 +860,15 @@ fittedGroupLevels <- function(fit) {
   unlist(lapply(fit$reTrms$flist, levels), use.names = FALSE)
 }
 
+## The name of group.by's factor in a fit that gives it a varying intercept:
+## that of the equation's last term, where addGroupTerm puts it. A fit lists its
+## factors by their number of groups, so place in that list says nothing.
+groupByName <- function(fit) {
+  equation <- formula(fit)
+  term <- equation[[length(equation)]][[3L]]
+  as.character(term[[2L]][[3L]])
+}
+
 ## The parametric equation 'expr' as the fits read it (equationOf)
 parametricEquation <- function(expr, data, env) {
   if (is.null(expr)) {
