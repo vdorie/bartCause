@@ -626,7 +626,7 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   \code{\link{lm}}. It must return a data frame with the columns it is given.
 
   Something the function is not given, such as scores that are not used in the
-  fit or a sparse matrix, is matched to the rows returned by their row names.
+  fit, is matched to the rows returned by their row names.
   So the function should keep the row names, not put them back on rows it has
   sorted or left out, and not repeat rows. Without the names the rows are taken
   to be all of them, in order, if no value that was there has changed; otherwise
@@ -642,12 +642,18 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   one variable, and it is the values of \code{log(x)} that can be filled in.
   The weights and the offsets are columns named \code{(weights)},
   \code{(weights.rsp)}, \code{(offset.rsp)} and \code{(offset.trt)}. A matrix
-  or data frame of confounders gives one column for each of its own. An
-  \code{offset.rsp} that uses the treatment is needed at both treatments, and a
-  function gives its value at one. So a function of your own is also given the
-  variables the offset uses. If it changes one of them, both values are computed
-  from the rows it returns. The call stops if one is missing, or if the function
-  changed a value of the offset itself to something else.
+  or data frame of confounders gives one column for each of its own. A
+  function of your own is given every value of a sparse matrix, and what it returns
+  is fit. That takes the memory of ordinary columns: 8 MB for each column of
+  1,000,000 rows, and 400 MB for 100,000 rows and 500 columns. \code{na.omit},
+  \code{na.exclude} and \code{dbarts::na.keepPredictors} do not make that copy.
+
+  An \code{offset.rsp} that uses the treatment, such as \code{z * w}, is needed at
+  both treatments, and a column has its value at one. So a function of your own
+  is given the variables the offset uses, here \code{z} and \code{w}, and not the
+  offset. The offset is computed at both treatments from what the function
+  returns, and the call stops where that is missing. The same is so for a
+  confounder that uses the treatment, such as \code{I(x * z)}.
 
   \code{summary} prints the number of rows used and the number left out, and
   \code{\link[stats]{na.action}} of the fit gives which they are. R's option
