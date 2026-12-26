@@ -223,6 +223,18 @@
             to a function that forwards its \code{...} to \code{bartc} is read
             as in a direct call. It stopped with \dQuote{object of type
             'symbol' is not subsettable}.
+      \item With \code{data} a list, \code{bartc} fits what it fits with
+            \code{as.data.frame(data)}. It read \code{confounders = x1 + x2} as
+            one confounder, the sum of the two, so estimates from such calls
+            change. \code{bcf} was not affected.
+      \item \code{confounders} and \code{parametric} can be a formula with no
+            left side, as in \code{confounders = ~ x1 + x2}. It stopped with
+            \dQuote{invalid model formula}.
+      \item \code{weights} can be a matrix of one row, as a vector is after
+            \code{t()}.
+      \item \code{predict} stops where \code{newdata} lacks a confounder that
+            the fit found outside \code{data}. It used the values of the rows
+            that were fit where \code{newdata} had as many rows.
       \item \code{group.by} is looked up in \code{data} first and then where
             the call was written, as a model frame reads \code{weights}. Where a
             column and a variable of the calling frame share a name, the

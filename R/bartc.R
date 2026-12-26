@@ -102,9 +102,25 @@ bartc <- function(
   ) {
     matchedCall[["treatment"]] <- matchedCall[["treatment"]][[2L]]
   }
-  data <- if (!is.null(matchedCall[["data"]])) {
-    eval(matchedCall[["data"]], callingEnv)
+  ## a list( ) written in the call is read as its expressions, not evaluated
+  read <- withDataRead(
+    matchedCall,
+    callingEnv,
+    list(
+      args.rsp = if (!isListCall(matchedCall[["args.rsp"]])) args.rsp,
+      args.trt = if (!isListCall(matchedCall[["args.trt"]])) args.trt
+    )
+  )
+  matchedCall <- read$call
+  callingEnv <- read$env
+  data <- read$data
+  if (!isListCall(matchedCall[["args.rsp"]])) {
+    args.rsp <- read$args$args.rsp
   }
+  if (!isListCall(matchedCall[["args.trt"]])) {
+    args.trt <- read$args$args.trt
+  }
+  besideData <- read[c("beside", "columns")]
   ## a subset of NULL keeps every row, as in lm
   subsetGiven <- matchedCall[["subset"]]
   if (is.symbol(subsetGiven)) {
@@ -208,7 +224,8 @@ bartc <- function(
     read <- c(
       all.vars(matchedCall[["response"]]),
       unlist(madeOf),
-      naAnswer$columns
+      naAnswer$columns,
+      besideData$columns
     )
     treatment <- if (is.symbol(matchedCall[["treatment"]])) {
       as.character(matchedCall[["treatment"]])
@@ -295,6 +312,13 @@ bartc <- function(
   }
   if (is.null(rspWeights) && "weights.rsp" %in% names(matchedCall)) {
     matchedCall[["weights.rsp"]] <- NULL
+  }
+  ## a row of n values, as its vector
+  if (!is.null(rspWeights) && !rspWeights$isVector) {
+    name <- uniqueName("weights.rsp", matchedCall, callingEnv)
+    callingEnv <- new.env(parent = callingEnv)
+    callingEnv[[name]] <- rspWeights$full
+    matchedCall[["weights.rsp"]] <- as.symbol(name)
   }
   ## an estimand that the weights and the treatment leave no weight is refused
   ## before anything is fit; a common support rule that leaves none, after
@@ -914,6 +938,9 @@ bartc <- function(
   ## values an 'na.action' returned
   if (length(naAnswer$read) > 0L) {
     result[["readColumns"]] <- naAnswer$read
+  }
+  if (length(besideData$beside) > 0L) {
+    result[["besideData"]] <- besideData$beside
   }
   if (method.trt == "given" && !is.null(samples.p.score)) {
     result[["samples.p.score"]] <- samples.p.score

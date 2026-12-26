@@ -157,7 +157,8 @@ resolveForwardedDots <- function(
   written <- given[nzchar(names(call))]
   isRead <- isDots &
     names(call) %in% c("data", "formula", "args.rsp", "args.trt") |
-    (isDots | !is.null(formula)) & names(call) %in% readWithData
+    (isDots | !is.null(formula) | isBaseFrame(env)) &
+      names(call) %in% readWithData
   if (!any(isRead)) {
     return(list(call = call, env = env, written = written))
   }
@@ -219,43 +220,63 @@ resolveForwardedDots <- function(
       given$treatment
     }
     whole <- expr
-    if (isEquation) {
+    if (isBaseFrame(writer)) {
+      ## the X[[i]] of lapply is what lapply was given, and reads no column; an
+      ## equation among those was written where lapply was called
+      equation <- if (isEquation) equationAhead(expr, NULL, writer) else expr
+      if (identical(equation, expr)) {
+        own <- character()
+      } else {
+        expr <- equation
+        while (isBaseFrame(writer)) {
+          writer <- callerOf(writer)
+        }
+      }
+    } else if (isEquation) {
       expr <- equationAhead(expr, data, writer)
     }
+    ## what with(rates, o) names is an element of 'rates' before it is a variable
+    namesOf <- function(e) {
+      names(withSeedKept(evalAhead(e, as.list(data), writer)))
+    }
     names <- list()
-    mapTerms(expr, function(e, hidden, mode) {
-      if (!is.language(e) || is.call(e) && byName && !readsDots(e)) {
-        return(NULL)
-      }
-      if (mode == "any") {
-        reads <- all.vars(e)
-        if (
-          is.language(treatment) &&
-            identical(e, treatment) &&
-            !any(reads %in% hidden)
-        ) {
-          return(call[["treatment"]])
-        }
-        if (any(reads %in% c(own, hidden)) || readsTerm(e, treatment)) {
+    mapTerms(
+      expr,
+      function(e, hidden, mode) {
+        if (!is.language(e) || is.call(e) && byName && !readsDots(e)) {
           return(NULL)
         }
-      }
-      if (
-        is.symbol(e) &&
-          (byName || mode == "function") &&
-          isShared(e, writer, env, mode)
-      ) {
-        return(NULL)
-      }
-      if (!is.null(promise) && identical(e, whole)) {
-        return(bind(e, label, mode, writer, promise))
-      }
-      key <- paste(mode, deparse1(e))
-      if (is.null(names[[key]])) {
-        names[[key]] <<- bind(e, label, mode, writer)
-      }
-      names[[key]]
-    })
+        if (mode == "any") {
+          reads <- all.vars(e)
+          if (
+            is.language(treatment) &&
+              identical(e, treatment) &&
+              !any(reads %in% hidden)
+          ) {
+            return(call[["treatment"]])
+          }
+          if (any(reads %in% c(own, hidden)) || readsTerm(e, treatment)) {
+            return(NULL)
+          }
+        }
+        if (
+          is.symbol(e) &&
+            (byName || mode == "function") &&
+            isShared(e, writer, env, mode)
+        ) {
+          return(NULL)
+        }
+        if (!is.null(promise) && identical(e, whole)) {
+          return(bind(e, label, mode, writer, promise))
+        }
+        key <- paste(mode, deparse1(e))
+        if (is.null(names[[key]])) {
+          names[[key]] <<- bind(e, label, mode, writer)
+        }
+        names[[key]]
+      },
+      namesOf = namesOf
+    )
   }
 
   words <- c(columns, names(dbarts::dbartsPriors), names(dbarts::dbartsForests))
@@ -348,20 +369,38 @@ forwardingWriter <- function(expr, env, given) {
   if (is.na(at)) {
     return(unknownWriter())
   }
-  parent <- sys.parents()[at]
-  from <- if (parent %in% seq_len(at - 1L)) {
-    frames[[parent]]
-  } else {
-    ## the workspace, or an environment that is no running function's
-    outward <- lapply(seq_along(frames), function(n) {
-      do.call(parent.frame, list(n), envir = env)
-    })
-    isRunning <- function(e) any(vapply(frames, identical, NA, e))
-    c(Filter(Negate(isRunning), outward), globalenv())[[1L]]
-  }
-  call <- match.call(sys.function(at), sys.call(at), FALSE, from)
+  ## Recall calls the function by a call that does not have its arguments, which
+  ## are in the call of Recall itself
+  isRecalled <- at > 1L && identical(sys.function(at - 1L), Recall)
+  made <- if (isRecalled) at - 1L else at
+  from <- callerOf(frames[[made]])
+  call <- match.call(sys.function(at), sys.call(made), FALSE, from)
   index <- as.integer(substring(as.character(expr), 3L))
   forwardingWriter(call[["..."]][[index]], from, given)
+}
+
+## The environment that the running function whose frame is 'env' was called from
+callerOf <- function(env) {
+  frames <- sys.frames()
+  at <- match(TRUE, vapply(frames, identical, NA, env))
+  parent <- sys.parents()[at]
+  if (parent %in% seq_len(at - 1L)) {
+    return(frames[[parent]])
+  }
+  ## the workspace, or an environment that is no running function's
+  outward <- lapply(seq_along(frames), function(n) {
+    do.call(parent.frame, list(n), envir = env)
+  })
+  isRunning <- function(e) any(vapply(frames, identical, NA, e))
+  c(Filter(Negate(isRunning), outward), globalenv())[[1L]]
+}
+
+## Whether 'env' is the frame of a function of base R that is running, as lapply,
+## whose variables no user wrote
+isBaseFrame <- function(env) {
+  isEnclosed <- !identical(env, emptyenv()) &&
+    identical(parent.env(env), .BaseNamespaceEnv)
+  isEnclosed && any(vapply(sys.frames(), identical, NA, env))
 }
 
 ## In place of an environment that is not known: the packages' functions alone
