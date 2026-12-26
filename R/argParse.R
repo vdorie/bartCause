@@ -211,14 +211,17 @@ withDataRead <- function(call, env, args, use.ranef, seed) {
     }
   }
   if (is.null(data)) {
-    ## each equation is its value, of which x1 + x2 is a sum, evaluated once. The
-    ## variables of a formula are to be columns, of a data frame that has none.
+    ## each equation is its value, of which x1 + x2 is a sum. It is evaluated once
+    ## where it draws random numbers or another is a formula, whose variables are
+    ## to be columns, of a data frame that has none.
     env <- new.env(parent = env)
     generated <- get0("generated names", env)
     isFormula <- FALSE
+    asWritten <- list()
     overLists(function(arguments, label) {
       for (argument in c("confounders", "parametric")) {
         expr <- arguments[[argument]]
+        before <- .GlobalEnv[[".Random.seed"]]
         value <- tryCatch(eval(expr, env), error = function(e) NULL)
         if (inherits(value, "formula")) {
           refuseWithoutData(value, argument)
@@ -228,6 +231,9 @@ withDataRead <- function(call, env, args, use.ranef, seed) {
           name <- uniqueName(argument, call, env)
           generated[[name]] <<- list(expr = expr, from = parent.env(env))
           env[[name]] <- value
+          if (identical(before, .GlobalEnv[[".Random.seed"]])) {
+            asWritten[[name]] <<- expr
+          }
           arguments[[argument]] <- as.name(name)
         }
       }
@@ -237,6 +243,16 @@ withDataRead <- function(call, env, args, use.ranef, seed) {
     if (isFormula) {
       n <- NROW(evalAhead(call[["treatment"]], NULL, env))
       data <- as.data.frame(matrix(0, n, 0L))
+    } else {
+      overLists(function(arguments, label) {
+        for (argument in c("confounders", "parametric")) {
+          expr <- arguments[[argument]]
+          if (is.symbol(expr) && as.character(expr) %in% names(asWritten)) {
+            arguments[[argument]] <- asWritten[[as.character(expr)]]
+          }
+        }
+        arguments
+      })
     }
   }
   if (isListOfColumns(data) && !isMatrixOfList(call, data, env)) {

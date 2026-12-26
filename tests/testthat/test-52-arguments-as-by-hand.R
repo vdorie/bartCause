@@ -872,6 +872,14 @@ test_that("a formula without data has the terms that it has with it", {
   )
   short <- 1:7
   expect_error(handFit(quote(bartc(y, z, ~ x1 + short))), "short")
+  ## a message names what the call has
+  whole$x2[3L] <- NA
+  expect_error(
+    handFit(quote(bartc(y, z, whole$x2 + 0, na.action = na.fail))),
+    "'whole$x2 + 0' is missing in 1 row",
+    fixed = TRUE
+  )
+  whole$x2 <- x2
   expect_error(
     handFit(quote(bartc(y, z, ~ x1 + offset(v)))),
     "'confounders' has an offset() term",
