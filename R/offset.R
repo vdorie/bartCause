@@ -84,11 +84,40 @@ refuseOffsetTerm <- function(name) {
   )
 }
 
+## Whether two expressions are the same term, whatever place the parser kept for
+## the source of a function written out in one: stats::terms leaves that out
+isSameTerm <- function(a, b) {
+  identical(a, b) ||
+    is.call(a) &&
+      is.call(b) &&
+      any(c("function", "{") %in% all.names(b)) &&
+      identical(withoutSource(a), withoutSource(b))
+}
+
+withoutSource <- function(e) {
+  if (is.call(e)) {
+    if (identical(e[[1L]], quote(`function`))) {
+      e <- e[1:3]
+    }
+    for (name in c("srcref", "srcfile", "wholeSrcref")) {
+      attr(e, name) <- NULL
+    }
+  }
+  if (is.call(e) || is.pairlist(e)) {
+    for (i in seq_along(e)) {
+      if (is.call(e[[i]]) || is.pairlist(e[[i]]) && !is.null(e[[i]])) {
+        e[[i]] <- withoutSource(e[[i]])
+      }
+    }
+  }
+  e
+}
+
 ## Whether 'expr' has 'term' in it, a variable or an expression: not as the z
 ## of d$z, the name of a function called, or an argument of a function written
 ## out in it.
 readsTerm <- function(expr, term) {
-  if (identical(expr, term)) {
+  if (isSameTerm(expr, term)) {
     return(TRUE)
   }
   if (!is.call(expr)) {
@@ -385,7 +414,11 @@ offsetRecord <- function(expr, treatment, columns, env, n, data, z) {
   if (!is.null(name)) {
     data[[name]] <- z
   }
-  beside <- if (n > 1L) variablesBeside(written, data, env)
+  apart <- tablesApart(written, list(written), data, env, all = TRUE)
+  written <- apart$expr
+  env <- apart$env
+  beside <- apart$beside
+  tables <- vapply(apart$tables, tableName, "")
   ## new rows have it by the name it was written with, and not a value made of it
   generated <- get0("generated names", env)
   generated <- generated[intersect(all.vars(written), names(generated))]
@@ -401,7 +434,8 @@ offsetRecord <- function(expr, treatment, columns, env, n, data, z) {
       function(x) (is.atomic(x) || is.data.frame(x)) && NROW(x) == n,
       NA
     )
-    if (n == 1L || !any(isOfRows) && name %not_in% beside) {
+    isTable <- name %in% tables
+    if (n == 1L || isTable || !any(isOfRows) && name %not_in% beside) {
       next
     }
     isLarge <- vapply(read, sizeOf, 0) >= n
@@ -415,7 +449,6 @@ offsetRecord <- function(expr, treatment, columns, env, n, data, z) {
       list(of$expr, Filter(Negate(is.null), read[!isOfRows]))
     )
   }
-  expr <- do.call(substitute, list(expr, asGiven))
   written <- do.call(substitute, list(written, asGiven))
   beside <- setdiff(beside, names(asGiven))
   data[names(ofRows)] <- ofRows
@@ -424,10 +457,20 @@ offsetRecord <- function(expr, treatment, columns, env, n, data, z) {
   if (holdsRows(written, as.list(data), env, n)) {
     return(list())
   }
+  read <- columnsRead(written, columns)
+  if (!is.null(treatment)) {
+    written <- swapTerms(
+      written,
+      list(list(
+        from = as.name(".offset.treatment"),
+        to = treatment$expr
+      ))
+    )
+  }
   list(
-    expr = expr,
+    expr = written,
     treatment = treatment,
-    columns = c(columnsRead(written, columns), beside),
+    columns = c(read, beside),
     isBeside = length(beside) > 0L,
     env = env
   )

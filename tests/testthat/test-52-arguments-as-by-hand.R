@@ -1328,3 +1328,177 @@ test_that("an argument that was not given can be assigned in what is handed on",
   byHand <- quote(bartc(y, z, x1, data = handData, offset.rsp = 2 * x1))
   expect_equal(handDraws(scaled()), handDraws(handFit(byHand)))
 })
+
+test_that("a term with a function written out in it is put on the rows of the fit", {
+  data <- handData
+  data$x2[c(4L, 9L)] <- NA
+  whole <- handWhole
+  whole$x2 <- data$x2
+  rates <- list(v = handBeside$v)
+  forward <- function(...) bartc(...)
+  reorder <- function(object, ...) {
+    object[rev(which(stats::complete.cases(object))), , drop = FALSE]
+  }
+  rows <- alist(
+    omit = bartc(y, z, x2, data = data, na.action = na.omit),
+    subset = bartc(y, z, x1, data = data, subset = g < 4),
+    own = bartc(y, z, x2, data = data, na.action = reorder)
+  )
+  for (term in alist(
+    mapply(function(a, b) a + b, 0 * x1, rates$v),
+    mapply(function(a, b) a + b, 0 * x1, rates$v[seq_along(x1)]),
+    sapply(rates$v[seq_along(x1)], function(p) {
+      p
+    })
+  )) {
+    for (expr in rows) {
+      byHand <- expr
+      byHand[[4L]] <- call("+", expr[[4L]], quote(v))
+      byHand$data <- quote(whole)
+      expr[[4L]] <- call("+", expr[[4L]], term)
+      expect_by_hand(expr, byHand)
+      expr[[1L]] <- quote(forward)
+      expect_by_hand(expr, byHand)
+    }
+  }
+  ## a treatment written so is the one in an offset
+  expr <- quote(bartc(
+    y,
+    vapply(z, function(a) a + 0, 0),
+    x1,
+    data = data,
+    offset.rsp = v * vapply(z, function(a) a + 0, 0)
+  ))
+  expr <- eval(parse(text = deparse(call("quote", expr)), keep.source = TRUE))
+  v <- handBeside$v
+  fit <- handFit(expr)
+  of <- (fit$data.rsp@offset - fit$data.rsp@offset.test) * (2 * data$z - 1)
+  expect_equal(of, v)
+})
+
+test_that("a variable that the data index is a table, however long it is", {
+  data <- handData
+  set.seed(4)
+  data$id <- sample(handN)
+  data$state <- sprintf("s%02d", data$id)
+  num <- rnorm(handN)
+  pop <- setNames(num, sprintf("s%02d", seq_len(handN)))
+  data$x2[c(4L, 9L)] <- NA
+  whole <- cbind(data, t = num[data$id], num = num, pop = num)
+  complete <- transform(data, x2 = handData$x2)
+  completeWhole <- transform(whole, x2 = handData$x2)
+  forward <- function(...) {
+    num <- pop <- 100 + seq_len(handN)
+    bartc(...)
+  }
+  reorder <- function(object, ...) {
+    object[rev(which(stats::complete.cases(object))), , drop = FALSE]
+  }
+  new <- completeWhole[c(60:31, 1:30), ]
+  row.names(new) <- NULL
+  new$num <- new$pop <- rev(num) + 1
+  lacking <- new[names(data)]
+  predicted <- function(fit, new) as.vector(predict(fit, new, type = "mu.1"))
+  ## each with what it is by hand, and whether it needs a column too
+  terms <- list(
+    alist(num[id], t, FALSE),
+    alist(pop[state], t, FALSE),
+    alist(num + num[id], num + t, TRUE),
+    alist(pop + pop[state], pop + t, TRUE),
+    alist(num[id] + num[seq_along(x1)], t + num, TRUE)
+  )
+  callOf <- function(bartcOf, argument, term, data) {
+    expr <- quote(bartc(y, z, x1 + x2, keepTrees = TRUE))
+    expr[[1L]] <- bartcOf
+    expr$data <- data
+    if (argument == "confounders") {
+      expr[[4L]] <- bquote(x1 + x2 + I(.(term)))
+    } else {
+      expr[[argument]] <- term
+    }
+    expr
+  }
+  for (argument in c("confounders", "offset.rsp")) {
+    for (term in terms) {
+      for (bartcOf in alist(bartc, forward)) {
+        info <- paste(argument, deparse(term[[1L]]), deparse(bartcOf))
+        fit <- handFit(callOf(bartcOf, argument, term[[1L]], quote(complete)))
+        byHand <- handFit(callOf(
+          quote(bartc),
+          argument,
+          term[[2L]],
+          quote(completeWhole)
+        ))
+        expect_equal(handDraws(fit), handDraws(byHand), info = info)
+        for (rows in list(1:60, 1:7)) {
+          is <- predicted(byHand, new[rows, ])
+          expect_equal(predicted(fit, new[rows, ]), is, info = info)
+          if (term[[3L]]) {
+            expect_error(
+              predicted(fit, lacking[rows, ]),
+              "has no value for the rows of 'newdata'",
+              info = info
+            )
+          } else {
+            expect_equal(predicted(fit, lacking[rows, ]), is, info = info)
+          }
+        }
+        for (na.action in alist(na.omit, reorder)) {
+          expr <- callOf(bartcOf, argument, term[[1L]], quote(data))
+          byHandOf <- callOf(quote(bartc), argument, term[[2L]], quote(whole))
+          expr$na.action <- byHandOf$na.action <- na.action
+          expect_by_hand(expr, byHandOf)
+        }
+      }
+    }
+  }
+})
+
+test_that("values that repeat do not make a table of a variable", {
+  roles <- function(expr, data, env) {
+    is <- variableRoles(expr, data, env)
+    list(is$beside, unique(vapply(is$tables, tableName, "")))
+  }
+  for (n in c(2:7, 60L)) {
+    set.seed(n)
+    data <- data.frame(x = rnorm(n), id = sample(n))
+    for (v in list(
+      rnorm(n),
+      rep_len(0:1, n),
+      rep(0:1, c(n %/% 2L, n - n %/% 2L)),
+      replace(numeric(n), n, 1),
+      rep(1, n),
+      rep_len(c("a", "b"), n),
+      factor(rep_len(c("a", "b"), n))
+    )) {
+      env <- environment()
+      info <- paste(n, paste(head(v), collapse = " "))
+      expect_identical(
+        roles(quote(v[id]), data, env),
+        list(character(), "v"),
+        info = info
+      )
+      for (expr in alist(
+        v[seq_along(x)],
+        v[rev(seq_along(x))],
+        ifelse(x > 0, v[seq_along(x)], 0)
+      )) {
+        is <- roles(expr, data, env)
+        expect_identical(is[[1L]], "v", info = info)
+        expect_length(is[[2L]], 0L)
+      }
+    }
+  }
+})
+
+test_that("predict needs no treatment for an offset that is written with it", {
+  fit <- handFit(quote(
+    bartc(y, z, x1, data = handData, offset.rsp = z * x2, keepTrees = TRUE)
+  ))
+  for (type in c("mu.0", "mu.1")) {
+    expect_equal(
+      predict(fit, handData[c("x1", "x2")], type = type),
+      predict(fit, handData, type = type)
+    )
+  }
+})
