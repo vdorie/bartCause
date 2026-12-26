@@ -10,7 +10,8 @@ on:
     branches: [main]
     paths-ignore: *ignored
   workflow_dispatch:
-  # stan4bart-weekly.yaml runs one of the jobs below on a schedule
+  # stan4bart-weekly.yaml and nightly.yaml each run one of the jobs below on a
+  # schedule
   workflow_call:
     inputs:
       configs:
@@ -37,8 +38,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # a pull request does not wait for the Mac: nightly.yaml runs it, and a
+        # dispatch runs every row
         config: >-
-          ${{ fromJSON(inputs.configs || '[
+          ${{ fromJSON(inputs.configs || github.event_name == 'pull_request' && '[
+            {"os": "windows-latest", "r": "release"},
+            {"os": "ubuntu-latest",  "r": "devel", "http-user-agent": "release"},
+            {"os": "ubuntu-latest",  "r": "release", "stan4bart": true},
+            {"os": "ubuntu-latest",  "r": "oldrel-1"}
+          ]' || '[
             {"os": "macos-latest",   "r": "release"},
             {"os": "windows-latest", "r": "release"},
             {"os": "ubuntu-latest",  "r": "devel", "http-user-agent": "release"},

@@ -1,0 +1,55 @@
+# The Mac's R CMD check, once a night on main: a pull request does not wait for
+# it. A dispatch runs it on a branch, which the release commit needs.
+#
+# A night is skipped when the one before passed and nothing has changed since, but
+# not on Sundays: that meets a new dbarts, R, compiler or version of a
+# dependency. So a red night is followed by another run whether or not anything
+# changed, and a night GitHub drops is made up by the next. GitHub starts a
+# scheduled run 6 to 20 hours late: the hour is set early for that, and nothing
+# here reads the clock.
+#
+# A file of its own: GitHub switches off a scheduled workflow after 60 days
+# without activity in the repository, and that must not take the checks on pull
+# requests with it.
+on:
+  schedule:
+    - cron: '23 1 * * 1-6'
+    - cron: '23 1 * * 0'
+  workflow_dispatch:
+  # reads this file and the call in it, and runs the plan alone
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/nightly.yaml', '.github/changed-since-pass.sh']
+
+name: nightly
+
+# A night waits for the one before to end, and then sees whether it passed; of
+# several waiting only the newest is kept, and it covers what the others would.
+concurrency:
+  group: nightly-${{ github.event_name == 'schedule' && 'main' || github.run_id }}
+  cancel-in-progress: false
+
+permissions: read-all
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.plan.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/changed-since-pass.sh ${{ github.event.schedule == '23 1 * * 0' && 'always' || '' }}
+
+  mac:
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
+    uses: ./.github/workflows/check-standard.yaml
+    with:
+      configs: '[{"os": "macos-latest", "r": "release"}]'
