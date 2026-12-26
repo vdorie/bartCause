@@ -220,8 +220,30 @@ withDataRead <- function(call, env, args, use.ranef, seed) {
       for (argument in c("confounders", "parametric")) {
         key <- paste(label, argument)
         seed <- .GlobalEnv[[".Random.seed"]]
+        ## a term such as (1 | g) has no value: what holds one is read as the
+        ## formula that it is, whose variables are found as a formula's are
+        equation <- NULL
+        from <- env
+        if (argument == "parametric") {
+          equation <- arguments[[argument]]
+          ## one that came through '...' is what was written, where it was
+          of <- if (is.symbol(equation)) {
+            get0("generated names", env)[[as.character(equation)]]
+          }
+          if (!is.null(of)) {
+            equation <- of$expr
+            ## in a child, so that readEquation does not take the whole of it
+            ## back to the name it came under
+            from <- new.env(parent = of$from)
+          }
+          equation <- equationAhead(equation, NULL, from)
+        }
         values[[key]] <<- tryCatch(
-          eval(arguments[[argument]], env),
+          if (hasBarTerm(equation) && !inherits(equation, "formula")) {
+            eval(call("~", equation), from)
+          } else {
+            eval(arguments[[argument]], env)
+          },
           error = function(e) NULL
         )
         isRandom[[key]] <<- !identical(seed, .GlobalEnv[[".Random.seed"]])
@@ -320,6 +342,20 @@ withDataRead <- function(call, env, args, use.ranef, seed) {
   result$env <- env
   result$data <- data
   result
+}
+
+## Whether 'e', an equation, has a group's term: a bar where terms are added or
+## crossed, not one inside a function, as in as.numeric(u | v)
+hasBarTerm <- function(e) {
+  if (!is.call(e) || !is.symbol(e[[1L]])) {
+    return(FALSE)
+  }
+  operator <- as.character(e[[1L]])
+  operator %in%
+    c("|", "||") ||
+    operator %in%
+      c("~", "(", "+", "-", "*", ":", "/") &&
+      any(vapply(as.list(e)[-1L], hasBarTerm, NA))
 }
 
 ## Stops for a formula of a call without data that has a '.', or an offset
@@ -1137,7 +1173,15 @@ namesRead <- function(call, env, except = character()) {
     call[[argument]] <- NULL
   }
   equations <- lapply(c("confounders", "parametric"), function(argument) {
-    all.vars(equationAhead(call[[argument]], NULL, env))
+    ## one with a group's term has its names as written, and is not evaluated
+    written <- forwardedExpression(call[[argument]], env)
+    all.vars(
+      if (hasBarTerm(written)) {
+        written
+      } else {
+        equationAhead(call[[argument]], NULL, env)
+      }
+    )
   })
   unique(c(all.vars(call), unlist(equations)))
 }

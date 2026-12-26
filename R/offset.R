@@ -55,6 +55,13 @@ hasOffsetTerm <- function(expr) {
       any(vapply(givenArguments(expr), hasOffsetTerm, NA)))
 }
 
+## Whether 'expr' is a name that stands for an argument that came through '...':
+## substitute would evaluate it, and 'written' has what it stands for
+isForwardedName <- function(expr, env) {
+  name <- as.character(expr)
+  exists(name, env, inherits = FALSE) && bindingIsActive(name, env)
+}
+
 ## Stops where 'confounders' or 'parametric', as written or as the equation a
 ## variable holds, has an offset() term: both models would read it, on
 ## different scales. 'written' has the arguments that came through '...'.
@@ -63,7 +70,7 @@ refuseOffsetTerms <- function(call, env, written) {
     expr <- call[[name]]
     if (!is.null(call[["data"]])) {
       expr <- equationAhead(expr, eval(call[["data"]], env), env)
-    } else if (is.symbol(expr)) {
+    } else if (is.symbol(expr) && !isForwardedName(expr, env)) {
       ## without data the fits evaluate it, once: that of a function's argument
       ## is as it was written
       expr <- eval(call("substitute", expr), env)

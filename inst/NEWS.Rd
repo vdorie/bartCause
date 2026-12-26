@@ -479,6 +479,9 @@
   }
   \subsection{BUG-FIXES}{
     \itemize{
+      \item A call without \code{data} whose \code{parametric} equation has
+            a group's term, such as \code{(1 | g)}, fits; 1.0-10 stopped on
+            it, or ended the R session.
       \item \code{predict} reads the offset of a \code{"glm"} propensity
             model on the new rows, and stops where it was a plain vector, which has no values for them. The vector had
             been reused, giving the wrong number of scores, and a model with
