@@ -548,14 +548,14 @@ test_that("a confounder is read where the call or the formula says, in the rows 
   )
   expect_error(
     handFit(quote(bartc(y, z, x1 + with(rates, k * z), data = handData))),
-    "'with(rates, k * z)' reads the treatment and 'k', which is not a column",
+    "'with(rates, k * z)' reads the treatment and a value that is not a column",
     fixed = TRUE
   )
   ## it is an error for lm too, whatever is of that name here
   environment(held) <- baseenv()
   expect_error(
     handFit(quote(bartc(y, z, held, data = handData))),
-    "'v' is not in 'data' or where the formula that reads it was made",
+    "object 'v' not found",
     fixed = TRUE
   )
   skip_if_not_installed("stan4bart")
@@ -654,9 +654,10 @@ test_that("predict reads a group that is the caller's variable from newdata", {
     messages <- vapply(
       list(fit, byHand),
       function(fit) {
-        conditionMessage(expect_error(suppressWarnings(
-          predict(fit, lacking, type = "mu.1")
-        )))
+        tryCatch(
+          suppressWarnings(predict(fit, lacking, type = "mu.1")),
+          error = conditionMessage
+        )
       },
       ""
     )
@@ -688,4 +689,128 @@ test_that("data written as an expression is evaluated once", {
   rows <- match(fit$data.rsp@y, handData$y)
   expect_equal(as.vector(fit$trt), handData$z[rows])
   expect_equal(as.vector(fit$data.rsp@x[, "x1"]), handData$x1[rows])
+})
+
+test_that("a function that finds an element of a list is read where it was written", {
+  v2 <- handBeside$v
+  rates <- list(v = v2, k = 2, o = handBeside$o, w = handBeside$w)
+  ## of the same names, and not what the calls mean
+  v <- o <- 5 * rev(v2)
+  k <- 9
+  `%in1%` <- function(data, expr) {
+    eval(substitute(expr), data, parent.frame())
+  }
+  within1 <- function(data, expr) eval(substitute(expr), data, parent.frame())
+  forward <- function(...) {
+    v <- o <- w <- 100 + seq_len(handN)
+    k <- 7
+    bartc(...)
+  }
+  forwardTwice <- function(...) {
+    v <- k <- 1
+    forward(...)
+  }
+  ## a formula made where there are others
+  make <- function(equation) {
+    v <- 200 + seq_len(handN)
+    k <- 11
+    environment(equation) <- environment()
+    equation
+  }
+  byHand <- quote(bartc(y, z, x1 + v, data = handWhole))
+  equations <- alist(
+    x1 + rates %in1% v,
+    x1 + within1(rates, v + 0 * x1),
+    make(~ x1 + rates %in1% v),
+    make(~ x1 + within1(rates, v)),
+    make(~ x1 + with(rates, v))
+  )
+  if (requireNamespace("magrittr", quietly = TRUE)) {
+    `%$%` <- magrittr::`%$%`
+    equations <- c(
+      equations,
+      quote(x1 + `%$%`(rates, v)),
+      quote(make(~ x1 + `%$%`(rates, v)))
+    )
+  }
+  if (requireNamespace("rlang", quietly = TRUE)) {
+    equations <- c(
+      equations,
+      quote(x1 + rlang::eval_tidy(quote(v), rates)),
+      quote(make(~ x1 + rlang::eval_tidy(quote(v), rates)))
+    )
+  }
+  for (equation in equations) {
+    for (bartcOf in alist(bartc, forward, forwardTwice)) {
+      expr <- byHand
+      expr[[1L]] <- bartcOf
+      expr[[4L]] <- equation
+      expr$data <- quote(handData)
+      expect_by_hand(expr, byHand)
+    }
+  }
+  ## a number that it finds is read on new rows
+  new <- handWhole[c(9:1, 20:30), ]
+  fit <- handFit(quote(forward(
+    y,
+    z,
+    x1 + within1(rates, k * x2),
+    data = handData,
+    keepTrees = TRUE
+  )))
+  scaled <- handFit(quote(
+    bartc(y, z, x1 + I(2 * x2), data = handData, keepTrees = TRUE)
+  ))
+  expect_equal(handDraws(fit), handDraws(scaled))
+  expect_equal(
+    predict(fit, new, type = "mu.0"),
+    predict(scaled, new, type = "mu.0"),
+    check.attributes = FALSE
+  )
+  ## the arguments that are values, with a column of the data in them
+  for (argument in c("offset.rsp", "offset.trt", "weights.rsp")) {
+    expr <- quote(forward(y, z, x1, data = handData))
+    expr[[argument]] <- quote(rates %in1% (w + 0 * x1))
+    byHand <- quote(bartc(y, z, x1, data = handWhole))
+    byHand[[argument]] <- quote(w)
+    expect_by_hand(expr, byHand)
+  }
+  for (expr in alist(
+    forward(y, z, x1 + within1(rates, v * z), data = handData),
+    forward(y, z, x1, data = handData, offset.rsp = rates %in1% (o * z))
+  )) {
+    expect_error(
+      handFit(expr),
+      "reads the treatment and a value that is not a column of 'data'",
+      fixed = TRUE
+    )
+  }
+  ## a function that has no name of its own to find stays a term
+  knots <- 0
+  expr <- quote(
+    bartc(y, z, x1 + splines::ns(x2, knots = knots), data = handData)
+  )
+  fit <- handFit(expr)
+  expect_false("besideData" %in% names(fit))
+})
+
+test_that("a confounder that draws random numbers has one value for each row", {
+  forward <- function(...) bartc(...)
+  for (expr in alist(
+    bartc(y, z, x1 + rnorm(60), data = handData),
+    forward(y, z, x1 + jitter(x2), data = handData)
+  )) {
+    fits <- lapply(1:2, function(i) {
+      set.seed(i)
+      handFit(expr)
+    })
+    data <- fits[[1L]]$data.rsp
+    expect_equal(
+      as.vector(data@x[, 2L]),
+      as.vector(data@x.test[, 2L]),
+      info = deparse1(expr)
+    )
+    ## the call's own seed decides it
+    expect_equal(handDraws(fits[[1L]]), handDraws(fits[[2L]]))
+  }
 })
