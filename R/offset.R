@@ -161,6 +161,7 @@ offsetAtBoth <- function(
   check <- function(value, when = "") {
     checkedOffset(value, paste0(label, when), n, rows, hurdle)
   }
+  seed <- .GlobalEnv[[".Random.seed"]]
   is <- eval(expr, data, env)
   is <- if (!is.null(is)) check(is)
   if (is.null(is)) {
@@ -169,7 +170,11 @@ offsetAtBoth <- function(
   if (!is.language(treatment$expr) || !readsTerm(expr, treatment$expr)) {
     return(list(is = is, other = is))
   }
+  ## what it draws is the row's at both treatments
+  after <- .GlobalEnv[[".Random.seed"]]
+  restoreSeed(seed)
   other <- evalOffsetAtOther(expr, treatment, data, env)
+  restoreSeed(after)
   list(
     is = is,
     other = check(other, " at the treatment a row did not get"),
@@ -347,7 +352,7 @@ resolveOffset <- function(
     return(NULL)
   }
   result <- found[[which(isGiven)]]
-  result$record <- offsetRecord(
+  result$record <- withSeedKept(offsetRecord(
     given[[which(isGiven)]],
     result$treatment[c("expr", "values")],
     c(names(data), columns),
@@ -355,7 +360,7 @@ resolveOffset <- function(
     read$n,
     data,
     read$z
-  )
+  ))
   result$record$argument <- argument
   result$record$parts <- names(asParts(result$is))
   result
@@ -375,7 +380,7 @@ offsetRecord <- function(expr, treatment, columns, env, n, data, z) {
     written <- swapTerms(expr, list(swap))
   }
   ## whether it has 'n' values for a row less of 'data', too
-  isOfRows <- function(data) {
+  isOfRows <- function(expr, data) {
     n > 1L &&
       isOfRowsFit(
         n,
@@ -386,30 +391,35 @@ offsetRecord <- function(expr, treatment, columns, env, n, data, z) {
         }
       )
   }
-  isHeld <- holdsTrainingRows(written, c(columns, name), n, env) ||
-    is.data.frame(data) && isOfRows(data)
+  if (!is.data.frame(data)) {
+    data <- as.data.frame(matrix(0, n, 0L))
+  }
+  isHeld <- isOfRows(expr, data)
   beside <- NULL
   if (isHeld) {
-    if (!is.data.frame(data)) {
-      data <- as.data.frame(matrix(0, n, 0L))
-    }
+    ## new rows have it by the name it was written with
     beside <- variablesBeside(written, data, env)
-    data[beside] <- mget(beside, env, inherits = TRUE)
-    if (length(beside) == 0L || isOfRows(data)) {
+    generated <- get0("generated names", env)
+    generated <- generated[intersect(beside, names(generated))]
+    expr <- do.call(substitute, list(expr, lapply(generated, `[[`, "expr")))
+    read <- lapply(beside, function(name) {
+      of <- generated[[name]]
+      if (is.null(of)) {
+        of <- list(expr = as.name(name), from = env)
+      }
+      names <- all.vars(of$expr)
+      lapply(structure(names, names = names), get0, of$from)
+    })
+    ## one that is not there is an element of what a function reads it in
+    read <- Filter(Negate(is.null), unlist(read, recursive = FALSE))
+    if (!all(vapply(read, function(x) NROW(x) %in% c(1L, n), NA))) {
       return(list())
     }
-    ## new rows have it by the name it was written with
-    generated <- get0("generated names", env)[beside]
-    swaps <- Map(
-      function(name, of) list(from = as.name(name), to = of$expr),
-      names(generated),
-      generated
-    )
-    expr <- swapTerms(expr, swaps)
-    beside <- all.vars(swapTerms(
-      as.call(c(quote(c), lapply(beside, as.name))),
-      swaps
-    ))
+    beside <- unique(names(read))
+    data[beside] <- read[beside]
+    if (length(beside) == 0L || isOfRows(expr, data)) {
+      return(list())
+    }
   }
   list(
     expr = expr,
@@ -426,29 +436,6 @@ columnsRead <- function(expr, columns) {
     function(name) readsTerm(expr, as.name(name)),
     intersect(all.vars(expr), columns)
   )
-}
-
-## Whether an expression holds one value for each of the 'n' training rows that
-## was not read from 'columns': a plain vector, or one beside a column in o + x.
-## One number belongs to every row, as does what reads only columns.
-holdsTrainingRows <- function(expr, columns, n, env) {
-  count <- function(e) {
-    value <- withSeedKept(tryCatch(
-      suppressWarnings(eval(e, NULL, env)),
-      error = function(e) NULL
-    ))
-    if (NROW(value) == 1L) NCOL(value) else NROW(value)
-  }
-  readsColumn <- function(e) length(columnsRead(e, columns)) > 0L
-  holds <- function(e) {
-    if (!readsColumn(e)) {
-      return(count(e) == n)
-    }
-    is.call(e) &&
-      !identical(e[[1L]], quote(`function`)) &&
-      any(vapply(givenArguments(e), holds, NA))
-  }
-  if (readsColumn(expr)) n > 1L && holds(expr) else count(expr) != 1L
 }
 
 ## A fit's call given the values of an offset that resolveOffset returned, or

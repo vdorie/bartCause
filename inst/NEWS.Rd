@@ -235,8 +235,10 @@
             \code{data}, \dQuote{invalid type (list) for variable 'z'}.
       \item A confounder that draws random numbers, as in
             \code{jitter(x1)}, is evaluated once. Each model evaluated it
-            again, and so did the rows at the other treatment, which had other
-            values.
+            again and had other values.
+      \item An argument that assigns to a variable, as in
+            \code{weights = {w <- 2 * w; w}}, no longer changes the caller's
+            \code{w}.
       \item \code{weights} can be a matrix of one row, as a vector is after
             \code{t()}.
       \item \code{predict} stops where \code{newdata} lacks a variable of the

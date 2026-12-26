@@ -770,6 +770,18 @@ test_that("a function that finds an element of a list is read where it was writt
     byHand[[argument]] <- quote(w)
     expect_by_hand(expr, byHand)
   }
+  ## with() and eval() are known to find it so, beside the treatment too
+  for (offset in alist(with(rates, z * o), eval(quote(z * o), rates))) {
+    for (bartcOf in alist(bartc, forward, forwardTwice)) {
+      expr <- quote(bartc(y, z, x1, data = handData))
+      expr[[1L]] <- bartcOf
+      expr$offset.rsp <- offset
+      expect_by_hand(
+        expr,
+        quote(bartc(y, z, x1, data = handWhole, offset.rsp = z * o))
+      )
+    }
+  }
   for (expr in alist(
     forward(y, z, x1 + within1(rates, v * z), data = handData),
     forward(y, z, x1, data = handData, offset.rsp = rates %in1% (o * z))
@@ -1011,5 +1023,169 @@ test_that("predict reads a variable of the caller's from newdata, or stops", {
       predict(fit, rows, type = "mu.1"),
       predict(byHand, rows, type = "mu.1")
     )
+  }
+})
+
+test_that("an argument that assigns is evaluated apart from the caller's variables", {
+  data <- handData
+  o <- handBeside$o
+  w <- handBeside$w
+  s <- i <- 9
+  before <- list(o = o, w = w, s = s, i = i)
+  forward <- function(...) bartc(...)
+  ## of the same names, and not what the calls mean
+  forwardAround <- function(...) {
+    o <- w <- s <- 100 + seq_len(handN)
+    bartc(...)
+  }
+  ## each argument that assigns, with one that does not
+  rows <- list(
+    offset.rsp = alist(
+      local({
+        o <- 2 * o
+        o + 0 * x1
+      }),
+      2 * o
+    ),
+    offset.rsp = alist(
+      {
+        o <- 2 * o
+        o + 0 * x1
+      },
+      2 * o
+    ),
+    offset.rsp = alist(z * (o <- 2 * o), z * (2 * o)),
+    offset.rsp = alist(
+      local({
+        o <- 2 * o
+        o * z
+      }),
+      2 * o * z
+    ),
+    offset.rsp = alist(
+      {
+        o[o < 0] <- 0
+        o + 0 * x1
+      },
+      pmax(o, 0)
+    ),
+    offset.rsp = alist(
+      {
+        s <- 0 * x1
+        for (i in 1:3) {
+          s <- s + i * o
+        }
+        s
+      },
+      6 * o
+    ),
+    offset.trt = alist(
+      {
+        o <- 2 * o
+        o + 0 * x1
+      },
+      2 * o
+    ),
+    weights = alist(
+      {
+        w <- 2 * w
+        w + 0 * x1
+      },
+      2 * w
+    ),
+    subset = alist(
+      {
+        o <- -o
+        o + 0 * x1 < 1
+      },
+      -o < 1
+    ),
+    response = alist(
+      {
+        o <- 2 * o
+        y + o
+      },
+      y + 2 * o
+    ),
+    confounders = alist(
+      {
+        o <- 2 * o
+        o + 0 * x1
+      },
+      I(2 * o)
+    )
+  )
+  callOf <- function(row, which, bartcOf, data) {
+    expr <- quote(bartc(response = y, treatment = z, confounders = x1))
+    expr[[1L]] <- bartcOf
+    expr$data <- data
+    expr[[names(rows)[row]]] <- rows[[row]][[which]]
+    expr
+  }
+  for (row in seq_along(rows)) {
+    byHand <- callOf(row, 2L, quote(bartc), quote(handWhole))
+    for (bartcOf in alist(bartc, forward, forwardAround)) {
+      expect_by_hand(callOf(row, 1L, bartcOf, quote(data)), byHand)
+      expect_identical(
+        list(o = o, w = w, s = s, i = i),
+        before,
+        info = paste(names(rows)[row], row, deparse(bartcOf))
+      )
+    }
+  }
+  ## an entry of a list, and bcf's own argument
+  offset <- rows[[2L]][[1L]]
+  expect_by_hand(
+    bquote(forward(
+      y,
+      z,
+      x1,
+      data = data,
+      args.rsp = list(offset = .(offset))
+    )),
+    quote(bartc(y, z, x1, data = handWhole, offset.rsp = 2 * o))
+  )
+  forwardBcf <- function(...) bcf(...)
+  expect_by_hand(
+    bquote(forwardBcf(y ~ x1, data, treatment = z, offset = .(offset))),
+    quote(bcf(y ~ x1, handWhole, treatment = z, offset = 2 * o))
+  )
+  expect_identical(list(o = o, w = w, s = s, i = i), before)
+
+  ## without data
+  y <- handData$y
+  z <- handData$z
+  x1 <- handData$x1
+  for (row in which(names(rows) != "confounders")) {
+    byHand <- callOf(row, 2L, quote(bartc), NULL)
+    for (bartcOf in alist(bartc, forward)) {
+      expect_by_hand(callOf(row, 1L, bartcOf, NULL), byHand)
+      expect_identical(
+        list(o = o, w = w, s = s, i = i),
+        before,
+        info = paste(names(rows)[row], row, deparse(bartcOf))
+      )
+    }
+  }
+  expect_identical(y, handData$y)
+})
+
+test_that("an offset that draws random numbers has one value for each row at both treatments", {
+  forward <- function(...) bartc(...)
+  offsets <- function(expr) {
+    fit <- handFit(expr)
+    list(is = fit$data.rsp@offset, other = fit$data.rsp@offset.test)
+  }
+  direct <- quote(
+    bartc(y, z, x1, data = handData, offset.rsp = rnorm(60) + z)
+  )
+  of <- offsets(direct)
+  expect_equal(of$is - of$other, 2 * handData$z - 1)
+  forwarded <- direct
+  forwarded[[1L]] <- quote(forward)
+  expect_equal(offsets(forwarded), of)
+  for (offset in alist(rnorm(60) * z, rnorm(60) + x2)) {
+    direct$offset.rsp <- forwarded$offset.rsp <- offset
+    expect_by_hand(forwarded, direct)
   }
 })
