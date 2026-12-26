@@ -379,9 +379,19 @@ readEquation <- function(expr, argument, call, data, env, given, others) {
       ofTreatment,
       namesWritten(call[["response"]], generated, writer)
     )
+    ofCall <- all.vars(call)
+    ofCall <- if ("." %in% ofCall) {
+      names(given)
+    } else {
+      intersect(names(given), ofCall)
+    }
     swaps <- list()
     for (e in Filter(is.call, if (isGroup) list(expr) else termsOf(expr))) {
       of <- columnOfTerm(e, given, from, ofTreatment, ofModel, isGroup)
+      if (of$isHeld && is.null(of$value) && anyNA(given[ofCall], TRUE)) {
+        ## the rows that are left out are not left out of what it reads
+        refuseTreatmentWithElements(deparse1(e))
+      }
       if (of$isHeld && !isGroup) {
         result$held <- c(result$held, written(e))
       }
@@ -495,16 +505,8 @@ columnOfTerm <- function(e, given, from, ofTreatment, ofModel, isGroup) {
   }
 
   beside <- setdiff(variablesBeside(e, given, from), ofModel)
-  ## the value on rows without the last, but for the variables 'whole'
-  onFewer <- function(whole = character()) {
-    fewer <- as.list(given[intersect(names(given), all.vars(e))])
-    fewer[beside] <- mget(beside, from, inherits = TRUE)
-    isCut <- names(fewer) %not_in% whole
-    fewer[isCut] <- lapply(fewer[isCut], function(x) {
-      if (is.null(dim(x))) x[-n] else x[-n, , drop = FALSE]
-    })
-    withSeedKept(read(e, fewer))
-  }
+  rows <- as.list(given[intersect(names(given), all.vars(e))])
+  rows[beside] <- mget(beside, from, inherits = TRUE)
   isOfPackages <- function(name) {
     value <- get0(name, from)
     is.primitive(value) ||
@@ -512,7 +514,7 @@ columnOfTerm <- function(e, given, from, ofTreatment, ofModel, isGroup) {
   }
   functions <- setdiff(all.names(e, unique = TRUE), c(names(given), beside))
   result$isHeld <- !all(vapply(functions, isOfPackages, NA)) &&
-    isOfRowsFit(n, onFewer())
+    holdsRows(e, rows, from, n)
   held <- withValues(e, names(given), from)
   isOther <- !identical(held$expr, e) &&
     !haveSameValues(value, withSeedKept(read(held$expr, given))) ||
@@ -525,8 +527,19 @@ columnOfTerm <- function(e, given, from, ofTreatment, ofModel, isGroup) {
 
   ## leaving one that it reads as it was gives another value
   isRead <- function(name) {
-    whole <- onFewer(name)
-    NROW(whole) != n - 1L || !haveSameValues(whole, onFewer())
+    asOn <- function(at, names) {
+      rows[names] <- rowsOfValue(rows[names], n, at)
+      withSeedKept(read(e, rows))
+    }
+    any(vapply(
+      c(list(-n), otherOrders(n)),
+      function(at) {
+        whole <- asOn(at, setdiff(names(rows), name))
+        NROW(whole) != length(seq_len(n)[at]) ||
+          !haveSameValues(whole, asOn(at, names(rows)))
+      },
+      NA
+    ))
   }
   if (any(vapply(intersect(all.vars(e), ofTreatment), isRead, NA))) {
     if (isOther) {
@@ -636,12 +649,15 @@ boundFrom <- function(expr, from, own, call, env) {
 }
 
 ## The variables that 'expr', an equation, reads which are not in 'data' but the
-## caller's, with one value for each of its rows. A part of one is a term by
-## itself, and what a function written out in it names is its own.
+## caller's, with one value for each of its rows. A part of one that is taken by
+## no column is a term by itself, and what a function written out in it names is
+## its own.
 variablesBeside <- function(expr, data, env) {
   found <- character()
   mapTerms(expr, function(e, hidden, mode) {
-    if (mode == "any" && isPart(e)) {
+    if (
+      mode == "any" && isPart(e) && !any(all.vars(e) %in% c(names(data), "."))
+    ) {
       return(e)
     }
     name <- if (mode == "any" && is.symbol(e)) as.character(e) else ""
@@ -670,14 +686,80 @@ termsOf <- function(expr) {
   )
 }
 
-## Whether 'value', read on rows without the last of the 'n' that are fit, has
-## one for each of those all the same: it is then not of the rows it is read on
-isOfRowsFit <- function(n, value) {
-  value <- withSeedKept(tryCatch(
-    suppressWarnings(value),
-    error = function(e) NULL
-  ))
-  NROW(rowValues(value, n)) == n
+## Whether 'expr' has values that belong to the 'n' rows of 'data' and are not
+## read from there, so that other rows have none: it has one for each of the 'n'
+## on a row less, or, where something else that it reads is large enough to hold
+## them, does not follow the rows into another order. What depends on the order
+## itself, as cumsum(x), cannot be told from that and is taken for it.
+holdsRows <- function(
+  expr,
+  data,
+  env,
+  n,
+  evaluate = function(data) eval(expr, data, env)
+) {
+  if (n <= 1L) {
+    return(FALSE)
+  }
+  read <- function(at) {
+    value <- withSeedKept(tryCatch(
+      suppressWarnings(evaluate(rowsOfValue(data, n, at))),
+      error = function(e) NULL
+    ))
+    if (is.list(value)) lapply(value, rowValues, n) else rowValues(value, n)
+  }
+  if (NROW(read(-n)) == n) {
+    return(TRUE)
+  }
+  names <- setdiff(all.names(expr, unique = TRUE), names(data))
+  sizes <- vapply(names, function(name) sizeOf(get0(name, env)), 0)
+  if (sum(sizes) < n) {
+    return(FALSE)
+  }
+  value <- read(seq_len(n))
+  follows <- function(at) {
+    isTRUE(all.equal(
+      read(at),
+      rowsOfValue(value, n, at),
+      check.attributes = FALSE
+    ))
+  }
+  !all(vapply(otherOrders(n), follows, NA))
+}
+
+## Two orders of 'n' rows, without random numbers, in which none is in its place
+otherOrders <- function(n) {
+  lapply(sqrt(2:3), function(step) {
+    cycle <- order((seq_len(n)^2 * step) %% 1)
+    at <- integer(n)
+    at[cycle] <- cycle[c(seq_len(n)[-1L], 1L)]
+    at
+  })
+}
+
+## How many values can be read from 'value': those in a list or an environment,
+## and for a function that is no package's, those of the variables it names.
+## Inf where that is not found at the 'depth' looked to.
+sizeOf <- function(value, depth = 5L) {
+  if (is.function(value)) {
+    env <- environment(value)
+    if (is.primitive(value) || isNamespace(env)) {
+      return(0)
+    }
+    names <- setdiff(
+      all.names(body(value), unique = TRUE),
+      names(formals(value))
+    )
+    value <- lapply(names, get0, env)
+  } else if (is.environment(value)) {
+    value <- as.list(value, all.names = TRUE)
+  } else if (!is.list(value)) {
+    return(if (is.language(value)) 0 else length(value))
+  }
+  if (depth == 0L) {
+    return(Inf)
+  }
+  sum(vapply(value, sizeOf, 0, depth - 1L))
 }
 
 ## 'newdata' with the columns that a model's fit read beside its data, by what
