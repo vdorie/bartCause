@@ -1964,7 +1964,9 @@ test_that("a treatment and groups written with the caller's variables are read a
   asked <- "'v' has one value for each training row"
   ofGroup <- quote(bartc(y, z, x1, data = rowsData, method.trt = "none"))
   ofGroup$use.ranef <- FALSE
-  ofTreatment <- quote(bartc(y, z, x1, data = rowsData, method.trt = "none"))
+  ofTreatment <- quote(
+    bartc(y, confounders = x1, data = rowsData, method.trt = "none")
+  )
   predicted <- function(fit, rows) as.vector(predict(fit, rows, type = "mu"))
   for (reads in c(TRUE, FALSE)) {
     ofGroup$group.by <- if (reads) {
