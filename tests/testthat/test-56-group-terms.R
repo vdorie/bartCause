@@ -49,6 +49,86 @@ test_that("a function written out in group.by matches its copy in a term", {
   expect_equal(sum(is.na(coef(fit$fit.trt))), 0L)
 })
 
+test_that("a function written out among the confounders matches group.by", {
+  previous <- options(keep.source = TRUE)
+  on.exit(options(previous))
+  fit <- eval(parse(
+    text = "suppressMessages(bartc(
+      y, z, x + (function(k) toupper(k))(g), data = gtData,
+      group.by = (function(k) toupper(k))(g), use.ranef = FALSE,
+      method.trt = 'glm', n.samples = 5L, n.burn = 5L, n.trees = 5L,
+      n.chains = 1L, n.threads = 1L, seed = 4L, verbose = FALSE
+    ))",
+    keep.source = TRUE
+  )[[1L]])
+  expect_equal(sum(is.na(coef(fit$fit.trt))), 0L)
+})
+
+test_that("a bar inside a function in a confounder is a logical or", {
+  confounders <- quote(x + as.numeric(u | v))
+  fit <- suppressMessages(eval(call(
+    "bartc",
+    quote(y),
+    quote(z),
+    confounders,
+    data = quote(gtData),
+    group.by = quote(g),
+    use.ranef = FALSE,
+    method.trt = "glm",
+    n.samples = 5L,
+    n.burn = 5L,
+    n.trees = 5L,
+    n.chains = 1L,
+    n.threads = 1L,
+    seed = 4L,
+    verbose = FALSE
+  )))
+  expect_true("`as.numeric(u | v)`" %in% names(coef(fit$fit.trt)))
+
+  ## with a varying intercept the propensity model is glmer's, which reads a bar
+  ## anywhere in its formula
+  skip_if_not_installed("lme4")
+  skip_if_not_installed("stan4bart")
+  fit <- suppressWarnings(suppressMessages(bartc(
+    y,
+    z,
+    x + as.numeric(u | v),
+    data = gtData,
+    group.by = g,
+    method.trt = "glm",
+    n.samples = 5L,
+    n.burn = 5L,
+    n.trees = 5L,
+    n.chains = 1L,
+    n.threads = 1L,
+    seed = 4L,
+    verbose = FALSE
+  )))
+  expect_equal(names(lme4::getME(fit$fit.trt, "cnms")), "g")
+})
+
+test_that("a user's function that has the name of one of lme4's is a term", {
+  cs <- function(v) toupper(v)
+  expect_false(bartCause:::hasBarTerm(quote(x + cs(g))))
+  fit <- suppressMessages(bartc(
+    y,
+    z,
+    x + cs(g),
+    data = gtData,
+    group.by = cs(g),
+    use.ranef = FALSE,
+    method.trt = "glm",
+    n.samples = 5L,
+    n.burn = 5L,
+    n.trees = 5L,
+    n.chains = 1L,
+    n.threads = 1L,
+    seed = 4L,
+    verbose = FALSE
+  ))
+  expect_equal(sum(is.na(coef(fit$fit.trt))), 0L)
+})
+
 test_that("a bar inside a function is a logical or", {
   expect_false(bartCause:::hasBarTerm(quote(as.numeric(u | v))))
   expect_true(bartCause:::hasBarTerm(quote(x + (1 | g))))

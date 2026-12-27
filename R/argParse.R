@@ -375,25 +375,19 @@ isBar <- function(e) {
     (identical(e[[1L]], quote(`|`)) || identical(e[[1L]], quote(`||`)))
 }
 
+## us, diag, cs and ar1 are lme4's only around a bar; a user's own function of
+## one of those names is a term like any other
 isFormulaOperator <- function(e) {
-  is.call(e) &&
-    is.symbol(e[[1L]]) &&
-    as.character(e[[1L]]) %in%
-      c(
-        "~",
-        "(",
-        "+",
-        "-",
-        "*",
-        ":",
-        "/",
-        "^",
-        "%in%",
-        "us",
-        "diag",
-        "cs",
-        "ar1"
-      )
+  if (!is.call(e) || !is.symbol(e[[1L]])) {
+    return(FALSE)
+  }
+  name <- as.character(e[[1L]])
+  name %in%
+    c("~", "(", "+", "-", "*", ":", "/", "^", "%in%") ||
+    name %in%
+      c("us", "diag", "cs", "ar1") &&
+      length(e) > 1L &&
+      isBar(unparen(e[[2L]]))
 }
 
 ## 'e' without the parentheses around it

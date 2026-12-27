@@ -413,7 +413,10 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   A \code{|} inside a function, as in \code{as.numeric(u | v)}, whether in the
   \code{parametric} equation or among the confounders, is a logical \dQuote{or}
   and no grouping structure. The exceptions are \pkg{lme4}'s \code{us},
-  \code{diag}, \code{cs} and \code{ar1}, which write grouping structures.
+  \code{diag}, \code{cs} and \code{ar1} around a \code{|}, which write
+  grouping structures. \code{us()} and \code{ar1()} work in a \code{"glm"}
+  treatment model only; the response model and \pkg{stan4bart} have no such
+  terms.
   The equation enters the response model as written and the propensity score
   model without the terms that read the treatment, its response.
 
@@ -421,8 +424,8 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   way: the grouping factor becomes a \code{(1 | group.by)} term added to
   whatever \code{parametric} equation is supplied, so the two can be given
   together. Where \code{group.by} is a column of \code{data},
-  \code{parametric} cannot also give the groups of that column an intercept:
-  \code{bartc} stops. Crossvalidation and missing values in the covariates of the
+  \code{parametric} cannot also have \code{(1 | that column)}: \code{bartc}
+  stops. Crossvalidation and missing values in the covariates of the
   \code{parametric} equation are not available for these models, while a row
   missing its group is kept (see \sQuote{Missing Data}), and the sampling
   arguments are translated onto \code{stan4bart}'s - see \sQuote{Special
