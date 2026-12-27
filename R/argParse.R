@@ -820,7 +820,7 @@ boundFrom <- function(expr, from, own, call, env) {
   list(expr = expr, env = bound)
 }
 
-## What the term 'expr' reads, by dbarts::newdataVars: 'beside' are the variables
+## What the term 'expr' reads, by newdataVars: 'beside' are the variables
 ## that are not in 'data' and that new rows need, 'tables' the others with a value
 ## for each row, which it only looks values up in, as pop[state] or
 ## area[match(state, keys)] do, and 'unread' those that no row of 'data' made it
@@ -853,7 +853,7 @@ variableRoles <- function(expr, data, env) {
       env = env
     ))
   }
-  needs <- dbarts::newdataVars(list(term = expr), data, env)
+  needs <- newdataVars(list(term = expr), data, env)
   isHeld <- length(needs$held) > 0L
   beside <- if (isHeld) found else needs$outside
   list(
@@ -864,6 +864,13 @@ variableRoles <- function(expr, data, env) {
     isHeld = isHeld,
     env = needs$env
   )
+}
+
+## What the variables of 'formula', a formula or a named list of expressions, need
+## of new rows. The rule is dbarts' own, which it does not export. It is looked up
+## at each call, so that no copy of it is kept in this package.
+newdataVars <- function(formula, data, env = environment(formula)) {
+  get("newdataVars", envir = asNamespace("dbarts"))(formula, data, env)
 }
 
 ## Whether 'x' can be a column of 'n' rows

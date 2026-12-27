@@ -237,7 +237,7 @@ test_that("dbarts sampling arguments reach stan4bart", {
     expect_equal(component$call$warmup, 3L)
     expect_equal(component$call$chains, 2L)
     expect_equal(component$call$bart_args, quote(list(n.trees = 5L, k = 2.5)))
-    expect_equal(dim(component$stan)[2L:3L], c(7L, 2L))
+    expect_equal(dim(component$parametric)[2L:3L], c(7L, 2L))
   }
   expect_equal(dim(fit$mu.hat.obs), c(2L, 7L, nrow(test.df)))
 
@@ -432,7 +432,7 @@ test_that("n.thin keeps n.samples %/% n.thin draws on the stan4bart path, as on 
     n.trees = 5L
   )
   for (component in list(fit$fit.rsp, fit$fit.trt)) {
-    expect_equal(dim(component$stan)[2L:3L], c(10L, 2L))
+    expect_equal(dim(component$parametric)[2L:3L], c(10L, 2L))
   }
   expect_equal(fit$fit.rsp$call$skip, 2L)
 })

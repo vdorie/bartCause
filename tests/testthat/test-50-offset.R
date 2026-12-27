@@ -386,7 +386,7 @@ test_that("each part of a hurdle fit has its own offset", {
   }
   expect_error(
     predict(hurdle(alist(args.rsp = list(offset = parts))), new, type = "mu.1"),
-    "give predict offset = list(zero = , positive = ) for them",
+    "give predict offset = list(zero = , positive = ) to use in its place",
     fixed = TRUE
   )
   expect_equal(
@@ -520,7 +520,7 @@ test_that("predict evaluates an offset on new rows, or asks for one", {
   expect_true(all(draws[, 1L] == -Inf) && all(is.finite(draws[, -1L])))
   expect_error(
     predict(fits[[1L]], new[names(new) != "o"], type = "mu.1"),
-    "'offset.rsp' has no value for the rows of 'newdata', which lacks 'o'; give predict an 'offset'",
+    "'offset.rsp' has no value for the rows of 'newdata', which lacks 'o'; give predict an 'offset' to use in its place",
     fixed = TRUE
   )
 

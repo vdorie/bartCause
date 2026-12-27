@@ -650,7 +650,7 @@ refuseNewRows <- function(record, names, unread = NULL) {
         } else {
           "an 'offset'"
         },
-        " for them, or use fitted or extract if they are the training rows"
+        " to use in its place, or use fitted or extract if they are the training rows"
       )
     },
     call. = FALSE

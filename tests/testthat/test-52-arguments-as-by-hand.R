@@ -1999,6 +1999,31 @@ test_that("a treatment and groups written with the caller's variables are read a
   }
 })
 
+test_that("an offset given to predict replaces one that some new row cannot evaluate, for every row", {
+  v <- rowsV
+  fit <- handFit(quote(bartc(
+    y,
+    z,
+    x1,
+    data = rowsData,
+    offset.rsp = ifelse(is.na(id), v, x2),
+    method.trt = "none",
+    keepTrees = TRUE
+  )))
+  predicted <- function(rows, ...) {
+    predict(fit, rows, type = "mu.1", ...)
+  }
+  rows <- transform(rowsNew[1:4, ], id = c(NA, 2:4), v = NULL)
+  whole <- transform(rows, id = 1:4)
+  own <- rep(rows$x2, each = nrow(predicted(whole)))
+  expect_equal(predicted(whole, offset = 1), predicted(whole) + 1)
+  expect_equal(predicted(rows, offset = 1), predicted(whole) - own + 1)
+  expect_error(
+    predicted(rows),
+    "'v' .*give predict an 'offset' to use in its place"
+  )
+})
+
 test_that("a number that a confounder of a glm propensity model reads is the fit's", {
   k <- 2
   call <- quote(bartc(y, z, x1 + I(x2 * k), data = rowsData, keepTrees = TRUE))

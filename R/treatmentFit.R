@@ -182,14 +182,14 @@ getGLMTreatmentFit <- function(
 }
 
 ## A glm or glmer 'fit' to 'data' whose predict evaluates its terms on new rows
-## by dbarts::newdataVars: one number is the fit's, and a variable with a value
+## by newdataVars: one number is the fit's, and a variable with a value
 ## for each row that was fit, which none of them made a term read, stops it.
 withNewRowsRead <- function(fit, data) {
   if (!isS4(fit)) {
-    environment(fit$terms) <- dbarts::newdataVars(fit$terms, data)$env
+    environment(fit$terms) <- newdataVars(fit$terms, data)$env
     return(fit)
   }
-  env <- dbarts::newdataVars(attr(fit@frame, "terms"), data)$env
+  env <- newdataVars(attr(fit@frame, "terms"), data)$env
   for (part in c("terms", "formula")) {
     environment(attr(fit@frame, part)) <- env
   }

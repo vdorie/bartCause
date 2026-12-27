@@ -74,9 +74,10 @@ refit(object, newresp, \dots)
     \code{newdata}, under the name it has in the call. One that it only looks values up in, as \code{pop} in
     \code{pop[state]}, can be left out, as can one number, as \code{k} in \code{I(x2 * k)}: each keeps its
     value from the fit where \code{newdata} has no column of its name. The rule is that of
-    \code{\link[dbarts]{newdataVars}}. A fit made without \code{data} names its columns from its arguments' column
-    names, or numbers them (\code{V1}, \code{V2}, \ldots, and for confounders beside a \code{parametric}
-    equation \code{V1_bart}, \ldots); \code{newdata} uses those names, which the fit's \code{data.rsp} shows.
+    \code{\link[dbarts]{bart}}, under \code{newdata}. A fit made without \code{data} names its columns from
+    its arguments' column names, or numbers them (\code{V1}, \code{V2}, \ldots, and for confounders beside a
+    \code{parametric} equation \code{V1_bart}, \ldots); \code{newdata} uses those names, which the fit's
+    \code{data.rsp} shows.
   }
   \item{group.by}{
     The groups of the rows of \code{newdata}, for a fit with \code{group.by}; see \code{\link{bartc}}. When not
@@ -89,12 +90,13 @@ refit(object, newresp, \dots)
   \item{offset}{
     The response model's offset for the rows of \code{newdata}, one number or one for each row, used at both
     treatments. An \code{offset.rsp} written in the columns of the fit's \code{data} is evaluated in
-    \code{newdata}, and one given here adds to it. One that was a variable outside \code{data} is read from
-    \code{newdata} where it has a column of that name, and one given here is used in its place. Any other that was
-    computed beforehand has no values for new rows, so \code{offset} is then needed. That is so also for one with a part written with the
-    treatment, as in \code{10 * z + held}: use \code{type = "mu.0"} and \code{"mu.1"}, each with its own whole
-    offset. It is not used for the propensity score: where
-    \code{offset.trt} was computed beforehand, \code{predict} stops. For a
+    \code{newdata}, and one given here adds to it. An \code{offset.rsp} that cannot be evaluated for some row of
+    \code{newdata} is left out for all of them, and the \code{offset} given here is used in its place. One that
+    was a variable outside \code{data} is read from \code{newdata} where it has a column of that name, and one
+    given here is used in its place. Any other that was computed beforehand has no values for new rows, so
+    \code{offset} is then needed. That is so also for one with a part written with the treatment,
+    as in \code{10 * z + held}: use \code{type = "mu.0"} and \code{"mu.1"}, each with its own whole offset. It is
+    not used for the propensity score: where \code{offset.trt} was computed beforehand, \code{predict} stops. For a
     \code{family = "hurdle.lognormal"} fit it is the positive part's, or \code{list(zero = , positive = )} gives
     one for each part.
   }
