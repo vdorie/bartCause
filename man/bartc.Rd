@@ -18,7 +18,7 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
       crossvalidate = FALSE,
       verbose = TRUE,
       seed = NULL,
-      \dots, offset.rsp, offset.trt, keepCall = TRUE)
+      \dots, offset.rsp, offset.trt, treatment.split.prob = NULL, keepCall = TRUE)
 }
 \arguments{
   \item{response}{
@@ -260,6 +260,13 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     values; \code{args.rsp = list(offset = list(zero = , positive = ))} gives
     each part its own. For new rows, see the \code{offset} argument of
     \code{predict} in \code{\link{bartc-generics}}.
+  }
+  \item{treatment.split.prob}{
+    How often the trees of the response model split on the treatment: a number
+    between 0 and 1, the prior probability that a split is on it. \code{NULL},
+    the default, gives every column of the model the same probability, or the
+    one that \code{split.probs} gives it. See \sQuote{Splits on the treatment}
+    below. Write the name in full.
   }
   \item{keepCall}{
     A logical such that when \code{FALSE}, the call to \code{bartc} is not kept.
@@ -505,6 +512,10 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
           with a warning.
     \item \code{power}, \code{base} and \code{split.probs} are passed through
           to \pkg{dbarts}, as are the same names given to the cross-validation.
+          A \code{split.probs} in the call is for both models. Its values for
+          the treatment and the propensity score, as in
+          \code{split.probs = c(z = 2, .default = 1)}, are left out of the
+          propensity score model, which does not have those columns.
           \code{sigdf}, \code{sigquant} and \code{rngSeed}, the spellings of
           1.0-10, are still taken and are written for \pkg{dbarts} as the
           \code{family} and \code{seed} that replace them.
@@ -528,6 +539,52 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
           mean (\code{FALSE}).
   }
   
+  \strong{Splits on the treatment}
+
+  A BART response model finds an effect only where its trees split on the
+  treatment, and an effect that differs between people only where a tree splits
+  on the treatment and on a confounder. By default the treatment is one column
+  among many, and the more confounders there are, the fewer splits it gets.
+  \code{treatment.split.prob} sets its probability. The other columns, the
+  propensity score with them, share the rest in the proportions they had: equal,
+  or those of \code{split.probs}, so that
+  \code{treatment.split.prob = 0.25, split.probs = c(x1 = 2, .default = 1)}
+  has a quarter of the splits on the treatment and twice as many on \code{x1} as
+  on each other column.
+
+  Consider raising it when you expect the effect to differ between people, want
+  the effects of individuals, or have many confounders. It has a cost: where
+  there is no effect, or the same one for everybody, intervals are longer and
+  errors somewhat larger.
+
+  The probability is that of the prior. The data also decide where the trees of
+  the fit split, so the share of their splits that is on the treatment differs:
+  in simulated data with 400 rows and 8 confounders, 0.25 gave 0.24 on average
+  and 0.5 gave 0.41. A 0/1 treatment can also be split on only once on the way down a tree.
+  Below that split, \pkg{dbarts} chooses among the columns that can still be
+  split on, so even the prior's trees have a somewhat smaller share.
+
+  \itemize{
+    \item A confounder that is computed from the treatment, as
+          \code{I(z * x1)}, counts as the treatment. Such columns and the
+          treatment have equal parts of the probability.
+    \item \code{split.probs} can be given too if its values have names and none
+          is for the treatment. It cannot be \code{dart()}, which learns the
+          probability of every column from the data.
+    \item A model fit by \code{stan4bart} reads the \code{split.probs} in
+          \code{bart_args}. The probability is that of its trees, and any
+          linear term for the treatment stays as it is.
+    \item With \code{method.rsp = "bcf"} it is an error. The effect there has
+          trees of its own, set by \code{n.trees.treatment},
+          \code{treatment.base}, \code{treatment.power} and
+          \code{sd.moderate}; see \code{\link{bcf}}.
+    \item The propensity score model has no use for it.
+  }
+
+  There are other ways to have trees split more on what matters.
+  \code{split.probs = dart()} learns from the data which columns to split on,
+  and \code{method.rsp = "bcf"} models the effect by itself.
+
   \strong{Weights}
   
   \code{weights} are population weights, and the response model is fit

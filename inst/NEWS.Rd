@@ -66,6 +66,8 @@
             continuous or binary response only. A \code{parametric} part or a
             varying intercept passes the family to stan4bart (see the item
             below).
+      \item \code{bartc} gains \code{treatment.split.prob}, how often the trees
+            of the response model split on the treatment.
     }
   }
   \subsection{USER-VISIBLE CHANGES}{
