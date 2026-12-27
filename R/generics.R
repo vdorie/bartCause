@@ -305,10 +305,7 @@ predict.bartcFit <-
         is.call(treatmentExpr) &&
         is.null(x.new[[object$name.trt]])
     ) {
-      z <- tryCatch(
-        eval(treatmentExpr, x.new, parent.frame()),
-        error = function(e) NULL
-      )
+      z <- valueOnNewRows(object[["newRows"]]$treatment, x.new)
       if (inherits(z, "AsIs")) {
         class(z) <- setdiff(class(z), "AsIs")
       }
@@ -390,23 +387,10 @@ predict.bartcFit <-
       }
     }
 
-    ## the new rows' groups are read as bartc reads them, from newdata: a value
-    ## for each row fewer where it has one row fewer
+    ## the new rows' groups are read as bartc reads them, from newdata
     groupExpr <- if (!is.null(object$call)) object$call$group.by
     if (!is.null(object[["group.by"]]) && missing(group.by)) {
-      group.by <- if (!is.null(groupExpr)) {
-        env <- parent.frame()
-        read <- function(rows) {
-          tryCatch(eval(groupExpr, rows, env), error = function(e) NULL)
-        }
-        n <- nrow(x.new)
-        fewer <- read(x.new[-n, , drop = FALSE])
-        if (
-          length(fewer) == n - 1L && any(all.vars(groupExpr) %in% names(x.new))
-        ) {
-          read(x.new)
-        }
-      }
+      group.by <- valueOnNewRows(object[["newRows"]]$group.by, x.new)
       if (length(group.by) != nrow(x.new)) {
         stop(
           if (is.null(groupExpr)) {

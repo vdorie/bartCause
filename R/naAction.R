@@ -792,13 +792,14 @@ withChangedVariables <- function(
       result$columns <- c(result$columns, name)
     }
     to <- as.symbol(name)
-    if (
-      !isTreatment[i] &&
-        is.language(expr) &&
-        !(is.data.frame(data) &&
-          holdsRows(expr, newData, env, length(from)))
-    ) {
-      read[[name]] <- stats::makepredictcall(values[[i]], expr)
+    if (!isTreatment[i] && is.language(expr)) {
+      roles <- if (is.data.frame(data)) variableRoles(expr, newData, env)
+      if (!isTRUE(roles$isHeld)) {
+        read[[name]] <- stats::as.formula(
+          call("~", stats::makepredictcall(values[[i]], expr)),
+          if (is.null(roles)) env else roles$env
+        )
+      }
     }
     if (isArgument[i]) {
       call[[variables[[i]]$path]] <- to
@@ -854,7 +855,7 @@ withChangedVariables <- function(
   result$call <- call
   result$env <- env
   if (length(read) > 0L) {
-    result$read <- structure(read, .Environment = result$env)
+    result$read <- read
   }
   result$isChanged <- TRUE
   result
@@ -1096,13 +1097,8 @@ namesAssigned <- function(e) {
 ## which finds what is no column where the fit did, as that of a formula does.
 withReadColumns <- function(x, read) {
   for (name in setdiff(names(read), names(x))) {
-    expr <- read[[name]]
-    env <- attr(read, ".Environment")
-    if (!is.null(environment(expr))) {
-      env <- environment(expr)
-      expr <- expr[[2L]]
-    }
-    value <- tryCatch(eval(expr, x, env), error = function(e) NULL)
+    of <- read[[name]]
+    value <- evalOnNewRows(of[[2L]], x, environment(of))
     if (NROW(value) == nrow(x) && !is.function(value)) {
       x[[name]] <- value
     } else if (length(value) == 1L && is.atomic(value)) {

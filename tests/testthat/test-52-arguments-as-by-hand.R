@@ -1714,9 +1714,8 @@ test_that("a variable read both as itself and as a table is that of the new rows
   data$y <- data$x1 + data$z + rnorm(n)
   data$id <- sample(n)
   num <- rnorm(n)
-  tab <- rnorm(n)
   forward <- function(...) {
-    num <- tab <- NULL
+    num <- NULL
     bartc(...)
   }
   new <- transform(data[1:7, ], id = 7:1)
@@ -1769,6 +1768,254 @@ test_that("a variable read both as itself and as a table is that of the new rows
       }
     }
   }
+})
+
+## data whose controls alone have g of 5, and new rows of it, whose first have no
+## id; 'v' has a value for each row that is fit
+rowsData <- local({
+  set.seed(4)
+  n <- 50L
+  data <- data.frame(x1 = rnorm(n), x2 = rnorm(n), g = rep_len(1:5, n))
+  data$z <- ifelse(data$g == 5, 0, rep_len(0:1, n))
+  data$y <- data$x1 + data$z + rnorm(n)
+  data$id <- sample(n)
+  data
+})
+rowsNew <- transform(rowsData[50:1, ], id = replace(id, 1:3, NA), v = x2 + 1)
+row.names(rowsNew) <- NULL
+rowsV <- rowsData$x2^2
+rowsWhole <- cbind(rowsData, v = rowsV)
+
+## the calls with 'term' at each place that a model of the analysis reads it
+callsWith <- function(term) {
+  if (is.call(term) && identical(term[[1L]], quote(`+`))) {
+    term <- call("I", term)
+  }
+  confounders <- bquote(x1 + x2 + .(term))
+  calls <- list(
+    bart = list(confounders = confounders, method.trt = "bart"),
+    glm = list(confounders = confounders, method.trt = "glm"),
+    offset = list(offset.rsp = term, method.trt = "none"),
+    glmOffset = list(offset.trt = term, method.trt = "glm"),
+    list = list(args.rsp = call("list", offset = term), method.trt = "none")
+  )
+  if (
+    requireNamespace("stan4bart", quietly = TRUE) &&
+      requireNamespace("lme4", quietly = TRUE)
+  ) {
+    slope <- bquote(x1 + (0 + .(term) | g))
+    calls <- c(
+      calls,
+      list(
+        parametric = list(parametric = term, method.trt = "bart"),
+        slope = list(parametric = slope, method.trt = "none"),
+        glmer = list(
+          confounders = confounders,
+          group.by = quote(g),
+          method.trt = "glm"
+        )
+      )
+    )
+  }
+  lapply(calls, function(arguments) {
+    if (is.null(arguments$confounders)) {
+      arguments$confounders <- quote(x1 + x2)
+    }
+    arguments$keepTrees <- TRUE
+    as.call(c(quote(bartc), quote(y), quote(z), arguments))
+  })
+}
+rowsFit <- function(call, data, env = parent.frame()) {
+  call$data <- data
+  handFit(call, env)
+}
+rowsPredicted <- function(fit, new) {
+  types <- c("mu.1", if (!is.null(fit$fit.trt)) "p.score")
+  lapply(types, function(type) {
+    set.seed(3L)
+    ## a term that is another's values leaves glm a design of lower rank
+    suppressWarnings(as.vector(predict(fit, new, type = type)))
+  })
+}
+
+test_that("a value for each row that was fit is asked for or refused at predict, however it is found", {
+  outside <- c("v", "named")
+  on.exit(rm(list = outside, envir = globalenv()))
+  assign("v", rowsV, globalenv())
+  assign("named", "v", globalenv())
+  tv <- t(rowsV)
+  days <- as.POSIXlt(as.Date("2020-01-01") + rowsData$id)
+  layers <- array(rowsV, c(50L, 1L, 1L))
+  stored <- methods::as(rowsV, "sparseVector")
+  terms <- alist(
+    v = get("v", mode = "numeric"),
+    v = get(named),
+    v = cumsum(v),
+    layers = layers[, 1, 1],
+    stored = as.vector(stored),
+    days = days$yday,
+    ifelse(x1 > 0, globalenv()$v, 0),
+    ifelse(x1 > 0, get("v", globalenv()), 0),
+    ifelse(x1 > 0, tv[1, ], 0),
+    x1 + rep(0:1, each = 25)
+  )
+  for (i in seq_along(terms)) {
+    calls <- callsWith(terms[[i]])
+    values <- eval(terms[[i]], rowsData)
+    byHand <- callsWith(quote(value))
+    whole <- cbind(rowsData, value = values)
+    name <- names(terms)[i]
+    for (where in names(calls)) {
+      info <- paste(where, deparse1(terms[[i]]))
+      fit <- rowsFit(calls[[where]], quote(rowsData))
+      expect_equal(
+        handDraws(fit),
+        handDraws(rowsFit(byHand[[where]], quote(whole))),
+        info = info
+      )
+      for (rows in list(rowsNew, rowsNew[1:7, ])) {
+        expect_error(
+          rowsPredicted(fit, rows[names(rows) != "v"]),
+          paste0("has no value for the rows of 'newdata'.*", name),
+          info = info
+        )
+      }
+    }
+  }
+})
+
+test_that("a value for each row that was fit, which none of them reads, is asked for by the new rows that do", {
+  v <- rowsV
+  kept <- list(v = rowsV)
+  across <- t(rowsV)
+  asked <- "'v' has one value for each training row and none for new rows; add a column 'v' to the new rows"
+  terms <- alist(
+    v = ifelse(is.na(id), v, x1),
+    v = ifelse(is.na(id), sapply(seq_along(x1), function(i) v[i]), x1),
+    kept = ifelse(is.na(id), kept$v, x1),
+    across = ifelse(is.na(id), across[1, ], x1)
+  )
+  lacks <- rowsNew[names(rowsNew) != "v"]
+  for (i in seq_along(terms)) {
+    calls <- callsWith(terms[[i]])
+    for (where in names(calls)) {
+      info <- paste(where, deparse1(terms[[i]]))
+      fit <- rowsFit(calls[[where]], quote(rowsData))
+      byHand <- rowsFit(callsWith(quote(x1 + 0))[[where]], quote(rowsData))
+      name <- names(terms)[i]
+      for (rows in list(lacks, lacks[1:7, ])) {
+        expect_error(
+          rowsPredicted(fit, rows),
+          if (name == "v") asked else paste0("'", name, "' has values for the"),
+          fixed = TRUE,
+          info = info
+        )
+      }
+      ## the rows that do not read it need nothing
+      expect_equal(
+        rowsPredicted(fit, lacks[4:9, ]),
+        rowsPredicted(byHand, lacks[4:9, ]),
+        info = info
+      )
+      if (name == "v") {
+        read <- rowsNew
+        read$term <- ifelse(is.na(read$id), read$v, read$x1)
+        whole <- cbind(rowsData, term = rowsData$x1 + 0)
+        byHand <- rowsFit(callsWith(quote(term))[[where]], quote(whole))
+        expect_equal(
+          rowsPredicted(fit, rowsNew),
+          rowsPredicted(byHand, read),
+          info = info
+        )
+      }
+    }
+  }
+})
+
+test_that("a value for each row that only the rows at the other treatment read is theirs", {
+  v <- rowsV
+  term <- quote(ifelse(z == 1 & g == 5, v, x1))
+  ## the treatment model reads no treatment
+  calls <- callsWith(term)
+  calls <- calls[intersect(names(calls), c("bart", "offset", "list", "slope"))]
+  for (where in names(calls)) {
+    call <- calls[[where]]
+    call$method.trt <- "none"
+    fit <- rowsFit(call, quote(rowsData))
+    byHand <- rowsFit(call, quote(rowsWhole))
+    expect_equal(handDraws(fit), handDraws(byHand), info = where)
+    expect_error(
+      rowsPredicted(fit, rowsNew[names(rowsNew) != "v"]),
+      "'v'",
+      info = where
+    )
+    expect_equal(
+      rowsPredicted(fit, rowsNew),
+      rowsPredicted(byHand, rowsNew),
+      info = where
+    )
+  }
+})
+
+test_that("a treatment and groups written with the caller's variables are read as the fit read them", {
+  v <- rowsV
+  k <- 1
+  lacks <- rowsNew[names(rowsNew) != "v"]
+  asked <- "'v' has one value for each training row"
+  ofGroup <- quote(bartc(y, z, x1, data = rowsData, method.trt = "none"))
+  ofGroup$use.ranef <- FALSE
+  ofTreatment <- quote(bartc(y, z, x1, data = rowsData, method.trt = "none"))
+  predicted <- function(fit, rows) as.vector(predict(fit, rows, type = "mu"))
+  for (reads in c(TRUE, FALSE)) {
+    ofGroup$group.by <- if (reads) {
+      quote(ifelse(is.na(id), v > 1, g > k))
+    } else {
+      quote(ifelse(is.na(id), FALSE, v > g / 5))
+    }
+    ofTreatment$treatment <- if (reads) {
+      quote(ifelse(is.na(id), v > 0, x2 > k - 1))
+    } else {
+      quote(x2 > v - k)
+    }
+    for (call in list(ofGroup, ofTreatment)) {
+      call$keepTrees <- TRUE
+      fit <- handFit(call)
+      byHand <- call
+      byHand$data <- quote(rowsWhole)
+      byHand <- handFit(byHand)
+      is <- predicted(byHand, rowsNew)
+      expect_equal(predicted(fit, rowsNew), is)
+      for (rows in list(lacks, lacks[1:7, ])) {
+        expect_error(
+          predicted(fit, rows),
+          if (reads) asked else "newdata",
+          fixed = TRUE
+        )
+      }
+      ## one number is the fit's
+      k <- 5
+      expect_equal(predicted(fit, rowsNew), is)
+      k <- 1
+    }
+  }
+})
+
+test_that("a number that a confounder of a glm propensity model reads is the fit's", {
+  k <- 2
+  call <- quote(bartc(y, z, x1 + I(x2 * k), data = rowsData, keepTrees = TRUE))
+  call$method.trt <- "glm"
+  fit <- handFit(call)
+  is <- predict(fit, rowsNew, type = "p.score")
+  k <- 3
+  expect_equal(predict(fit, rowsNew, type = "p.score"), is)
+  expect_equal(
+    predict(fit, cbind(rowsNew, k = 2), type = "p.score"),
+    is
+  )
+  expect_false(isTRUE(all.equal(
+    predict(fit, cbind(rowsNew, k = 3), type = "p.score"),
+    is
+  )))
 })
 
 test_that("values that repeat do not make a table of a variable", {

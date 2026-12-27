@@ -158,6 +158,10 @@ getGLMTreatmentFit <- function(
     }
   )
 
+  if (!is.null(glmCall[["data"]])) {
+    glmFit <- withNewRowsRead(glmFit, eval(glmCall[["data"]], evalEnv))
+  }
+
   ## the fit's call reads as the user wrote the family, where it was not
   ## translated
   if (!is.null(shownFamily)) {
@@ -175,6 +179,21 @@ getGLMTreatmentFit <- function(
     groupColumns = NULL,
     groupName = if (!is.null(matchedCall[["group.by"]])) groupName(glmCall)
   )
+}
+
+## A glm or glmer 'fit' to 'data' whose predict evaluates its terms on new rows
+## by dbarts::newdataVars: one number is the fit's, and a variable with a value
+## for each row that was fit, which none of them made a term read, stops it.
+withNewRowsRead <- function(fit, data) {
+  if (!isS4(fit)) {
+    environment(fit$terms) <- dbarts::newdataVars(fit$terms, data)$env
+    return(fit)
+  }
+  env <- dbarts::newdataVars(attr(fit@frame, "terms"), data)$env
+  for (part in c("terms", "formula")) {
+    environment(attr(fit@frame, part)) <- env
+  }
+  fit
 }
 
 ## The treatment is binary, so its model's family must be: the message for a

@@ -496,7 +496,7 @@ readEquation <- function(expr, argument, call, data, env, given, others) {
       if (!isGroup && !of$isHeld) {
         result$read[[name]] <- stats::as.formula(
           call("~", stats::makepredictcall(of$value, e)),
-          from
+          of$env
         )
         asked <- vapply(lapply(of$asked, as.name), written, "")
         result$columns <- c(result$columns, structure(asked, names = asked))
@@ -524,11 +524,18 @@ readEquation <- function(expr, argument, call, data, env, given, others) {
       all.vars
     ))
     terms <- if (isGroup) list(expr) else termsOf(expr)
-    roles <- rolesOfTerms(terms, result$data, env)
+    treated <- all.vars(call[["treatment"]])
+    roles <- rolesOfTerms(terms, result$data, env, treated)
     ## the fits find no variable but a column in a function written out
     inFunctions <- unlist(lapply(terms, namesInFunctions))
-    beside <- union(roles$beside, intersect(roles$tables, inFunctions))
+    inFunctions <- intersect(c(roles$tables, roles$unread), inFunctions)
+    beside <- union(roles$beside, inFunctions)
     beside <- setdiff(beside, ofModel)
+    ## what is no column is the fits' own to read
+    beside <- Filter(
+      function(name) isColumnOf(get(name, env), nrow(given)),
+      beside
+    )
     for (name in beside) {
       result$data[[name]] <- get(name, env)
     }
@@ -623,9 +630,10 @@ namesWritten <- function(expr, generated, writer) {
 ## function as with(rates, v) or rates %$% v finds an element by a name that is a
 ## variable's too, or since it draws random numbers, once for each model and
 ## again for the rows at the other treatment, or since it has a bar, a logical
-## "or" that lme4 reads as a group's term. It also needs one where it 'isHeld'
-## at a value for each row that new rows do not have. 'asked' are the variables
-## with a value for each row that it reads, which new rows need.
+## "or" that lme4 reads as a group's term. It also needs one where it reads what
+## no column can hold, as a sparse vector, and where it 'isHeld' at a value for
+## each row that new rows do not have. 'asked' are the variables that new rows
+## need for it, and 'env' is where it is evaluated on them.
 ##
 ## A term that reads the treatment, one of the names 'ofTreatment', differs in the
 ## rows at the other one and can be no column. Such a one whose value the fits
@@ -648,14 +656,8 @@ columnOfTerm <- function(e, given, from, ofTreatment, ofModel, isGroup) {
   beside <- setdiff(roles$beside, ofModel)
   rows <- as.list(given[intersect(names(given), all.vars(e))])
   rows[beside] <- mget(beside, from, inherits = TRUE)
-  isOfPackages <- function(name) {
-    value <- get0(name, from)
-    is.primitive(value) ||
-      is.function(value) && isNamespace(environment(value))
-  }
-  functions <- setdiff(all.names(e, unique = TRUE), c(names(given), beside))
-  result$isHeld <- !all(vapply(functions, isOfPackages, NA)) &&
-    holdsRows(e, rows, from, n)
+  result$isHeld <- roles$isHeld
+  isObject <- !all(vapply(rows[beside], isColumnOf, NA, n))
   held <- withValues(e, names(given), from)
   isOther <- !identical(held$expr, e) &&
     !haveSameValues(value, withSeedKept(read(held$expr, given))) ||
@@ -663,17 +665,19 @@ columnOfTerm <- function(e, given, from, ofTreatment, ofModel, isGroup) {
   isRandom <- !identical(before, after)
   ofGroup <- isGroup && length(beside) > 0L
   ## the fits find no variable but a column in a function written out
-  isUnfound <- any(roles$tables %in% namesInFunctions(e))
+  isUnfound <- any(c(roles$tables, roles$unread) %in% namesInFunctions(e))
   ## lme4 reads a bar anywhere in a formula as a group's term, one inside a
   ## function too, so a term that has one is a column, which has none
   isBarred <- any(c("|", "||") %in% all.names(e))
   if (isGroup) {
     ## nor one that was handed on, by the name it has here
     generated <- names(get0("generated names", from))
+    functions <- setdiff(all.names(e, unique = TRUE), c(names(given), beside))
     handedOn <- lapply(intersect(functions, generated), get0, from)
     isUnfound <- isUnfound || any(vapply(handedOn, is.function, NA))
   }
-  if (!any(isOther, isRandom, result$isHeld, ofGroup, isUnfound, isBarred)) {
+  needsColumn <- c(isOther, isRandom, ofGroup, isUnfound, isBarred, isObject)
+  if (!any(needsColumn, result$isHeld)) {
     return(result)
   }
 
@@ -703,11 +707,9 @@ columnOfTerm <- function(e, given, from, ofTreatment, ofModel, isGroup) {
     restoreSeed(after)
   }
   if (!result$isHeld) {
-    result$asked <- Filter(
-      isRead,
-      union(beside, setdiff(intersect(all.vars(e), names(given)), ofModel))
-    )
+    result$asked <- setdiff(roles$columns, ofModel)
   }
+  result$env <- roles$env
   result$value <- value
   result
 }
@@ -818,13 +820,13 @@ boundFrom <- function(expr, from, own, call, env) {
   list(expr = expr, env = bound)
 }
 
-## The caller's variables with a value for each row of 'data' that the term 'expr'
-## reads, by what they are in it. Those 'beside' the data are the ones new rows
-## need, and 'tables' are those that it only looks values up in, as pop[state] or
-## area[match(state, keys)] do. The values tell, not how it is written: with the
-## rows in another order it has its values in that order while the tables stay as
-## they are, and the others have to move along. One that is read both as itself
-## and as a table, as in v + v[id], is one that new rows need, in both places.
+## What the term 'expr' reads, by dbarts::newdataVars: 'beside' are the variables
+## that are not in 'data' and that new rows need, 'tables' the others with a value
+## for each row, which it only looks values up in, as pop[state] or
+## area[match(state, keys)] do, and 'unread' those that no row of 'data' made it
+## read. 'columns' are all that new rows need. 'isHeld' is whether it has values
+## that belong to the rows of 'data', so that others have none, and 'env' where
+## it is evaluated on new rows.
 variableRoles <- function(expr, data, env) {
   n <- nrow(data)
   found <- character()
@@ -832,142 +834,61 @@ variableRoles <- function(expr, data, env) {
     name <- if (mode == "any" && is.symbol(e)) as.character(e) else ""
     if (name %not_in% c("", ".", names(data), hidden, found)) {
       value <- get0(name, env)
-      if (is.atomic(value) && NROW(value) == n) {
+      if (isColumnOf(value, n)) {
         found <<- c(found, name)
       }
     }
     NULL
   })
-  result <- list(beside = found, tables = character())
-  if (length(found) == 0L || is.symbol(expr) || n < 2L) {
-    return(result)
-  }
-  rows <- as.list(data[intersect(names(data), all.vars(expr))])
-  values <- mget(found, env, inherits = TRUE)
-  value <- valueOnRows(expr, c(rows, values), env, n, seq_len(n))
-  if (is.atomic(value) && length(value) == 1L) {
-    ## one number for all rows
-    result$beside <- character()
-    result$tables <- found
-    return(result)
-  }
-  if (NROW(value) != n && !is.list(value)) {
-    return(result)
-  }
-  moved <- movedWithRows(expr, rows, values, env, n, value)
-  if (!is.null(moved)) {
-    result$beside <- moved
-    result$tables <- setdiff(found, moved)
-    return(result)
-  }
-  result
-}
-
-## The fewest of 'values', each with one for every row, that have to be put in
-## another order with the 'rows' of the data for 'expr' to have its 'value' in
-## that order; NULL where no choice does it.
-movedWithRows <- function(expr, rows, values, env, n, value) {
-  on <- function(at, moved, values) {
-    ## a column has no names for its rows
-    values[moved] <- lapply(rowsOfValue(values[moved], n, at), function(x) {
-      if (is.null(dim(x))) unname(x) else x
-    })
-    valueOnRows(expr, c(rowsOfValue(rows, n, at), values), env, n)
-  }
-  follows <- function(moved) {
-    isInOrder <- function(values, value) {
-      isInOrders(function(at) on(at, moved, values), value, n)
-    }
-    if (!isInOrder(values, value)) {
-      return(FALSE)
-    }
-    ## there can be fewer rows
-    fewer <- on(-n, moved, values)
-    if (!is.list(fewer) && NROW(fewer) != n - 1L) {
-      return(FALSE)
-    }
-    for (name in names(values)) {
-      for (blanked in blankedHalves(values[[name]], n)) {
-        others <- replace(values, name, list(blanked))
-        is <- valueOnRows(expr, c(rows, others), env, n)
-        if (hasShapeOf(is, value) && !isInOrder(others, is)) {
-          return(FALSE)
-        }
-      }
-    }
-    TRUE
-  }
-  ## of many, a few or all but a few are tried
-  sizes <- seq(0L, length(values))
-  if (length(values) > 5L) {
-    sizes <- sizes[pmin(sizes, rev(sizes)) <= 2L]
-  }
-  for (size in sizes) {
-    choices <- utils::combn(names(values), size, simplify = FALSE)
-    moved <- Find(follows, choices)
-    if (!is.null(moved)) {
-      return(moved)
-    }
-  }
-  NULL
-}
-
-## Whether 'valueAt' of two other orders of the 'n' rows is 'value' in them
-isInOrders <- function(valueAt, value, n) {
-  for (at in otherOrders(n)) {
-    if (!sameOnRows(valueAt(at), rowsOfValue(value, n, at))) {
-      return(FALSE)
-    }
-  }
-  TRUE
-}
-hasShapeOf <- function(a, b) {
-  is.list(a) == is.list(b) && NROW(a) == NROW(b)
-}
-
-## 'x' without the values of half of its 'n' rows, and without those of the other
-## half. Values that are repeated can agree with those of other rows, and which
-## are missing does not.
-blankedHalves <- function(x, n) {
-  half <- seq_len(n) <= n %/% 2L
-  list(blankRows(x, which(half), n), blankRows(x, which(!half), n))
-}
-blankRows <- function(x, rows, n) {
-  if (is.environment(x)) {
-    return(list2env(
-      blankRows(as.list(x, all.names = TRUE), rows, n),
-      parent = parent.env(x)
+  isOne <- is.symbol(expr) &&
+    (length(found) > 0L ||
+      as.character(expr) %in% names(data) ||
+      length(get0(as.character(expr), env)) != n)
+  if (n < 2L || isOne) {
+    ofData <- intersect(all.vars(expr), names(data))
+    return(list(
+      beside = found,
+      columns = c(ofData, found),
+      isHeld = FALSE,
+      env = env
     ))
   }
-  if (is.list(x)) {
-    parts <- lapply(unclass(x), function(part) {
-      if (is.environment(part)) part else blankRows(part, rows, n)
-    })
-    attributes(parts) <- attributes(x)
-    return(parts)
-  }
-  if (is.atomic(x) && !isS4(x)) {
-    if (length(dim(x)) == 2L && ncol(x) == n) {
-      x[, rows] <- NA
-    } else if (length(dim(x)) == 2L && nrow(x) >= n) {
-      x[rows, ] <- NA
-    } else if (length(x) >= n) {
-      x[rows] <- NA
-    }
-  }
-  x
+  needs <- dbarts::newdataVars(list(term = expr), data, env)
+  isHeld <- length(needs$held) > 0L
+  beside <- if (isHeld) found else needs$outside
+  list(
+    beside = beside,
+    tables = setdiff(found, c(beside, needs$unread)),
+    unread = needs$unread,
+    columns = needs$columns$term,
+    isHeld = isHeld,
+    env = needs$env
+  )
 }
-sameOnRows <- function(a, b) {
-  isTRUE(all.equal(a, b, check.attributes = FALSE))
+
+## Whether 'x' can be a column of 'n' rows
+isColumnOf <- function(x, n) {
+  is.atomic(x) && !isS4(x) && length(dim(x)) < 3L && NROW(x) == n
 }
 
 ## The roles of the variables in 'terms': one that is a table in some of them
-## alone is one that new rows need
-rolesOfTerms <- function(terms, data, env) {
+## alone is one that new rows need. So is one that no row made a term written
+## with the treatment, one of the names 'ofTreatment', read: the rows at the
+## other treatment can.
+rolesOfTerms <- function(terms, data, env, ofTreatment = NULL) {
   roles <- lapply(terms, variableRoles, data, env)
-  beside <- unique(unlist(lapply(roles, `[[`, "beside")))
-  tables <- unique(unlist(lapply(roles, `[[`, "tables")))
-  list(beside = beside, tables = setdiff(tables, beside))
+  isTreated <- vapply(terms, function(e) any(all.vars(e) %in% ofTreatment), NA)
+  of <- function(roles, part) unique(unlist(lapply(roles, `[[`, part)))
+  beside <- union(of(roles, "beside"), of(roles[isTreated], "unread"))
+  list(
+    beside = beside,
+    tables = setdiff(of(roles, "tables"), beside),
+    unread = setdiff(of(roles, "unread"), beside)
+  )
+}
+
+sameOnRows <- function(a, b) {
+  isTRUE(all.equal(a, b, check.attributes = FALSE))
 }
 
 ## 'expr' with other names for its variables, but for those that are a
@@ -994,71 +915,13 @@ termsOf <- function(expr) {
   )
 }
 
-## Whether 'expr' has values that belong to the 'n' rows of 'data' and are not
-## read from there, so that other rows have none: it has one for each of the 'n'
-## on a row less, or, where something else that it reads is large enough to hold
-## them, does not follow the rows into another order. What depends on the order
-## itself, as cumsum(x), cannot be told from that and is taken for it.
-holdsRows <- function(expr, data, env, n) {
-  if (n <= 1L) {
-    return(FALSE)
-  }
-  if (NROW(valueOnRows(expr, data, env, n, -n)) == n) {
-    return(TRUE)
-  }
-  names <- character()
-  mapTerms(expr, function(e, hidden, mode) {
-    if (is.symbol(e)) {
-      names <<- union(names, setdiff(as.character(e), hidden))
-    }
-    NULL
-  })
-  names <- setdiff(names, c("", names(data)))
-  sizes <- vapply(names, function(name) sizeOf(get0(name, env)), 0)
-  if (sum(sizes) < n) {
-    return(FALSE)
-  }
-  if (!followsRows(expr, data, env, n)) {
-    return(TRUE)
-  }
-  shape <- valueOnRows(expr, data, env, n)
-  isHeld <- function(name) {
-    x <- get(name, env)
-    if (!is.list(x) && !is.environment(x)) {
-      return(FALSE)
-    }
-    ## an environment can have what cannot be read, which holds nothing
-    halves <- tryCatch(blankedHalves(x, n), error = function(e) NULL)
-    for (blanked in halves) {
-      within <- new.env(parent = env)
-      within[[name]] <- blanked
-      value <- valueOnRows(expr, data, within, n)
-      if (hasShapeOf(value, shape) && !followsRows(expr, data, within, n)) {
-        return(TRUE)
-      }
-    }
-    FALSE
-  }
-  any(vapply(names[sizes >= n], isHeld, NA))
-}
-
-## The value of 'expr' with the rows 'at' of 'data', NULL where it has none
-valueOnRows <- function(expr, data, env, n, at = NULL) {
-  if (!is.null(at)) {
-    data <- rowsOfValue(data, n, at)
-  }
+## The value of 'expr' on the 'n' rows of 'data', NULL where it has none
+valueOnRows <- function(expr, data, env, n) {
   value <- withSeedKept(tryCatch(
     suppressWarnings(eval(expr, data, env)),
     error = function(e) NULL
   ))
   if (is.list(value)) lapply(value, rowValues, n) else rowValues(value, n)
-}
-
-## Whether 'expr' with the rows of 'data' in two other orders has its values in
-## those orders
-followsRows <- function(expr, data, env, n) {
-  valueAt <- function(at) valueOnRows(expr, data, env, n, at)
-  isInOrders(valueAt, valueAt(seq_len(n)), n)
 }
 
 ## Two orders of 'n' rows, without random numbers, in which none is in its place
@@ -1069,45 +932,6 @@ otherOrders <- function(n) {
     at[cycle] <- cycle[c(seq_len(n)[-1L], 1L)]
     at
   })
-}
-
-## How many values can be read from 'value': those in a list, an environment or
-## the slots of an object, and for a function that is no package's, those of the
-## variables it names.
-## Inf where that is not found at the 'depth' looked to.
-sizeOf <- function(value, depth = 5L) {
-  if (is.function(value)) {
-    env <- environment(value)
-    if (is.primitive(value) || isNamespace(env)) {
-      return(0)
-    }
-    code <- body(value)
-    own <- setdiff(namesAssigned(code), namesReadFirst(code))
-    names <- setdiff(
-      all.names(code, unique = TRUE),
-      c(names(formals(value)), own)
-    )
-    value <- lapply(names, get0, env)
-  } else if (is.environment(value)) {
-    value <- as.list(value, all.names = TRUE)
-  } else if (isS4(value) && !is.list(value)) {
-    ## the slots are its attributes
-    slots <- Filter(
-      function(x) is.atomic(x) || is.list(x),
-      attributes(value)
-    )
-    value <- c(slots, if (is.atomic(value)) list(as.vector(value)))
-  } else if (!is.list(value)) {
-    ## an object can refuse to be asked
-    size <- tryCatch(length(value), error = function(e) 0)
-    return(if (is.language(value)) 0 else size)
-  } else {
-    value <- unclass(value)
-  }
-  if (depth == 0L) {
-    return(Inf)
-  }
-  sum(vapply(value, sizeOf, 0, depth - 1L))
 }
 
 ## 'newdata' with the columns that a model's fit read beside its data, by what

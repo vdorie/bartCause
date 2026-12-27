@@ -408,27 +408,48 @@ resolveOffset <- function(
 ## each of those is a column that new rows can have as well, and 'isBeside' then
 ## says that an offset given to predict is used in its place.
 offsetRecord <- function(expr, treatment, columns, env, n, data, z) {
-  written <- expr
-  name <- NULL
-  if (!is.null(treatment)) {
-    name <- ".offset.treatment"
-    swap <- list(from = treatment$expr, to = as.name(name))
-    written <- swapTerms(expr, list(swap))
-  }
   if (!is.data.frame(data)) {
     data <- as.data.frame(matrix(0, n, 0L))
   }
-  if (!is.null(name)) {
-    data[[name]] <- z
+  if (!is.null(treatment)) {
+    name <- as.name(".offset.treatment")
+    expr <- swapTerms(expr, list(list(from = treatment$expr, to = name)))
+    data[[as.character(name)]] <- z
   }
+  read <- readOnNewRows(expr, data, env)
+  if (is.null(read)) {
+    return(list())
+  }
+  beside <- read$beside
+  columns <- c(columnsRead(read$expr, columns), beside)
+  if (!is.null(treatment)) {
+    swap <- list(from = name, to = treatment$expr)
+    read$expr <- swapTerms(read$expr, list(swap))
+  }
+  list(
+    expr = read$expr,
+    treatment = treatment,
+    columns = columns,
+    isBeside = length(beside) > 0L,
+    env = read$env
+  )
+}
+
+## An argument of the call, 'expr', as it is evaluated on new rows, which have a
+## variable by the name it was written with, and not a value made of it: 'expr'
+## and the 'env' for it, with the 'columns' that they need and those of these that
+## were 'beside' the 'data'.
+## NULL where its values belong to the rows of 'data'.
+readOnNewRows <- function(expr, data, env) {
+  n <- nrow(data)
   ## a part handed on by a call has the variables that it was written with
   generated <- get0("generated names", env)
   isWhole <- vapply(generated, function(of) is.call(of$expr), NA)
   env <- new.env(parent = env)
   env[["generated names"]] <- generated[!isWhole]
-  for (name in intersect(all.vars(written), names(generated)[isWhole])) {
+  for (name in intersect(all.vars(expr), names(generated)[isWhole])) {
     of <- generated[[name]]
-    call <- call("offset", written)
+    call <- call("offset", expr)
     bound <- tryCatch(
       boundFrom(of$expr, of$from, names(data), call, env),
       error = function(e) NULL
@@ -442,61 +463,71 @@ offsetRecord <- function(expr, treatment, columns, env, n, data, z) {
       next
     }
     env <- bound$env
-    written <- withNames(written, structure(list(bound$expr), names = name))
+    expr <- withNames(expr, structure(list(bound$expr), names = name))
   }
-  beside <- variableRoles(written, data, env)$beside
-  ## new rows have a variable by the name it was written with, and not a value
-  ## made of it
+  roles <- variableRoles(expr, data, env)
   generated <- get0("generated names", env)
-  generated <- generated[intersect(all.vars(written), names(generated))]
-  ofRows <- asGiven <- list()
-  env <- new.env(parent = env)
-  for (name in names(generated)) {
+  generated <- generated[intersect(all.vars(expr), names(generated))]
+  asGiven <- list()
+  within <- new.env(parent = env)
+  for (name in if (!roles$isHeld) names(generated)) {
     of <- generated[[name]]$expr
     value <- get(name, env)
-    ## what the offset assigns starts from the variable of that name
-    others <- setdiff(all.vars(written), c(name, namesAssigned(written)))
-    taken <- c(names(data), names(ofRows), others)
+    ## what the argument assigns starts from the variable of that name
+    others <- setdiff(all.vars(expr), c(name, namesAssigned(expr)))
+    taken <- c(names(data), ls(within, all.names = TRUE), others)
     isNamed <- is.symbol(of) &&
       !isDotsElement(of) &&
       as.character(of) %not_in% taken
-    if (name %in% beside) {
-      if (!isNamed) {
-        return(list())
-      }
-      ofRows[[as.character(of)]] <- value
-    } else if (!isNamed || is.function(value)) {
-      next
-    } else {
-      env[[as.character(of)]] <- value
+    if (name %in% roles$beside && !isNamed) {
+      return(NULL)
     }
-    asGiven[[name]] <- of
+    if (isNamed && !is.function(value)) {
+      within[[as.character(of)]] <- value
+      asGiven[[name]] <- of
+    }
   }
-  written <- do.call(substitute, list(written, asGiven))
-  beside <- setdiff(beside, names(asGiven))
-  data[names(ofRows)] <- ofRows
-  data[beside] <- mget(beside, env, inherits = TRUE)
-  beside <- union(beside, names(ofRows))
-  if (holdsRows(written, as.list(data), env, n)) {
-    return(list())
+  if (length(asGiven) > 0L) {
+    expr <- do.call(substitute, list(expr, asGiven))
+    roles <- variableRoles(expr, data, within)
   }
-  read <- columnsRead(written, columns)
-  if (!is.null(treatment)) {
-    written <- swapTerms(
-      written,
-      list(list(
-        from = as.name(".offset.treatment"),
-        to = treatment$expr
-      ))
-    )
+  if (!roles$isHeld) {
+    c(list(expr = expr), roles[c("beside", "columns", "env")])
   }
-  list(
-    expr = written,
-    treatment = treatment,
-    columns = c(read, beside),
-    isBeside = length(beside) > 0L,
-    env = env
-  )
+}
+
+## The treatment and the groups of a 'call' to bartc on 'data' as predict reads
+## them on new rows, each as readOnNewRows has it. A treatment that is a variable
+## is a column of the new rows.
+argumentsOnNewRows <- function(call, env, data) {
+  if (!is.data.frame(data)) {
+    z <- tryCatch(evalAhead(call[["treatment"]], data, env), error = identity)
+    data <- as.data.frame(matrix(0, NROW(z), 0L))
+  }
+  given <- as.list(call)[c("treatment", "group.by")]
+  isRead <- c(is.call(given[[1L]]), is.language(given[[2L]]))
+  lapply(given[isRead], function(expr) {
+    tryCatch(readOnNewRows(expr, data, env), error = function(e) NULL)
+  })
+}
+
+## An argument that argumentsOnNewRows 'read' evaluated on 'rows', NULL where it
+## has no value there
+valueOnNewRows <- function(read, rows) {
+  if (!is.null(read) && all(read$columns %in% names(rows))) {
+    evalOnNewRows(read$expr, rows, read$env)
+  }
+}
+
+## 'expr' evaluated in 'rows' and then the 'env' of a record for new rows, NULL
+## for an error. Stops where these are the first to read a variable with a value
+## for each row that was fit, naming it.
+evalOnNewRows <- function(expr, rows, env) {
+  value <- tryCatch(eval(expr, rows, env), error = identity)
+  if (inherits(value, "dbartsNoValueError")) {
+    stop(conditionMessage(value), call. = FALSE)
+  }
+  if (!inherits(value, "error")) value
 }
 
 ## Those of 'columns', names, that 'expr' reads
@@ -555,6 +586,7 @@ offsetOnNewRows <- function(record, newdata, z = NULL, given = NULL) {
   }
   n <- nrow(newdata)
   isReplaced <- isTRUE(record$isBeside) && !is.null(given)
+  unread <- NULL
   own <- if (!isReplaced && all(record$columns %in% names(newdata))) {
     treatment <- record$treatment
     tryCatch(
@@ -563,6 +595,10 @@ offsetOnNewRows <- function(record, newdata, z = NULL, given = NULL) {
       } else {
         z <- treatment$values[rep_len(z, n) + 1]
         evalOffset(record$expr, treatment$expr, z, newdata, record$env)
+      },
+      dbartsNoValueError = function(e) {
+        unread <<- conditionMessage(e)
+        NULL
       },
       error = function(e) NULL
     )
@@ -574,7 +610,7 @@ offsetOnNewRows <- function(record, newdata, z = NULL, given = NULL) {
   if (length(own) == 0L || !all(vapply(own, isValue, NA))) {
     own <- NULL
     if (!all(record$parts %in% names(given))) {
-      refuseNewRows(record, names(newdata))
+      refuseNewRows(record, names(newdata), unread)
     }
   }
   parts <- union(names(own), names(given))
@@ -586,8 +622,9 @@ offsetOnNewRows <- function(record, newdata, z = NULL, given = NULL) {
 }
 
 ## Stops where a model's offset has no value on new rows, whose columns are
-## 'names'
-refuseNewRows <- function(record, names) {
+## 'names'; 'unread' says which variable these rows are the first to read, where
+## one has a value for each row that was fit
+refuseNewRows <- function(record, names, unread = NULL) {
   lacking <- setdiff(record$columns, names)
   stop(
     "the fit's '",
@@ -596,13 +633,18 @@ refuseNewRows <- function(record, names) {
     if (length(lacking) > 0L) {
       paste0(", which lacks '", paste(lacking, collapse = "', '"), "'")
     },
-    if (record$argument == "offset.trt" && length(lacking) > 0L) {
+    if (!is.null(unread)) {
+      paste0(": ", unread)
+    },
+    if (record$argument == "offset.trt" && !is.null(unread)) {
+      NULL
+    } else if (record$argument == "offset.trt" && length(lacking) > 0L) {
       "; add it to 'newdata'"
     } else if (record$argument == "offset.trt") {
       "; refit with it as a column of 'data' that 'newdata' has as well"
     } else {
       paste0(
-        "; give predict ",
+        if (is.null(unread)) "; give predict " else ", or give predict ",
         if ("zero" %in% record$parts) {
           "offset = list(zero = , positive = )"
         } else {

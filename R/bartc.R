@@ -128,6 +128,14 @@ bartc <- function(
     isTRUE(use.ranef),
     seed
   )
+  ## how predict reads them, by the data as it was given
+  newRows <- if (keepCall) {
+    argumentsOnNewRows(
+      matchedCall,
+      callingEnv,
+      read$data[setdiff(names(read$data), read$columns)]
+    )
+  }
   matchedCall <- read$call
   callingEnv <- read$env
   data <- read$data
@@ -959,6 +967,9 @@ bartc <- function(
   ## values an 'na.action' returned
   if (length(naAnswer$read) > 0L) {
     result[["readColumns"]] <- naAnswer$read
+  }
+  if (length(newRows) > 0L) {
+    result[["newRows"]] <- newRows
   }
   if (length(besideData$beside) > 0L) {
     result[["besideData"]] <- besideData$beside

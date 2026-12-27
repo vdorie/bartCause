@@ -244,7 +244,9 @@
       \item \code{predict} stops where \code{newdata} lacks a variable of the
             fit's models, and names it. Where there was a variable of that name
             outside \code{newdata}, it could use that, with the values of the
-            rows that were fit.
+            rows that were fit. A variable outside \code{data} with one value
+            for all rows, as \code{k} in \code{I(x2 * k)}, keeps its value from
+            the fit; 1.0-10 read it again.
       \item \code{group.by} is looked up in \code{data} first and then where
             the call was written, as a model frame reads \code{weights}. Where a
             column and a variable of the calling frame share a name, the
