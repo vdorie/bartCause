@@ -782,3 +782,44 @@ test_that("a stan4bart fit seeded by set.seed alone is reproducible, with one ch
     }
   }
 })
+
+test_that("max_energy_error reaches the stan4bart fits", {
+  skip_if_not_installed("stan4bart")
+  skip_if_not(
+    "max_energy_error" %in% names(formals(stan4bart::stan4bart)),
+    "this stan4bart has no max_energy_error"
+  )
+
+  fit <- function(...) {
+    bartc(
+      y,
+      z,
+      X1 + X2 + X3,
+      parametric = X4 + (1 | g.1),
+      data = test.df,
+      verbose = FALSE,
+      seed = 0,
+      n.chains = 1L,
+      n.threads = 1L,
+      n.samples = 50L,
+      n.burn = 50L,
+      n.trees = 3L,
+      ...
+    )
+  }
+  draws <- function(x) as.array(x, include_warmup = FALSE)
+  unset <- fit()
+
+  expect_silent(both <- fit(max_energy_error = 0.05))
+  for (component in c("fit.rsp", "fit.trt")) {
+    expect_equal(both[[component]]$call$max_energy_error, 0.05)
+    expect_false(identical(draws(both[[component]]), draws(unset[[component]])))
+  }
+
+  expect_silent(response <- fit(args.rsp = list(max_energy_error = 0.05)))
+  expect_equal(response$fit.rsp$call$max_energy_error, 0.05)
+  expect_null(response$fit.trt$call$max_energy_error)
+  expect_identical(draws(response$fit.trt), draws(unset$fit.trt))
+
+  expect_error(fit(max_energy_error = Inf), "max_energy_error")
+})

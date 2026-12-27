@@ -484,16 +484,17 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
           translated onto them: \code{n.samples} and \code{n.burn} become
           \code{iter} - which counts the warmup draws that \code{n.samples}
           excludes - and \code{warmup}, \code{n.chains} becomes \code{chains},
-          \code{n.thin} becomes \code{skip}, and \code{n.trees}, \code{k},
+          \code{n.thin} becomes \code{skip}, for both parts of the model, with
+          \code{n.samples} divided by it, and \code{n.trees}, \code{k},
           \code{power} and \code{base} are collected into \code{bart_args}.
           Arguments given in \code{stan4bart}'s own names override the
-          translation.
-    \item \code{stan4bart} runs its chains in a cluster rather than inside the
-          sampler, and building one costs about a second, so \code{n.threads}
-          becomes \code{cores} only for more than one chain and a fit long
-          enough to repay it. A clustered fit that was given no \code{seed}
-          receives one drawn from R's generator, so that \code{\link{set.seed}}
-          still reproduces it.
+          translation. Those without a \code{bart} spelling, such as
+          \code{adapt_delta} and \code{max_energy_error}, are passed on as they
+          are; \sQuote{Tuning the sampler} in the help of \code{stan4bart} says
+          when to change them.
+    \item \code{n.threads} becomes \code{stan4bart}'s \code{cores}, with no more
+          than one for each chain. The draws do not depend on it. Without a
+          \code{seed}, \code{\link{set.seed}} reproduces the fit.
     \item \code{n.cuts} is one number for every predictor, or one for each of
           your own predictors, in order. The treatment and the propensity score,
           which \code{bartc} adds to them, are not counted and get the default
