@@ -33,6 +33,7 @@ gtFit <- function(...) {
 }
 
 test_that("a function written out in group.by matches its copy in a term", {
+  skip_if_not_installed("stan4bart")
   previous <- options(keep.source = TRUE)
   on.exit(options(previous))
   ## two copies of the text have their own source
@@ -83,17 +84,16 @@ test_that("a bar inside a function is a logical or", {
   }
 })
 
-test_that("group.by = g:a counts once beside parametric = g:a", {
+test_that("a bar in lme4's us() is a group's term", {
+  expect_true(bartCause:::hasBarTerm(quote(x + us(x | g))))
+  skip_if_not_installed("lme4")
   skip_if_not_installed("stan4bart")
-  fit <- gtFit(
-    parametric = quote(x + g:a),
-    group.by = quote(g:a),
-    use.ranef = FALSE,
+  skip_if_not(packageVersion("lme4") >= "2.0-1", "lme4 has no us()")
+  fit <- suppressMessages(gtFit(
+    args.trt = quote(list(parametric = quote(us(x | g)))),
     method.trt = "glm"
-  )
-  ## the eight groups: seven columns beside the intercept and x
-  expect_equal(length(coef(fit$fit.trt)), 9L)
-  expect_equal(sum(is.na(coef(fit$fit.trt))), 0L)
+  ))
+  expect_is(fit$fit.trt, "glmerMod")
 })
 
 test_that("a second intercept for the groups is refused by bartc's names", {
@@ -116,6 +116,17 @@ test_that("a second intercept for the groups is refused by bartc's names", {
     ),
     said
   )
+  ## group.by as a fixed effect gives no intercept of a group's term
+  expect_error(
+    gtFit(
+      parametric = quote((1 | g) + (x | g)),
+      group.by = quote(g),
+      use.ranef = FALSE,
+      method.trt = "glm"
+    ),
+    "duplicate group-specific terms"
+  )
+
   ## a slope alone is no second intercept
   fit <- gtFit(
     parametric = quote((0 + x | g)),

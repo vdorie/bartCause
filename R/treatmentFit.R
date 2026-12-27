@@ -676,7 +676,7 @@ getBartTreatmentFit <- function(
       eval(bartCall, envir = evalEnv),
       !is.null(matchedCall[["group.by"]])
     ),
-    if (!is.null(matchedCall[["group.by"]])) groupName(bartCall)
+    if (use.ranef && !is.null(matchedCall[["group.by"]])) groupName(bartCall)
   )
   if (!is.null(shownFamily) && !is.null(bartFit[["call"]])) {
     bartFit[["call"]][["family"]] <- shownFamily

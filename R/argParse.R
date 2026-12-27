@@ -333,12 +333,7 @@ withDataRead <- function(call, env, args, use.ranef, seed) {
       for (argument in c("confounders", "parametric")) {
         expr <- arguments[[argument]]
         if (!is.null(expr)) {
-          swapped <- withGroupColumn(
-            expr,
-            group,
-            generated,
-            argument == "parametric"
-          )
+          swapped <- withGroupColumn(expr, group, generated)
           if (!identical(swapped, expr)) {
             arguments[[argument]] <- swapped
           }
@@ -371,10 +366,10 @@ withDataRead <- function(call, env, args, use.ranef, seed) {
   result
 }
 
-## A group's term is a bar where terms are added or crossed. One inside a
-## function, as in as.numeric(u | v), is a logical "or" and is left as it is.
-## Everything that reads or rewrites a group's term goes by isBar and
-## isFormulaOperator.
+## A group's term is a bar where terms are added or crossed, or in one of lme4's
+## covariance structures, as us(x | g). One inside any other function, as in
+## as.numeric(u | v), is a logical "or" and is left as it is. Everything that
+## reads or rewrites a group's term goes by isBar and isFormulaOperator.
 isBar <- function(e) {
   is.call(e) &&
     (identical(e[[1L]], quote(`|`)) || identical(e[[1L]], quote(`||`)))
@@ -383,7 +378,22 @@ isBar <- function(e) {
 isFormulaOperator <- function(e) {
   is.call(e) &&
     is.symbol(e[[1L]]) &&
-    as.character(e[[1L]]) %in% c("~", "(", "+", "-", "*", ":", "/", "^", "%in%")
+    as.character(e[[1L]]) %in%
+      c(
+        "~",
+        "(",
+        "+",
+        "-",
+        "*",
+        ":",
+        "/",
+        "^",
+        "%in%",
+        "us",
+        "diag",
+        "cs",
+        "ar1"
+      )
 }
 
 ## 'e' without the parentheses around it
@@ -1263,30 +1273,24 @@ namesRead <- function(call, env, except = character()) {
 
 ## The equation 'expr' with its terms, and the operands of its interactions, that
 ## are written as group$of, parentheses apart, replaced by the column
-## group$name. A formula operator, as in g:a, makes columns of its own operands,
-## not one factor, and is left in confounders. In a linear model's equation
-## ('isParametric') those columns are one effect for each group, the same as the
-## group's column, so a term g:a is that column there.
-withGroupColumn <- function(expr, group, generated, isParametric) {
+## group$name. A formula operator,
+## as in g:a, is left: there it makes columns of its own operands, not one factor.
+withGroupColumn <- function(expr, group, generated) {
   if (!is.language(expr)) {
     return(expr)
   }
-  isInteraction <- isParametric &&
-    is.call(expr) &&
-    identical(expr[[1L]], quote(`:`))
-  ## as language: a column named `factor(s)` is not the call factor(s)
-  if (
-    (isInteraction || !isFormulaOperator(expr)) &&
-      isSameTerm(asWritten(expr, generated), group$of)
-  ) {
-    return(as.name(group$name))
-  }
   if (isFormulaOperator(expr)) {
     for (i in seq_along(expr)[-1L]) {
-      expr[[i]] <- withGroupColumn(expr[[i]], group, generated, isParametric)
+      expr[[i]] <- withGroupColumn(expr[[i]], group, generated)
     }
+    return(expr)
   }
-  expr
+  ## as language: a column named `factor(s)` is not the call factor(s)
+  if (isSameTerm(asWritten(expr, generated), group$of)) {
+    as.name(group$name)
+  } else {
+    expr
+  }
 }
 
 ## The sum of 'terms', a list of expressions, in their order. A long one is
@@ -2814,7 +2818,8 @@ cutsWithAddedColumns <- function(n.cuts, columns, added, hasGroup = FALSE) {
 
 ## Evaluates 'expr', a fit by stan4bart, with its refusal of a second intercept
 ## for the groups of 'group', group.by's column, said in the words of bartc's
-## arguments: group.by gives the one, so the other is in 'parametric'
+## arguments: group.by's term (1 | group) gives the one, so the other is in
+## 'parametric'. 'group' is NULL where group.by has no such term.
 withSecondInterceptRefused <- function(expr, group) {
   tryCatch(expr, error = function(e) {
     said <- regmatches(
@@ -2837,10 +2842,10 @@ withSecondInterceptRefused <- function(expr, group) {
     stop(
       "'group.by' and 'parametric' both give each group of '",
       group,
-      "' its own intercept. Take it out of 'parametric': drop (1 | ",
+      "' its own intercept. Take the intercept for '",
       group,
-      "), or write (0 + x | ",
-      group,
+      "' out of 'parametric': write (0 + x | ",
+      deparse(as.name(group), backtick = TRUE),
       ") for a slope alone.",
       call. = FALSE
     )

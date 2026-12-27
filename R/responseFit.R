@@ -310,7 +310,9 @@ getStan4BartResponseFit <- function(
 
   bartFit <- withSecondInterceptRefused(
     eval(stan4bartCall, envir = evalEnv),
-    if (!is.null(matchedCall[["group.by"]])) groupName(stan4bartCall)
+    if (use.ranef && !is.null(matchedCall[["group.by"]])) {
+      groupName(stan4bartCall)
+    }
   )
 
   trt <- bartFit$frame[[treatmentName]]
