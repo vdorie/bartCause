@@ -308,7 +308,10 @@ getStan4BartResponseFit <- function(
     ownFormals = responseMethodArguments()
   )
 
-  bartFit <- eval(stan4bartCall, envir = evalEnv)
+  bartFit <- withSecondInterceptRefused(
+    eval(stan4bartCall, envir = evalEnv),
+    if (!is.null(matchedCall[["group.by"]])) groupName(stan4bartCall)
+  )
 
   trt <- bartFit$frame[[treatmentName]]
   combineChains <- getDotsArgument(

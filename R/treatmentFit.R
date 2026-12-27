@@ -2,7 +2,7 @@
 glmTreatmentUsesLmer <- function(matchedCall, use.ranef) {
   (!is.null(matchedCall[["group.by"]]) && use.ranef) ||
     (!is.null(matchedCall[["parametric"]]) &&
-      anyBars(matchedCall[["parametric"]]))
+      hasBarTerm(matchedCall[["parametric"]]))
 }
 
 ## the arguments a glm propensity model reads: its own fit function's, and the
@@ -671,9 +671,12 @@ getBartTreatmentFit <- function(
     groupColumns <- own$columns
   }
 
-  bartFit <- withCutsRefused(
-    eval(bartCall, envir = evalEnv),
-    !is.null(matchedCall[["group.by"]])
+  bartFit <- withSecondInterceptRefused(
+    withCutsRefused(
+      eval(bartCall, envir = evalEnv),
+      !is.null(matchedCall[["group.by"]])
+    ),
+    if (!is.null(matchedCall[["group.by"]])) groupName(bartCall)
   )
   if (!is.null(shownFamily) && !is.null(bartFit[["call"]])) {
     bartFit[["call"]][["family"]] <- shownFamily

@@ -333,7 +333,12 @@ withDataRead <- function(call, env, args, use.ranef, seed) {
       for (argument in c("confounders", "parametric")) {
         expr <- arguments[[argument]]
         if (!is.null(expr)) {
-          swapped <- withGroupColumn(expr, group, generated)
+          swapped <- withGroupColumn(
+            expr,
+            group,
+            generated,
+            argument == "parametric"
+          )
           if (!identical(swapped, expr)) {
             arguments[[argument]] <- swapped
           }
@@ -366,18 +371,38 @@ withDataRead <- function(call, env, args, use.ranef, seed) {
   result
 }
 
-## Whether 'e', an equation, has a group's term: a bar where terms are added or
-## crossed, not one inside a function, as in as.numeric(u | v)
-hasBarTerm <- function(e) {
-  if (!is.call(e) || !is.symbol(e[[1L]])) {
-    return(FALSE)
+## A group's term is a bar where terms are added or crossed. One inside a
+## function, as in as.numeric(u | v), is a logical "or" and is left as it is.
+## Everything that reads or rewrites a group's term goes by isBar and
+## isFormulaOperator.
+isBar <- function(e) {
+  is.call(e) &&
+    (identical(e[[1L]], quote(`|`)) || identical(e[[1L]], quote(`||`)))
+}
+
+isFormulaOperator <- function(e) {
+  is.call(e) &&
+    is.symbol(e[[1L]]) &&
+    as.character(e[[1L]]) %in% c("~", "(", "+", "-", "*", ":", "/", "^", "%in%")
+}
+
+## 'e' without the parentheses around it
+unparen <- function(e) {
+  while (is.call(e) && identical(e[[1L]], quote(`(`))) {
+    e <- e[[2L]]
   }
-  operator <- as.character(e[[1L]])
-  operator %in%
-    c("|", "||") ||
-    operator %in%
-      c("~", "(", "+", "-", "*", ":", "/") &&
-      any(vapply(as.list(e)[-1L], hasBarTerm, NA))
+  e
+}
+
+## 'e' with what each made-up name in 'generated' stands for put back
+asWritten <- function(e, generated) {
+  do.call(substitute, list(e, lapply(generated, `[[`, "expr")))
+}
+
+## Whether 'e', an equation, has a group's term
+hasBarTerm <- function(e) {
+  isBar(e) ||
+    isFormulaOperator(e) && any(vapply(as.list(e)[-1L], hasBarTerm, NA))
 }
 
 ## Stops for a formula of a call without data that has a '.', or an offset
@@ -417,9 +442,7 @@ readEquation <- function(expr, argument, call, data, env, given, others) {
     expr <- rightSide(expr, argument)
   }
   generated <- get0("generated names", env)
-  written <- function(e) {
-    deparse1(do.call(substitute, list(e, lapply(generated, `[[`, "expr"))))
-  }
+  written <- function(e) deparse1(asWritten(e, generated))
   if (is.symbol(expr) && as.character(expr) %not_in% names(data)) {
     ## a data frame is no variable, and its columns are
     value <- get0(as.character(expr), env)
@@ -560,12 +583,10 @@ readEquation <- function(expr, argument, call, data, env, given, others) {
       ) {
         name <- paste0(name, ".")
       }
-      bare <- expr
-      while (is.call(bare) && identical(bare[[1L]], as.name("("))) {
-        bare <- bare[[2L]]
-      }
-      bare <- do.call(substitute, list(bare, lapply(generated, `[[`, "expr")))
-      result$group <- list(of = bare, name = name)
+      result$group <- list(
+        of = asWritten(unparen(expr), generated),
+        name = name
+      )
     } else {
       name <- "g"
       while (name %in% c(names(result$data), all.vars(call))) {
@@ -600,7 +621,8 @@ namesWritten <- function(expr, generated, writer) {
 ## have only the values of its variables, would get another from them, since a
 ## function as with(rates, v) or rates %$% v finds an element by a name that is a
 ## variable's too, or since it draws random numbers, once for each model and
-## again for the rows at the other treatment. It also needs one where it 'isHeld'
+## again for the rows at the other treatment, or since it has a bar, a logical
+## "or" that lme4 reads as a group's term. It also needs one where it 'isHeld'
 ## at a value for each row that new rows do not have. 'asked' are the variables
 ## with a value for each row that it reads, which new rows need.
 ##
@@ -641,13 +663,16 @@ columnOfTerm <- function(e, given, from, ofTreatment, ofModel, isGroup) {
   ofGroup <- isGroup && length(beside) > 0L
   ## the fits find no variable but a column in a function written out
   isUnfound <- any(roles$tables %in% namesInFunctions(e))
+  ## lme4 reads a bar anywhere in a formula as a group's term, one inside a
+  ## function too, so a term that has one is a column, which has none
+  isBarred <- any(c("|", "||") %in% all.names(e))
   if (isGroup) {
     ## nor one that was handed on, by the name it has here
     generated <- names(get0("generated names", from))
     handedOn <- lapply(intersect(functions, generated), get0, from)
     isUnfound <- isUnfound || any(vapply(handedOn, is.function, NA))
   }
-  if (!any(isOther, isRandom, result$isHeld, ofGroup, isUnfound)) {
+  if (!any(isOther, isRandom, result$isHeld, ofGroup, isUnfound, isBarred)) {
     return(result)
   }
 
@@ -1238,27 +1263,30 @@ namesRead <- function(call, env, except = character()) {
 
 ## The equation 'expr' with its terms, and the operands of its interactions, that
 ## are written as group$of, parentheses apart, replaced by the column
-## group$name. A formula operator,
-## as in g:a, is left: there it makes columns of its own operands, not one factor.
-withGroupColumn <- function(expr, group, generated) {
+## group$name. A formula operator, as in g:a, makes columns of its own operands,
+## not one factor, and is left in confounders. In a linear model's equation
+## ('isParametric') those columns are one effect for each group, the same as the
+## group's column, so a term g:a is that column there.
+withGroupColumn <- function(expr, group, generated, isParametric) {
   if (!is.language(expr)) {
     return(expr)
   }
-  operators <- c("+", "-", "*", ":", "/", "^", "%in%", "(", "~")
-  head <- if (is.call(expr) && is.symbol(expr[[1L]])) {
-    as.character(expr[[1L]])
-  } else {
-    ""
-  }
-  if (head %in% operators) {
-    for (i in seq_along(expr)[-1L]) {
-      expr[[i]] <- withGroupColumn(expr[[i]], group, generated)
-    }
-    return(expr)
-  }
-  written <- do.call(substitute, list(expr, lapply(generated, `[[`, "expr")))
+  isInteraction <- isParametric &&
+    is.call(expr) &&
+    identical(expr[[1L]], quote(`:`))
   ## as language: a column named `factor(s)` is not the call factor(s)
-  if (identical(written, group$of)) as.name(group$name) else expr
+  if (
+    (isInteraction || !isFormulaOperator(expr)) &&
+      isSameTerm(asWritten(expr, generated), group$of)
+  ) {
+    return(as.name(group$name))
+  }
+  if (isFormulaOperator(expr)) {
+    for (i in seq_along(expr)[-1L]) {
+      expr[[i]] <- withGroupColumn(expr[[i]], group, generated, isParametric)
+    }
+  }
+  expr
 }
 
 ## The sum of 'terms', a list of expressions, in their order. A long one is
@@ -1425,9 +1453,9 @@ checkGroupByLength <- function(group.by, n, data = NULL) {
 ## the fit as a column of a copy of 'data' under a name nothing in the call
 ## uses, the copy bound under another such name in a child of 'env', and
 ## 'dataCall', the call to a data-call builder, is pointed at both. A group.by
-## that is a bare column of data already carrying that value is left alone, so
-## that the fit names its grouping factor as the user did. Returns the call and
-## the environment to evaluate it in.
+## that is a bare column of data is left alone, so that the fit names its
+## grouping factor as the user did. Returns the call and the environment to
+## evaluate it in.
 resolveGroupColumn <- function(matchedCall, dataCall, data, env, use.ranef) {
   unchanged <- list(call = dataCall, env = env)
   groupExpr <- matchedCall[["group.by"]]
@@ -1440,14 +1468,10 @@ resolveGroupColumn <- function(matchedCall, dataCall, data, env, use.ranef) {
   if (!is.null(groupCall[["subset"]])) {
     groupCall[["subset"]] <- NULL
   }
+  ## its length is checked there, for a column too
   value <- eval(groupCall, envir = env)
-  checkGroupByLength(value, nrow(data), data)
 
-  if (
-    is.symbol(groupExpr) &&
-      as.character(groupExpr) %in% names(data) &&
-      identical(as.factor(data[[as.character(groupExpr)]]), value)
-  ) {
+  if (is.symbol(groupExpr) && as.character(groupExpr) %in% names(data)) {
     return(unchanged)
   }
 
@@ -2508,11 +2532,10 @@ withoutNaAction <- function(call, env, outcome = TRUE) {
 
 ## An equation with each random-effect term, right of a '|', a sum with the rest
 withoutBars <- function(e) {
-  if (!is.call(e)) {
-    return(e)
-  }
-  if (identical(e[[1L]], as.name("|")) || identical(e[[1L]], as.name("||"))) {
+  if (isBar(e)) {
     e[[1L]] <- as.name("+")
+  } else if (!isFormulaOperator(e)) {
+    return(e)
   }
   for (i in seq_along(e)[-1L]) {
     e[[i]] <- withoutBars(e[[i]])
@@ -2787,6 +2810,41 @@ cutsWithAddedColumns <- function(n.cuts, columns, added, hasGroup = FALSE) {
   counts <- rep.int(default, length(columns))
   counts[!isAdded] <- n.cuts
   counts
+}
+
+## Evaluates 'expr', a fit by stan4bart, with its refusal of a second intercept
+## for the groups of 'group', group.by's column, said in the words of bartc's
+## arguments: group.by gives the one, so the other is in 'parametric'
+withSecondInterceptRefused <- function(expr, group) {
+  tryCatch(expr, error = function(e) {
+    said <- regmatches(
+      conditionMessage(e),
+      regexec(
+        paste0(
+          "duplicate group-specific terms\\.\\s+In this case (.*) is used as ",
+          "a grouping factor multiple times and\\s+(.*) (is|are) included"
+        ),
+        conditionMessage(e)
+      )
+    )[[1L]]
+    if (
+      length(said) == 0L ||
+        !identical(said[2L], group) ||
+        "(Intercept)" %not_in% strsplit(said[3L], ", ", fixed = TRUE)[[1L]]
+    ) {
+      stop(e)
+    }
+    stop(
+      "'group.by' and 'parametric' both give each group of '",
+      group,
+      "' its own intercept. Take it out of 'parametric': drop (1 | ",
+      group,
+      "), or write (0 + x | ",
+      group,
+      ") for a slope alone.",
+      call. = FALSE
+    )
+  })
 }
 
 ## Evaluates 'expr', the fit of a propensity model, whose columns are all the

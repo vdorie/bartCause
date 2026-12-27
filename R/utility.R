@@ -798,10 +798,6 @@ getArrayIndicesForOffset <- function(i, d) {
   res
 }
 
-anyBars <- function(expr) {
-  any(c("|", "||") %in% all.names(expr))
-}
-
 issueWarningForUnknownArguments <- function() {
   matchedCall <- match.call(
     sys.function(sys.parent(1L)),

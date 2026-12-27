@@ -1,0 +1,126 @@
+context("what a group's term is, and a group.by that an equation writes too")
+
+set.seed(56)
+gtN <- 80L
+gtData <- data.frame(
+  x = rnorm(gtN),
+  g = factor(rep_len(letters[1:4], gtN)),
+  a = factor(rep_len(c("u", "v", "v"), gtN)),
+  u = rep_len(c(TRUE, FALSE, FALSE), gtN),
+  v = rep_len(c(FALSE, FALSE, TRUE, FALSE, TRUE), gtN)
+)
+gtData$z <- rbinom(gtN, 1L, pnorm(0.5 * gtData$x))
+gtData$y <- gtData$x + gtData$z + as.integer(gtData$g) + rnorm(gtN)
+
+gtFit <- function(...) {
+  suppressWarnings(suppressMessages(eval(
+    as.call(c(
+      list(quote(bartc), quote(y), quote(z), quote(x), data = quote(gtData)),
+      list(...),
+      list(
+        n.samples = 5L,
+        n.burn = 5L,
+        n.trees = 5L,
+        n.chains = 1L,
+        n.threads = 1L,
+        seed = 4L,
+        verbose = FALSE,
+        keepTrees = TRUE
+      )
+    )),
+    parent.frame()
+  )))
+}
+
+test_that("a function written out in group.by matches its copy in a term", {
+  previous <- options(keep.source = TRUE)
+  on.exit(options(previous))
+  ## two copies of the text have their own source
+  fit <- eval(parse(
+    text = "gtFit(
+      parametric = quote((function(k) toupper(k))(g)),
+      group.by = quote((function(k) toupper(k))(g)),
+      use.ranef = FALSE,
+      method.trt = 'glm'
+    )",
+    keep.source = TRUE
+  )[[1L]])
+  expect_equal(sum(is.na(coef(fit$fit.trt))), 0L)
+})
+
+test_that("a bar inside a function is a logical or", {
+  expect_false(bartCause:::hasBarTerm(quote(as.numeric(u | v))))
+  expect_true(bartCause:::hasBarTerm(quote(x + (1 | g))))
+  expect_equal(
+    bartCause:::withoutBars(quote(as.numeric(u | v) + (x | g))),
+    quote(as.numeric(u | v) + (x + g))
+  )
+  expect_equal(
+    bartCause:::parametricVariables(quote(as.numeric(u | v) + (1 | g))),
+    list(covariates = c("u", "v"), groups = "g")
+  )
+
+  skip_if_not_installed("lme4")
+  skip_if_not_installed("stan4bart")
+  or <- quote(as.numeric(u | v))
+  for (groups in list(list(), list(group.by = quote(g)))) {
+    for (method.trt in c("glm", "bart")) {
+      fit <- do.call(
+        gtFit,
+        c(list(parametric = or, method.trt = method.trt), groups),
+        quote = TRUE
+      )
+      expect_true("`as.numeric(u | v)`" %in% colnames(fit$fit.rsp$X))
+      expect_equal(
+        names(fit$fit.rsp$reTrms$cnms),
+        if (length(groups) > 0L) "g"
+      )
+      expect_equal(
+        dim(predict(fit, gtData[1:3, ], group.by = gtData$g[1:3]))[2L],
+        3L
+      )
+    }
+  }
+})
+
+test_that("group.by = g:a counts once beside parametric = g:a", {
+  skip_if_not_installed("stan4bart")
+  fit <- gtFit(
+    parametric = quote(x + g:a),
+    group.by = quote(g:a),
+    use.ranef = FALSE,
+    method.trt = "glm"
+  )
+  ## the eight groups: seven columns beside the intercept and x
+  expect_equal(length(coef(fit$fit.trt)), 9L)
+  expect_equal(sum(is.na(coef(fit$fit.trt))), 0L)
+})
+
+test_that("a second intercept for the groups is refused by bartc's names", {
+  skip_if_not_installed("lme4")
+  skip_if_not_installed("stan4bart")
+  said <- "'group.by' and 'parametric' both give each group of 'g'"
+  expect_error(
+    gtFit(
+      parametric = quote((1 | g)),
+      group.by = quote(g),
+      method.trt = "glm"
+    ),
+    said
+  )
+  expect_error(
+    gtFit(
+      parametric = quote((x || g)),
+      group.by = quote(g),
+      method.trt = "bart"
+    ),
+    said
+  )
+  ## a slope alone is no second intercept
+  fit <- gtFit(
+    parametric = quote((0 + x | g)),
+    group.by = quote(g),
+    method.trt = "glm"
+  )
+  expect_is(fit, "bartcFit")
+})

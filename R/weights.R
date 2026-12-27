@@ -695,12 +695,12 @@ stopIfTreatmentNotBinary <- function(matchedCall, env, written) {
 parametricVariables <- function(expr) {
   groups <- character()
   strip <- function(e) {
-    if (!is.call(e)) {
-      return(e)
-    }
-    if (identical(e[[1L]], as.name("|")) || identical(e[[1L]], as.name("||"))) {
+    if (isBar(e)) {
       groups <<- c(groups, all.vars(e[[3L]]))
       return(strip(e[[2L]]))
+    }
+    if (!isFormulaOperator(e)) {
+      return(e)
     }
     for (i in seq_along(e)[-1L]) {
       e[[i]] <- strip(e[[i]])
@@ -822,11 +822,11 @@ withOwnGroups <- function(call, env) {
     list(from = as.symbol(columns[[copy]]), to = as.symbol(copy))
   })
   inGroups <- function(e) {
-    if (!is.call(e)) {
+    if (isBar(e)) {
+      e[[3L]] <- swapTerms(e[[3L]], swaps)
       return(e)
     }
-    if (identical(e[[1L]], as.name("|")) || identical(e[[1L]], as.name("||"))) {
-      e[[3L]] <- swapTerms(e[[3L]], swaps)
+    if (!isFormulaOperator(e)) {
       return(e)
     }
     for (i in seq_along(e)[-1L]) {
@@ -975,17 +975,7 @@ withoutTreatmentTerms <- function(expr, treatment) {
     }
     sumOf(c(if (!intercept) list(quote(0)), kept))
   }
-  unparen <- function(e) {
-    while (is.call(e) && identical(e[[1L]], as.name("("))) {
-      e <- e[[2L]]
-    }
-    e
-  }
-  isGroup <- function(e) {
-    e <- unparen(e)
-    is.call(e) &&
-      (identical(e[[1L]], as.name("|")) || identical(e[[1L]], as.name("||")))
-  }
+  isGroup <- function(e) isBar(unparen(e))
   parts <- list()
   split <- function(e) {
     if (is.call(e) && identical(e[[1L]], as.name("+")) && length(e) == 3L) {
