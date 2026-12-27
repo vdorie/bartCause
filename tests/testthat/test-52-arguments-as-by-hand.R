@@ -1988,8 +1988,7 @@ test_that("a treatment and groups written with the caller's variables are read a
       for (rows in list(lacks, lacks[1:7, ])) {
         expect_error(
           predicted(fit, rows),
-          if (reads) asked else "newdata",
-          fixed = TRUE
+          if (reads) asked else "by = .* v > g/5|'v', which the treatment"
         )
       }
       ## one number is the fit's

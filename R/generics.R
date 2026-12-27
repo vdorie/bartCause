@@ -619,12 +619,23 @@ predict.bartcFit <-
       if (
         is.null(x.new[[object$name.trt]]) || anyNA(x.new[[object$name.trt]])
       ) {
+        lacking <- setdiff(
+          object[["newRows"]]$treatment$columns,
+          names(x.new)
+        )
         stop(
           "for predict type '",
           type,
           "', newdata must have '",
           object$name.trt,
-          "' column filled"
+          "' column filled",
+          if (length(lacking) > 0L) {
+            paste0(
+              ", or '",
+              paste(lacking, collapse = "', '"),
+              "', which the treatment is computed from"
+            )
+          }
         )
       }
 
