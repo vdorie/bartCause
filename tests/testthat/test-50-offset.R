@@ -888,19 +888,19 @@ test_that("offset_type is stan4bart's", {
     grep("^offset", named, value = TRUE),
     c("offset", "offset.test", "offset_test", "offset_type")
   )
-  fixef <- quote(bartc(
+  ranef <- quote(bartc(
     y,
     z,
     x1,
     data = offData,
     group.by = g,
     offset.rsp = o,
-    offset_type = "fixef"
+    offset_type = "ranef"
   ))
-  default <- fixef
+  default <- ranef
   default$offset_type <- "default"
   expect_false(isTRUE(all.equal(
-    offDraws(offFit(fixef)),
+    offDraws(offFit(ranef)),
     offDraws(offFit(default))
   )))
   offSame(
@@ -911,8 +911,8 @@ test_that("offset_type is stan4bart's", {
       data = offData,
       group.by = g,
       offset.rsp = o,
-      args.rsp = list(offset_type = "fixef")
+      args.rsp = list(offset_type = "ranef")
     )),
-    fixef
+    ranef
   )
 })
