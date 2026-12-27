@@ -524,13 +524,10 @@ readEquation <- function(expr, argument, call, data, env, given, others) {
       all.vars
     ))
     terms <- if (isGroup) list(expr) else termsOf(expr)
-    apart <- tablesApart(expr, terms, result$data, env)
-    expr <- apart$expr
-    env <- apart$env
-    generated <- get0("generated names", env)
+    roles <- rolesOfTerms(terms, result$data, env)
     ## the fits find no variable but a column in a function written out
     inFunctions <- unlist(lapply(terms, namesInFunctions))
-    beside <- union(apart$beside, intersect(apart$tables, inFunctions))
+    beside <- union(roles$beside, intersect(roles$tables, inFunctions))
     beside <- setdiff(beside, ofModel)
     for (name in beside) {
       result$data[[name]] <- get(name, env)
@@ -540,7 +537,7 @@ readEquation <- function(expr, argument, call, data, env, given, others) {
       result$columns <- c(result$columns, structure(columns, names = beside))
       ## new rows can have the tables too, and what is one number, by the names
       ## that they were written with
-      tables <- setdiff(all.vars(expr), c(beside, apart$names))
+      tables <- setdiff(all.vars(expr), beside)
       tables <- Filter(
         function(name) !is.function(get0(name, env)),
         intersect(tables, as.character(names(generated)))
@@ -826,8 +823,8 @@ boundFrom <- function(expr, from, own, call, env) {
 ## need, and 'tables' are those that it only looks values up in, as pop[state] or
 ## area[match(state, keys)] do. The values tell, not how it is written: with the
 ## rows in another order it has its values in that order while the tables stay as
-## they are, and the others have to move along. One can be both, as in v + v[id].
-## 'expr' is returned with the names in 'apart' where it is a table then.
+## they are, and the others have to move along. One that is read both as itself
+## and as a table, as in v + v[id], is one that new rows need, in both places.
 variableRoles <- function(expr, data, env) {
   n <- nrow(data)
   found <- character()
@@ -841,7 +838,7 @@ variableRoles <- function(expr, data, env) {
     }
     NULL
   })
-  result <- list(expr = expr, beside = found, tables = character())
+  result <- list(beside = found, tables = character())
   if (length(found) == 0L || is.symbol(expr) || n < 2L) {
     return(result)
   }
@@ -863,63 +860,7 @@ variableRoles <- function(expr, data, env) {
     result$tables <- setdiff(found, moved)
     return(result)
   }
-  ## each place that a variable is read at can be of its own kind
-  as <- character()
-  marked <- mapTerms(expr, function(e, hidden, mode) {
-    name <- if (mode == "any" && is.symbol(e)) as.character(e) else ""
-    if (name %not_in% setdiff(found, hidden)) {
-      return(NULL)
-    }
-    to <- paste(name, length(as) + 1L)
-    as[[to]] <<- name
-    as.name(to)
-  })
-  values <- structure(values[as], names = names(as))
-  if (
-    anyDuplicated(as) == 0L ||
-      !sameOnRows(
-        value,
-        valueOnRows(marked, c(rows, values), env, n, seq_len(n))
-      )
-  ) {
-    return(result)
-  }
-  moved <- movedWithRows(marked, rows, values, env, n, value)
-  if (!is.null(moved)) {
-    result$beside <- unique(unname(as[moved]))
-    isTable <- names(as) %not_in% moved
-    result$tables <- unique(unname(as[isTable]))
-    ## the names are put back but for a table that is beside the data as well
-    result$apart <- tableNames(
-      intersect(result$beside, result$tables),
-      marked,
-      data,
-      env
-    )
-    to <- ifelse(
-      isTable & as %in% names(result$apart),
-      result$apart[as],
-      as
-    )
-    result$expr <- do.call(
-      substitute,
-      list(marked, structure(lapply(to, as.name), names = names(as)))
-    )
-  }
   result
-}
-
-## Names for the 'tables' that nothing in 'expr', 'data' or 'env' has
-tableNames <- function(tables, expr, data, env) {
-  names <- structure(character(length(tables)), names = tables)
-  for (name in tables) {
-    as <- paste0(name, ".")
-    while (as %in% c(names(data), all.vars(expr), names) || exists(as, env)) {
-      as <- paste0(as, ".")
-    }
-    names[[name]] <- as
-  }
-  names
 }
 
 ## The fewest of 'values', each with one for every row, that have to be put in
@@ -1020,55 +961,13 @@ sameOnRows <- function(a, b) {
   isTRUE(all.equal(a, b, check.attributes = FALSE))
 }
 
-## The roles of the variables in the 'terms' of 'expr', and 'expr' with one that
-## is both beside the data and a table, as in v + v[id], under another of the
-## 'names' where it is a table: the column of the first has the values of other
-## rows at predict, and no names. 'env' has those names.
-tablesApart <- function(expr, terms, data, env) {
+## The roles of the variables in 'terms': one that is a table in some of them
+## alone is one that new rows need
+rolesOfTerms <- function(terms, data, env) {
   roles <- lapply(terms, variableRoles, data, env)
   beside <- unique(unlist(lapply(roles, `[[`, "beside")))
   tables <- unique(unlist(lapply(roles, `[[`, "tables")))
-  apart <- intersect(tables, beside)
-  names <- character()
-  if (length(apart) > 0L) {
-    names <- tableNames(apart, expr, data, env)
-    swaps <- Map(
-      function(term, of) {
-        ## where it is both in one term, that has a name for it already
-        only <- setdiff(intersect(of$tables, apart), of$beside)
-        to <- c(only, of$apart)
-        as <- structure(names[c(only, names(of$apart))], names = to)
-        as <- lapply(as[!is.na(as)], as.name)
-        list(from = term, to = withNames(of$expr, as))
-      },
-      terms,
-      roles
-    )
-    isChanged <- !vapply(swaps, function(of) identical(of$from, of$to), NA)
-    expr <- swapTerms(expr, swaps[isChanged])
-    generated <- get0("generated names", env)
-    bound <- new.env(parent = env)
-    for (name in apart) {
-      as <- names[[name]]
-      bound[[as]] <- get(name, env)
-      of <- generated[[name]]
-      generated[[as]] <- if (is.null(of)) {
-        list(expr = as.name(name), from = env)
-      } else {
-        of
-      }
-    }
-    bound[["generated names"]] <- generated
-    env <- bound
-    tables <- c(setdiff(tables, apart), unname(names))
-  }
-  list(
-    expr = expr,
-    env = env,
-    beside = beside,
-    tables = tables,
-    names = unname(names)
-  )
+  list(beside = beside, tables = setdiff(tables, beside))
 }
 
 ## 'expr' with other names for its variables, but for those that are a

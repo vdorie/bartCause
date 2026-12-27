@@ -1473,7 +1473,7 @@ test_that("each form of a term that reads the caller's variables is fit and pred
     coef(model)[2] * x1,
     sapply(x1, function(v) v + 1)
   )
-  ## each with what it is by hand; 't' and 'tOfPop' are num[id] and pop[state]
+  ## each with what it is by hand; 't' is num[id]
   isRead <- list(
     alist(v[seq_along(x1)], v),
     alist(rep_len(v, length(x1)), v),
@@ -1483,11 +1483,7 @@ test_that("each form of a term that reads the caller's variables is fit and pred
     alist(k * v + x1, 2 * v + x1),
     alist(one[seq_along(x1)] * x1, one * x1),
     alist(block[seq_along(x1)], block),
-    alist(num + num[id], num + t),
-    alist(pop + pop[state], pop + tOfPop),
-    alist(v[seq_along(x1)] + num[id], v + t),
-    alist(num[id] + num[seq_along(x1)], t + num),
-    alist(one + one[id], one + 1.5)
+    alist(v[seq_along(x1)] + num[id], v + t)
   )
   isHeld <- list(
     alist(rates$v[seq_along(x1)], v),
@@ -1560,8 +1556,7 @@ test_that("each form of a term that reads the caller's variables is fit and pred
           if (is.factor(of$value)) of$value[rows] else unname(of$value[rows])
         )
       }
-      looked <- list(t = num[data$id], tOfPop = unname(pop[data$id]))
-      eval(of$hand, c(data, beside, looked))
+      eval(of$hand, c(data, beside, list(t = num[data$id])))
     }
     value <- valueOn(complete, beside, seq_len(n))
     whole <- cbind(data, value = value)
@@ -1708,6 +1703,70 @@ test_that("a table or a number is read from new rows that have a column of its n
         "'offset.rsp' has no value for the rows of 'newdata', which lacks 'v'",
         fixed = TRUE
       )
+    }
+  }
+})
+
+test_that("a variable read both as itself and as a table is that of the new rows in both places", {
+  n <- 50L
+  set.seed(4)
+  data <- data.frame(x1 = rnorm(n), x2 = rnorm(n), z = rep_len(0:1, n))
+  data$y <- data$x1 + data$z + rnorm(n)
+  data$id <- sample(n)
+  num <- rnorm(n)
+  tab <- rnorm(n)
+  forward <- function(...) {
+    num <- tab <- NULL
+    bartc(...)
+  }
+  new <- transform(data[1:7, ], id = 7:1)
+  other <- cbind(new, num = rnorm(7L))
+  predicted <- function(fit, new) as.vector(predict(fit, new, type = "mu.1"))
+  for (term in alist(
+    I(num + num[id]),
+    I(num[id] + num[seq_along(x1)]),
+    num + num[id]
+  )) {
+    valueOn <- function(rows) as.vector(eval(call("I", term), rows))
+    ## two terms are each of them
+    isTwo <- identical(term[[1L]], quote(`+`))
+    whole <- cbind(data, value = valueOn(data), num = num)
+    whole$looked <- num[data$id]
+    newWhole <- cbind(other, value = valueOn(other))
+    newWhole$looked <- other$num[other$id]
+    for (argument in c("confounders", "offset.rsp")) {
+      callOf <- function(bartcOf, term, data) {
+        expr <- quote(bartc(y, z, x1 + x2, keepTrees = TRUE))
+        expr[[1L]] <- bartcOf
+        if (argument == "confounders") {
+          expr[[4L]] <- bquote(x1 + x2 + .(term))
+        } else {
+          expr[[argument]] <- term
+        }
+        expr$data <- data
+        expr
+      }
+      asColumn <- if (isTwo && argument == "confounders") {
+        quote(num + looked)
+      } else {
+        quote(value)
+      }
+      byHand <- handFit(callOf(quote(bartc), asColumn, quote(whole)))
+      for (bartcOf in alist(bartc, forward)) {
+        info <- paste(c(argument, bartcOf, term), collapse = " ")
+        fit <- handFit(callOf(bartcOf, term, quote(data)))
+        expect_equal(handDraws(fit), handDraws(byHand), info = info)
+        expect_error(
+          predicted(fit, new),
+          "has no value for the rows of 'newdata'.*'num'",
+          info = info
+        )
+        expect_equal(
+          predicted(fit, other),
+          predicted(byHand, newWhole),
+          info = info
+        )
+      }
     }
   }
 })

@@ -715,11 +715,7 @@ withChangedVariables <- function(
   ofComputed <- lapply(computed, `[[`, "expr")
   read <- unlist(lapply(c(list(call), exprs, ofComputed), all.vars))
   tables <- if (is.data.frame(data)) {
-    roles <- lapply(c(exprs, ofComputed), variableRoles, data, result$env)
-    setdiff(
-      unlist(lapply(roles, `[[`, "tables")),
-      unlist(lapply(roles, `[[`, "beside"))
-    )
+    rolesOfTerms(c(exprs, ofComputed), data, result$env)$tables
   }
   ## also what an 'na.action' was not shown, as a variable that only a function
   ## written out in an offset reads

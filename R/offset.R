@@ -444,17 +444,14 @@ offsetRecord <- function(expr, treatment, columns, env, n, data, z) {
     env <- bound$env
     written <- withNames(written, structure(list(bound$expr), names = name))
   }
-  apart <- tablesApart(written, list(written), data, env)
-  written <- apart$expr
-  env <- apart$env
-  beside <- apart$beside
+  beside <- variableRoles(written, data, env)$beside
   ## new rows have a variable by the name it was written with, and not a value
   ## made of it
   generated <- get0("generated names", env)
   generated <- generated[intersect(all.vars(written), names(generated))]
   ofRows <- asGiven <- list()
   env <- new.env(parent = env)
-  for (name in setdiff(names(generated), apart$names)) {
+  for (name in names(generated)) {
     of <- generated[[name]]$expr
     value <- get(name, env)
     ## what the offset assigns starts from the variable of that name
