@@ -69,9 +69,8 @@ refuseTreatmentSplitTwice <- function(given, isTreatment) {
   if (is.null(names(given))) {
     if (length(given) > 1L) {
       stop(
-        "'treatment.split.prob' cannot be used with a 'split.probs' without names, which has a ",
-        "value for the treatment too. Name the values, as in c(x1 = 2, .default = 1), or leave out ",
-        "one of them",
+        "with 'treatment.split.prob', the values of 'split.probs' need names, as in ",
+        "c(x1 = 2, .default = 1)",
         call. = FALSE
       )
     }
@@ -80,10 +79,9 @@ refuseTreatmentSplitTwice <- function(given, isTreatment) {
   twice <- names(given)[isTreatment(names(given))]
   if (length(twice) > 0L) {
     stop(
-      "'treatment.split.prob' and 'split.probs' both say how often trees split on the treatment, ",
-      "'split.probs' by its value for ",
+      "'split.probs' has a value for the treatment (",
       paste0("'", twice, "'", collapse = ", "),
-      ". Leave out one of them",
+      "), and so does 'treatment.split.prob'. Leave out one of them",
       call. = FALSE
     )
   }
@@ -91,57 +89,30 @@ refuseTreatmentSplitTwice <- function(given, isTreatment) {
 }
 
 ## The split.probs, one value for each column of the model matrix 'x', under which
-## a split is on the treatment with probability 'prob'. 'flipped' is 'x' with every
-## row at the other treatment: the treatment's columns are those that differ, one
-## made from it, as I(z * x1), included, and have equal parts of 'prob'. The others
-## have the rest, in the proportions of 'given', a split.probs as readSplitProbs has
-## it.
-splitProbsWithTreatment <- function(prob, given, x, flipped) {
+## a split is on 'treatment', the name of a column, with probability 'prob'. The
+## others have the rest, in the proportions of 'given', a split.probs as
+## readSplitProbs has it.
+splitProbsWithTreatment <- function(prob, given, x, treatment) {
   columns <- colnames(x)
-  isTreatment <- vapply(
-    seq_along(columns),
-    function(j) {
-      is <- as.vector(x[, j])
-      other <- as.vector(flipped[, j])
-      !identical(is.na(is), is.na(other)) || any(is != other, na.rm = TRUE)
-    },
-    NA
-  )
-  ## a name is a column's, or a term's for each of its columns
-  isOfTreatment <- function(name) {
-    name %in%
-      columns[isTreatment] |
-      name %not_in%
-        columns &
-        vapply(
-          name,
-          function(term) {
-            any(startsWith(columns[isTreatment], paste0(term, ".")))
-          },
-          NA,
-          USE.NAMES = FALSE
-        )
-  }
-  refuseTreatmentSplitTwice(given, isOfTreatment)
+  isTreatment <- columns == treatment
+  refuseTreatmentSplitTwice(given, function(names) names == treatment)
 
-  if (is.null(names(given))) {
-    if (length(given) == 0L) {
-      given <- 1
-    }
-    values <- rep_len(given, length(columns))
+  values <- if (is.null(names(given))) {
+    rep_len(if (length(given) > 0L) given else 1, length(columns))
   } else {
     read <- get("valuesByColumnName", envir = asNamespace("dbarts"))
-    ofTreatment <- structure(
-      numeric(sum(isTreatment)),
-      names = columns[isTreatment]
-    )
-    values <- read(c(given, ofTreatment), x, "split probabilities")
+    read(c(given, structure(0, names = treatment)), x, "split probabilities")
   }
-  others <- values[!isTreatment]
-  get("refuseInvalidSplitProbabilities", envir = asNamespace("dbarts"))(others)
-
-  values[!isTreatment] <- (1 - prob) * others / sum(others)
-  values[isTreatment] <- prob / sum(isTreatment)
+  ## dbarts checks the values, but for what dividing by their sum would hide
+  total <- sum(values[!isTreatment])
+  if (total <= 0) {
+    stop(
+      "'split.probs' must give at least one column other than the treatment a positive probability",
+      call. = FALSE
+    )
+  }
+  values <- (1 - prob) * values / total
+  values[isTreatment] <- prob
   structure(values, names = columns)
 }
 
@@ -162,6 +133,17 @@ insideBartTerm <- function(e) {
   NULL
 }
 
+## 'call' with 'split.probs' in its 'bart_args', whose other entries stay as
+## written, or as 'entries' has them where they are not written out in the call
+withBartArgsSplitProbs <- function(call, entries, split.probs) {
+  if (isListCall(call[["bart_args"]])) {
+    entries <- as.list(call[["bart_args"]])[-1L]
+  }
+  entries[["split.probs"]] <- split.probs
+  call[["bart_args"]] <- as.call(c(list(quote(list)), entries))
+  call
+}
+
 ## A stan4bart fit's 'call', read in 'env', whose trees split on 'treatment', the
 ## name of a column of its data, with probability 'prob'
 withTreatmentSplitsInBartArgs <- function(call, env, prob, treatment) {
@@ -171,28 +153,20 @@ withTreatmentSplitsInBartArgs <- function(call, env, prob, treatment) {
     environment(call[[2L]])
   )
   data <- eval(call$data, envir = env)
-  data <- data[callRows(call, data, env), , drop = FALSE]
-  predictors <- function(data) {
-    dbarts::dbartsData(
-      formula,
-      data = data,
-      factors = "categorical",
-      keep.data = FALSE
-    )@x
-  }
-  x <- predictors(data)
-  data[[treatment]] <- otherTreatment(data[[treatment]])
-  flipped <- predictors(data)
+  x <- dbarts::dbartsData(
+    formula,
+    data = data[callRows(call, data, env), , drop = FALSE],
+    factors = "categorical",
+    keep.data = FALSE
+  )@x
 
-  written <- call[["bart_args"]]
-  entries <- readBartArgs(written, env)
+  entries <- readBartArgs(call[["bart_args"]], env)
   given <- readSplitProbs(entries[["split.probs"]], ncol(x), env)
-  if (isListCall(written)) {
-    entries <- as.list(written)[-1L]
-  }
-  entries[["split.probs"]] <- splitProbsWithTreatment(prob, given, x, flipped)
-  call[["bart_args"]] <- as.call(c(list(quote(list)), entries))
-  call
+  withBartArgsSplitProbs(
+    call,
+    entries,
+    splitProbsWithTreatment(prob, given, x, treatment)
+  )
 }
 
 ## Stops, before anything is fit, for a split.probs of the outcome's trees that
@@ -232,11 +206,14 @@ splitProbsWithout <- function(split.probs, columns, num.vars) {
   given[names(given) %not_in% columns]
 }
 
-## The propensity model's 'call', read in 'env', whose split.probs, for the trees
-## of dbarts or in 'bart_args' for those of stan4bart, leaves out what it names of
-## the outcome model's own columns: those that 'isTreatment' says, and the
-## propensity score.
-withoutOutcomeSplitProbs <- function(call, env, data, isTreatment) {
+## The propensity model's 'call', read in 'env', whose arguments with values by the
+## names of columns leave out the columns that the outcome model alone has: those
+## that 'isTreatment' says, and the propensity score. 'shared' names the arguments
+## that the outcome model reads from the same call, and so checks those names.
+withoutOutcomeColumns <- function(call, env, data, isTreatment, shared) {
+  read <- function(expr) {
+    withSeedKept(suppressWarnings(tryCatch(expr, error = function(e) NULL)))
+  }
   outcomeOwn <- function(given) {
     named <- if (is.numeric(given)) names(given)
     named <- unique(named[isTreatment(named) | grepl("^(ps)+$", named)])
@@ -244,16 +221,10 @@ withoutOutcomeSplitProbs <- function(call, env, data, isTreatment) {
       return(named)
     }
     confounders <- call[["confounders"]]
-    own <- tryCatch(
-      withSeedKept(suppressWarnings(eval(confounders, data, env))),
-      error = function(e) NULL
-    )
+    own <- read(eval(confounders, data, env))
     setdiff(named, c(all.vars(confounders), colnames(own)))
   }
-  read <- function(expr) {
-    withSeedKept(suppressWarnings(tryCatch(expr, error = function(e) NULL)))
-  }
-  if (!is.null(call[["split.probs"]])) {
+  if ("split.probs" %in% shared) {
     left <- outcomeOwn(read(readSplitProbs(call[["split.probs"]], 1L, env)))
     if (length(left) > 0L) {
       call[["split.probs"]] <- as.call(list(
@@ -264,17 +235,16 @@ withoutOutcomeSplitProbs <- function(call, env, data, isTreatment) {
       ))
     }
   }
-  written <- call[["bart_args"]]
-  if (!is.null(written)) {
-    entries <- read(readBartArgs(written, env))
+  if ("bart_args" %in% shared) {
+    entries <- read(readBartArgs(call[["bart_args"]], env))
     given <- read(readSplitProbs(entries[["split.probs"]], 1L, env))
     left <- outcomeOwn(given)
     if (length(left) > 0L) {
-      if (isListCall(written)) {
-        entries <- as.list(written)[-1L]
-      }
-      entries[["split.probs"]] <- given[names(given) %not_in% left]
-      call[["bart_args"]] <- as.call(c(list(quote(list)), entries))
+      call <- withBartArgsSplitProbs(
+        call,
+        entries,
+        given[names(given) %not_in% left]
+      )
     }
   }
   call

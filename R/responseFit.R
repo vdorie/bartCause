@@ -119,9 +119,9 @@ getStan4BartResponseFit <- function(
   commonSup.rule,
   commonSup.cut,
   p.score,
-  treatment.split.prob = NULL,
   calculateEstimates = TRUE,
-  ...
+  ...,
+  treatment.split.prob = NULL
 ) {
   treatmentIsMissing <- missing(treatment)
   responseIsMissing <- missing(response)
@@ -394,10 +394,10 @@ getBartResponseFit <- function(
   commonSup.rule,
   commonSup.cut,
   p.score,
-  treatment.split.prob = NULL,
   crossvalidate = FALSE,
   calculateEstimates = TRUE,
-  ...
+  ...,
+  treatment.split.prob = NULL
 ) {
   treatmentIsMissing <- missing(treatment)
   responseIsMissing <- missing(response)
@@ -683,13 +683,11 @@ getBartResponseFit <- function(
   treatment.split.prob <- treatmentSplitProbOf(treatment.split.prob)
   if (!is.null(treatment.split.prob)) {
     x <- responseData@x
-    ## the test rows begin with every row at the other treatment
-    flippedRows <- responseData@x.test[which(!missingRows), , drop = FALSE]
     bartCall[["split.probs"]] <- splitProbsWithTreatment(
       treatment.split.prob,
       readSplitProbs(bartCall[["split.probs"]], ncol(x), evalEnv),
       x,
-      flippedRows
+      treatmentName
     )
   }
 

@@ -188,7 +188,7 @@ test_that("the other columns keep the proportions of split.probs", {
       treatment.split.prob = 0.25,
       args.rsp = list(split.probs = c(.default = 0))
     ),
-    "at least one column a positive probability"
+    "at least one column other than the treatment a positive probability"
   )
   ## a value for a term is that of each of its columns
   fit <- splitFit(
@@ -259,7 +259,7 @@ test_that("a split.probs that has a value for the treatment too is refused", {
       NA
     )
   }
-  twice <- "'treatment.split.prob' and 'split.probs' both say how often"
+  twice <- "'split.probs' has a value for the treatment ('z'), and so does"
   refused(quote(list(split.probs = c(z = 3, .default = 1))), twice)
   refused(
     quote(list(args.rsp = list(split.probs = c(z = 3, .default = 1)))),
@@ -271,7 +271,7 @@ test_that("a split.probs that has a value for the treatment too is refused", {
   refused(quote(list(args.rsp = list(split.probs = dart))), "dart()")
   refused(
     quote(list(args.rsp = list(split.probs = c(1, 1, 1, 1)))),
-    "'split.probs' without names"
+    "the values of 'split.probs' need names"
   )
   ## the propensity model's own is another's
   fit <- splitFit(
@@ -411,7 +411,7 @@ test_that("every response method and family with BART trees takes it", {
   expect_equal(splitProbsOf(fit$fit.rsp$positive)[["z"]], 0.4)
 })
 
-test_that("the treatment is every column that is made from it", {
+test_that("the treatment is its own column, by its name", {
   probs <- function(...) {
     splitProbsOf(
       splitFit(..., data = splitData, treatment.split.prob = 0.4)$fit.rsp
@@ -423,19 +423,23 @@ test_that("the treatment is every column that is made from it", {
     probs(y, dose > 0.7, x1 + dose),
     c(x1 = 0.2, dose = 0.2, ps = 0.2, dose...0.7 = 0.4)
   )
+  ## nor is a confounder computed from it, or one whose name begins with its name
   expect_equal(
     probs(y, z, x1 + I(z * x1)),
-    c(x1 = 0.3, `I(z * x1)` = 0.2, ps = 0.3, z = 0.2)
+    c(x1 = 0.2, `I(z * x1)` = 0.2, ps = 0.2, z = 0.4)
   )
-  expect_error(
-    probs(
-      y,
-      z,
-      x1 + poly(z * x1, 2),
-      args.rsp = list(split.probs = c(`poly(z * x1, 2)` = 2, .default = 1))
+  expect_equal(
+    splitProbsOf(
+      splitFit(
+        y,
+        z,
+        x1 + z.f,
+        data = transform(splitData, z.f = f),
+        treatment.split.prob = 0.4,
+        factors = "indicators"
+      )$fit.rsp
     ),
-    "by its value for 'poly(z * x1, 2)'",
-    fixed = TRUE
+    c(x1 = 0.12, z.f.a = 0.12, z.f.b = 0.12, z.f.c = 0.12, ps = 0.12, z = 0.4)
   )
   ## vectors by themselves, the treatment's column being z
   x <- as.matrix(splitData[c("x1", "x2")])
@@ -458,8 +462,55 @@ test_that("the treatment is every column that is made from it", {
       treatment.split.prob = 0.4,
       split.probs = c(z = 4, .default = 1)
     ),
-    "both say how often"
+    "has a value for the treatment \\('z'\\)"
   )
+})
+
+test_that("a confounder computed from all of the rows is not the treatment", {
+  probs <- function(...) {
+    splitProbsOf(
+      splitFit(..., data = splitData, treatment.split.prob = 0.4)$fit.rsp
+    )
+  }
+  polynomial <- c(x1 = 0.15, 0.15, 0.15, ps = 0.15, z = 0.4)
+  names(polynomial)[2:3] <- c("poly(x2, 2).1", "poly(x2, 2).2")
+  expect_equal(probs(y, z, x1 + poly(x2, 2)), polynomial)
+  expect_equal(
+    probs(
+      y,
+      z,
+      x1 + poly(x2, 2),
+      split.probs = c(`poly(x2, 2)` = 2, .default = 1)
+    ),
+    polynomial * c(2 / 3, 4 / 3, 4 / 3, 2 / 3, 1)
+  )
+  centered <- c(`I(x1 - mean(x1))` = 0.2, x2 = 0.2, ps = 0.2, z = 0.4)
+  expect_equal(probs(y.na, z, I(x1 - mean(x1)) + x2), centered)
+  expect_equal(
+    probs(y, z, I(x1 - mean(x1)) + x2, subset = x2 > -0.5),
+    centered
+  )
+})
+
+test_that("a shortened name is not used, as the warning says", {
+  expect_warning(
+    fit <- splitFit(y, z, x1 + x2 + f, data = splitData, treatment.split = 0.4),
+    "arguments not used: 'treatment.split'"
+  )
+  expect_null(splitProbsOf(fit$fit.rsp))
+  skip_if_not_installed("stan4bart")
+  expect_warning(
+    fit <- splitFit(
+      y,
+      z,
+      x1 + x2 + f,
+      data = splitData,
+      group.by = g,
+      treatment.split = 0.4
+    ),
+    "arguments not used: 'treatment.split'"
+  )
+  expect_null(stan4bartProbsOf(fit$fit.rsp))
 })
 
 test_that("cross-validation keeps it", {
@@ -526,7 +577,7 @@ test_that("the trees of stan4bart take it, with the split.probs of bart_args", {
   )
   expect_equal(
     probs(y, z, poly(x1, 2) + I(z * x1), parametric = x2)[c("z", "I(z * x1)")],
-    c(z = 0.2, `I(z * x1)` = 0.2)
+    c(z = 0.4, `I(z * x1)` = 0.15)
   )
   expect_equal(
     probs(
@@ -559,7 +610,7 @@ test_that("the trees of stan4bart take it, with the split.probs of bart_args", {
       group.by = g,
       bart_args = list(split.probs = c(z = 4, .default = 1))
     ),
-    "both say how often"
+    "has a value for the treatment \\('z'\\)"
   )
   expect_error(
     probs(
@@ -621,6 +672,21 @@ test_that("the propensity model leaves out what split.probs has for the outcome'
     ),
     "unrecognized variable name 'z'"
   )
+  ## where args.rsp has its own, the call's is the propensity model's alone
+  for (name in c("z", "ps")) {
+    given <- structure(c(2, 1), names = c(name, ".default"))
+    expect_error(
+      splitFit(
+        y,
+        z,
+        x1 + x2,
+        data = splitData,
+        split.probs = given,
+        args.rsp = list(split.probs = c(x1 = 2, .default = 1))
+      ),
+      paste0("unrecognized variable name '", name, "'")
+    )
+  }
 
   skip_if_not_installed("stan4bart")
   fit <- splitFit(

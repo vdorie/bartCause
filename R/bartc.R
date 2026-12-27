@@ -390,7 +390,7 @@ bartc <- function(
     value <- args.rsp[[name]]
     if (is.language(value)) call("quote", value) else value
   }
-  ## the names that a split.probs can have for the treatment: what it is written
+  ## the names that values by column can have for the treatment: what it is written
   ## as and, without data, the one that the fits give it
   namesTreatment <- function(names) {
     written <- deparse1(matchedCall[["treatment"]])
@@ -659,14 +659,19 @@ bartc <- function(
           )
         }
       }
-      ## a split.probs of the call is of both models, and can name the columns that
-      ## the outcome's alone has; one in args.trt is of this one
+      ## values that the call has by the names of columns are of both models, and
+      ## can name those that the outcome's alone has. Where args.rsp has the
+      ## argument, the call's is the propensity model's alone.
       if (method.trt == "bart") {
-        treatmentCall <- withoutOutcomeSplitProbs(
+        treatmentCall <- withoutOutcomeColumns(
           treatmentCall,
           trtEnv,
           data,
-          namesTreatment
+          namesTreatment,
+          setdiff(
+            if (stan4bartRoute) "bart_args" else "split.probs",
+            argsRspNames
+          )
         )
       }
       if (hasArgsList(matchedCall[["args.trt"]], args.trt)) {
