@@ -171,7 +171,9 @@ ordinaryValue <- function(x) {
 
 ## 'value', the ordinary form of 'was' with what an 'na.action' returned in it,
 ## with each part that was sparse stored so again where it still can be and that
-## takes less memory. The fits read the rows 'left' alone, and any other is 0.
+## takes less memory: a stored number takes 12 bytes, with its position, against
+## 8 for each row, and a factor's stored level 8 against 4. The fits read the
+## rows 'left' alone, and any other is 0.
 sparseAgain <- function(value, was, left) {
   if (is.list(was)) {
     if (is.list(value)) {
@@ -189,13 +191,9 @@ sparseAgain <- function(value, was, left) {
     canBe <- identical(oldClass(value), "factor") &&
       !anyNA(levels(value)) &&
       was@reference %in% levels(value)
-    return(
-      if (canBe) {
-        dbarts::sparseFactor(value, reference = was@reference)
-      } else {
-        value
-      }
-    )
+    again <- if (canBe) dbarts::sparseFactor(value, reference = was@reference)
+    isSmaller <- canBe && length(again@i) < length(value) / 2
+    return(if (isSmaller) again else value)
   }
   isMatrix <- methods::is(was, "sparseMatrix")
   if (
@@ -213,11 +211,10 @@ sparseAgain <- function(value, was, left) {
   } else {
     value[others] <- 0
   }
-  stored <- sum(is.na(value) | value != 0)
-  if (stored > max(length(was@i), length(value) / 5)) {
-    value
-  } else {
+  if (sum(is.na(value) | value != 0) < length(value) * 2 / 3) {
     methods::as(value, if (isMatrix) "CsparseMatrix" else "sparseVector")
+  } else {
+    value
   }
 }
 

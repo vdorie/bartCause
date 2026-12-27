@@ -2284,6 +2284,21 @@ test_that("na.action(fit) is the function's own record, or made from the row nam
   expect_length(fitted(fit, "mu.obs", sample = "all"), 40L)
 })
 
+test_that("a confounder is sparse again where that takes less memory", {
+  skip_if_not_installed("Matrix")
+  again <- function(value, was) {
+    isS4(bartCause:::sparseAgain(value, was, seq_len(12L)))
+  }
+  number <- methods::as(c(1, numeric(11L)), "sparseVector")
+  level <- factor(rep_len(c("a", "b"), 12L))
+  few <- dbarts::sparseFactor(level, reference = "a")
+  for (n in 0:12) {
+    expect_identical(again(rep(1:0, c(n, 12L - n)), number), n < 8L)
+    value <- factor(rep(c("b", "a"), c(n, 12L - n)), levels(level))
+    expect_identical(again(value, few), n < 6L)
+  }
+})
+
 test_that("given scores and a sparse matrix go with the rows, or stop", {
   data <- naData()[c("y", "z", "x")]
   data <- na.omit(data)
