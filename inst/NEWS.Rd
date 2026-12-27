@@ -373,8 +373,8 @@
             predictors. It was refused. The treatment and the propensity
             score, which \code{bartc} and \code{bcf} add, get the default
             of 100. A value for either of them by name, as in
-            \code{n.cuts = c(ps = 20, .default = 100)}, no longer stops the
-            propensity score model.
+            \code{n.cuts = c(ps = 20, .default = 100)}, is used by the
+            response model alone.
       \item A treatment given beside \code{data} as a matrix or a data frame
             of one column, as in \code{cbind(z)} or \code{d["z"]}, is fit as
             the vector it holds, where it stopped.

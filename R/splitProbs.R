@@ -105,7 +105,7 @@ splitProbsWithTreatment <- function(prob, given, x, treatment) {
   }
   ## dbarts checks the values, but for what dividing by their sum would hide
   total <- sum(values[!isTreatment])
-  if (total <= 0) {
+  if (!is.na(total) && total <= 0) {
     stop(
       "'split.probs' must give at least one column other than the treatment a positive probability",
       call. = FALSE
