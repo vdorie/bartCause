@@ -669,7 +669,7 @@ bartc <- function(
           data,
           namesTreatment,
           setdiff(
-            if (stan4bartRoute) "bart_args" else "split.probs",
+            if (stan4bartRoute) "bart_args" else c("split.probs", "n.cuts"),
             argsRspNames
           )
         )

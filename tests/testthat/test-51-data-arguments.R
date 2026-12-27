@@ -2983,6 +2983,65 @@ test_that("n.cuts can have one value for each of the caller's predictors", {
     expect_error(fitWith(c(3L, 40L)), "'n.cuts' has 2 values", info = name)
   }
 
+  ## a count for a column that the response model alone has, in the call, is left
+  ## out of the propensity model
+  cutsOf <- function(expr) {
+    expr[c("keepTrees", "n.samples", "n.burn", "n.chains", "n.threads")] <-
+      list(TRUE, 3L, 2L, 1L, 1L)
+    fit <- suppressMessages(eval(expr))
+    lapply(
+      list(trt = fit$fit.trt, rsp = fit$fit.rsp),
+      function(fit) fit$fit$data@n.cuts
+    )
+  }
+  cuts <- cutsOf(quote(bartc(
+    y,
+    z,
+    x + x2 + x3,
+    data = data,
+    n.cuts = c(z = 1L, ps = 9L, x2 = 40L, .default = 7L),
+    verbose = FALSE
+  )))
+  expect_equal(cuts$trt, c(7L, 40L, 7L))
+  expect_equal(cuts$rsp, c(7L, 40L, 7L, 9L, 1L))
+  ## a confounder of the score's name has its count there
+  cuts <- cutsOf(quote(bartc(
+    y,
+    z,
+    x + ps,
+    data = transform(data, ps = x2),
+    n.cuts = c(ps = 9L, .default = 7L),
+    verbose = FALSE
+  )))
+  expect_equal(cuts$trt, c(7L, 9L))
+  ## a name that no model has stops, as does one where args.rsp has its own
+  expect_error(
+    naQuietly(quote(bartc(
+      y,
+      z,
+      x + x2,
+      data = data,
+      n.cuts = c(x3 = 9L, .default = 7L)
+    ))),
+    "unrecognized variable name 'x3'"
+  )
+  expect_error(
+    naQuietly(quote(bartc(
+      y,
+      z,
+      x + x2,
+      data = data,
+      n.cuts = c(z = 9L, .default = 7L),
+      args.rsp = list(n.cuts = 5L)
+    ))),
+    "unrecognized variable name 'z'"
+  )
+  ## the response model says which columns have none
+  expect_error(
+    naQuietly(quote(bartc(y, z, x + x2, data = data, n.cuts = c(z = 9L)))),
+    "missing values for columns 'x', 'x2'"
+  )
+
   ## a group that is no random effect is a predictor, after the confounders
   grouped <- function(counts) {
     naDraws(naQuietly(bquote(bartc(

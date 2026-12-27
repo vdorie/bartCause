@@ -235,6 +235,14 @@ withoutOutcomeColumns <- function(call, env, data, isTreatment, shared) {
       ))
     }
   }
+  if ("n.cuts" %in% shared) {
+    given <- read(eval(call[["n.cuts"]], env))
+    left <- outcomeOwn(given)
+    if (length(left) > 0L) {
+      kept <- given[names(given) %not_in% left]
+      call[["n.cuts"]] <- if (length(kept) > 0L) kept
+    }
+  }
   if ("bart_args" %in% shared) {
     entries <- read(readBartArgs(call[["bart_args"]], env))
     given <- read(readSplitProbs(entries[["split.probs"]], 1L, env))

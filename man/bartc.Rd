@@ -508,8 +508,9 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
           of 100. With \code{use.ranef = FALSE} the group is a predictor and
           comes last. Values can also be given by name, as in
           \code{n.cuts = c(x1 = 10, .default = 50)}, which sets those of the
-          treatment and the score too. \code{stan4bart} fits do not use it,
-          with a warning.
+          treatment and the score too. In the call, a value for either of them
+          by name is of the response model alone. \code{stan4bart} fits do not
+          use \code{n.cuts}, with a warning.
     \item \code{power}, \code{base} and \code{split.probs} are passed through
           to \pkg{dbarts}, as are the same names given to the cross-validation.
           A \code{split.probs} in the call is for both models. Its values for
