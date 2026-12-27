@@ -24,6 +24,7 @@ bartc <- function(
   ...,
   offset.rsp,
   offset.trt,
+  treatment.split.prob = NULL,
   keepCall = TRUE
 ) {
   matchedCall <- match.call()
@@ -377,6 +378,52 @@ bartc <- function(
   if (method.rsp == "bcf") {
     refuseKForBCF(c(names(matchedCall), argsRspNames))
   }
+  ## what the response fit has of an argument: the entry of args.rsp, or else what
+  ## the call has. An entry that is a value is quoted, for the fits to evaluate.
+  givenToResponse <- function(name) {
+    if (name %not_in% argsRspNames) {
+      return(matchedCall[[name]])
+    }
+    if (isListCall(matchedCall[["args.rsp"]])) {
+      return(matchedCall[["args.rsp"]][[name]])
+    }
+    value <- args.rsp[[name]]
+    if (is.language(value)) call("quote", value) else value
+  }
+  ## the names that a split.probs can have for the treatment: what it is written
+  ## as and, without data, the one that the fits give it
+  namesTreatment <- function(names) {
+    written <- deparse1(matchedCall[["treatment"]])
+    names %in%
+      c(written, make.names(written)) |
+      is.null(data) & grepl("^z+$", names)
+  }
+  ## the response fit reads its own formal, so the call has the value; one in
+  ## args.rsp takes its place there
+  treatment.split.prob <- treatmentSplitProbOf(treatment.split.prob)
+  if ("treatment.split.prob" %in% names(matchedCall)) {
+    matchedCall[["treatment.split.prob"]] <- treatment.split.prob
+  }
+  responseSplitProb <- if ("treatment.split.prob" %in% argsRspNames) {
+    treatmentSplitProbOf(eval(
+      givenToResponse("treatment.split.prob"),
+      callingEnv
+    ))
+  } else {
+    treatment.split.prob
+  }
+  if (!is.null(responseSplitProb)) {
+    if (method.rsp == "bcf") {
+      refuseSplitProbForBCF()
+    }
+    refuseTreatmentSplitTwiceAhead(
+      givenToResponse("split.probs"),
+      givenToResponse("bart_args"),
+      callingEnv,
+      stan4bartRoute,
+      namesTreatment
+    )
+  }
   familyGiven <- !is.null(matchedCall[["family"]]) || "family" %in% argsRspNames
   if (
     !is.null(rspWeights) &&
@@ -612,6 +659,16 @@ bartc <- function(
           )
         }
       }
+      ## a split.probs of the call is of both models, and can name the columns that
+      ## the outcome's alone has; one in args.trt is of this one
+      if (method.trt == "bart") {
+        treatmentCall <- withoutOutcomeSplitProbs(
+          treatmentCall,
+          trtEnv,
+          data,
+          namesTreatment
+        )
+      }
       if (hasArgsList(matchedCall[["args.trt"]], args.trt)) {
         treatmentCall <- takeOverridden(addArgsList(
           treatmentCall,
@@ -636,6 +693,16 @@ bartc <- function(
               names = unread
             )
           )
+        } else if ("treatment.split.prob" %in% names(treatmentCall)) {
+          treatmentCall[["treatment.split.prob"]] <- NULL
+          if ("treatment.split.prob" %in% argsTrtGiven()) {
+            overridden <- c(
+              overridden,
+              c(
+                treatment.split.prob = "the propensity model does not split on the treatment"
+              )
+            )
+          }
         }
       }
       treatmentCall <- withDot(treatmentCall, trtEnv, TRUE)
@@ -831,6 +898,16 @@ bartc <- function(
     glm = glmTreatmentArguments(matchedCall, use.ranef),
     character()
   )
+  if (
+    !is.null(treatment.split.prob) && "treatment.split.prob" %in% argsRspNames
+  ) {
+    overridden <- c(
+      overridden,
+      c(
+        treatment.split.prob = "args.rsp gives 'treatment.split.prob', which governs in the response fit"
+      )
+    )
+  }
   ## the propensity fit reads no family written in the call, only args.trt's
   trtReads <- setdiff(trtReads, "family")
   for (name in intersect(

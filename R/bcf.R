@@ -683,6 +683,9 @@ bcf <- function(
   callingEnv <- parent.frame(1L)
 
   refuseKForBCF(names(matchedCall))
+  if (!is.null(matchedCall[["treatment.split.prob"]])) {
+    refuseSplitProbForBCF()
+  }
   seed <- resolveSeedNA(seed, "bcf")
 
   dataAreMissing <- missing(data)

@@ -119,6 +119,7 @@ getStan4BartResponseFit <- function(
   commonSup.rule,
   commonSup.cut,
   p.score,
+  treatment.split.prob = NULL,
   calculateEstimates = TRUE,
   ...
 ) {
@@ -307,6 +308,15 @@ getStan4BartResponseFit <- function(
     callingEnv,
     ownFormals = responseMethodArguments()
   )
+  treatment.split.prob <- treatmentSplitProbOf(treatment.split.prob)
+  if (!is.null(treatment.split.prob)) {
+    stan4bartCall <- withTreatmentSplitsInBartArgs(
+      stan4bartCall,
+      evalEnv,
+      treatment.split.prob,
+      treatmentName
+    )
+  }
 
   bartFit <- withSecondInterceptRefused(
     eval(stan4bartCall, envir = evalEnv),
@@ -384,6 +394,7 @@ getBartResponseFit <- function(
   commonSup.rule,
   commonSup.cut,
   p.score,
+  treatment.split.prob = NULL,
   crossvalidate = FALSE,
   calculateEstimates = TRUE,
   ...
@@ -666,6 +677,19 @@ getBartResponseFit <- function(
       colnames(responseData@x),
       c(treatmentName, p.scoreName),
       !is.null(matchedCall[["group.by"]])
+    )
+  }
+
+  treatment.split.prob <- treatmentSplitProbOf(treatment.split.prob)
+  if (!is.null(treatment.split.prob)) {
+    x <- responseData@x
+    ## the test rows begin with every row at the other treatment
+    flippedRows <- responseData@x.test[which(!missingRows), , drop = FALSE]
+    bartCall[["split.probs"]] <- splitProbsWithTreatment(
+      treatment.split.prob,
+      readSplitProbs(bartCall[["split.probs"]], ncol(x), evalEnv),
+      x,
+      flippedRows
     )
   }
 
