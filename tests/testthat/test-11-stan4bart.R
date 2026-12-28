@@ -241,23 +241,27 @@ test_that("dbarts sampling arguments reach stan4bart", {
   }
   expect_equal(dim(fit$mu.hat.obs), c(2L, 7L, nrow(test.df)))
 
-  # arguments written in stan4bart's own vocabulary win over the mapping
-  fit <- bartc(
-    y,
-    z,
-    X1 + X2 + X3 + X4 + X5 + X6 + X7 + X8 + X9 + X10,
-    group.by = g.1,
-    data = test.df,
-    verbose = FALSE,
-    seed = 0,
-    n.samples = 7L,
-    n.burn = 3L,
-    n.chains = 2L,
-    n.trees = 5L,
-    iter = 12L,
-    warmup = 4L,
-    chains = 3L,
-    bart_args = list(n.trees = 6L)
+  # arguments written in stan4bart's own vocabulary win over the mapping, and
+  # the setting of the trees that no fit uses is named
+  expect_warning(
+    fit <- bartc(
+      y,
+      z,
+      X1 + X2 + X3 + X4 + X5 + X6 + X7 + X8 + X9 + X10,
+      group.by = g.1,
+      data = test.df,
+      verbose = FALSE,
+      seed = 0,
+      n.samples = 7L,
+      n.burn = 3L,
+      n.chains = 2L,
+      n.trees = 5L,
+      iter = 12L,
+      warmup = 4L,
+      chains = 3L,
+      bart_args = list(n.trees = 6L)
+    ),
+    "'n.trees' \\(bart_args gives 'n.trees', which governs\\)"
   )
 
   expect_equal(fit$fit.rsp$call$iter, 12L)
