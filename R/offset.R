@@ -226,9 +226,10 @@ evalAtTreatment <- function(expr, treatment, arm, data, env, own = NULL) {
 }
 
 ## The parts of 'expr' that say the 'treatment' in other words, as arm != "t" does
-## of arm == "t": each is made of what the treatment is and has one value in each
-## arm of the rows modeled. 'expr' is returned with a name for each, and the
-## 'treatment' with their expressions and values, untreated and treated, as its
+## of arm == "t": each reads no variable of the rows but those that the treatment
+## is made of, and has one value in each arm of the rows modeled. 'expr' is
+## returned with a name for each, and the 'treatment' with their expressions, the
+## 'columns' that they read, and their values, untreated and treated, as its
 ## 'parts'. A call without a value for each row, as mean(x[arm == "c"]) is, is a
 ## number of the data and is left as it is.
 withPartsSet <- function(expr, treatment, data, env) {
@@ -237,6 +238,9 @@ withPartsSet <- function(expr, treatment, data, env) {
   parts <- list()
   ## a list, so that what 'e' assigns is not the caller's
   valueOf <- function(e) valueIfAny(eval(e, as.list(data), env))
+  isColumn <- function(name) {
+    name %in% names(data) || isColumnOf(get0(name, env), length(arm))
+  }
   named <- mapTerms(expr, function(e, hidden, mode) {
     read <- intersect(all.vars(e), treatment$madeOf)
     if (length(read) == 0L) {
@@ -248,7 +252,9 @@ withPartsSet <- function(expr, treatment, data, env) {
     if (isSameTerm(e, treatment$expr) && !any(read %in% hidden)) {
       return(as.name(".treatment"))
     }
-    isMade <- all(all.vars(e) %in% setdiff(treatment$madeOf, hidden))
+    columns <- Filter(isColumn, all.vars(e))
+    isMade <- all(columns %in% treatment$madeOf) &&
+      !any(all.vars(e) %in% hidden)
     if (!isMade && identical(e, expr)) {
       return(NULL)
     }
@@ -271,7 +277,7 @@ withPartsSet <- function(expr, treatment, data, env) {
     known <- Filter(function(part) identical(part$expr, e), parts)
     name <- c(names(known), paste0(".part", length(parts) + 1L))[1L]
     names(both) <- NULL
-    parts[[name]] <<- list(expr = e, values = both)
+    parts[[name]] <<- list(expr = e, columns = columns, values = both)
     as.name(name)
   })
   set <- list(expr = named, treatment = treatment)
@@ -362,7 +368,7 @@ ownOnNewRows <- function(treatment, x) {
   several <- setdiff(names(x), names(treatment$variables))
   parts <- Filter(
     function(name) {
-      read <- all.vars(treatment$parts[[name]]$expr)
+      read <- treatment$parts[[name]]$columns
       all(read %in% names(x)) && any(read %in% c(unseen, several))
     },
     names(treatment$parts)

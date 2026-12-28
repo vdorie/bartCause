@@ -2784,10 +2784,12 @@ test_that("a part of a term that says the treatment in other words follows it", 
   new <- data[1:7, ]
   new$x1 <- new$x1 + 0.1
   new$h <- new$l * new$x1
+  others <- c("p", "q")
+  here <- environment()
   drawsOf <- function(expr) {
     expr$method.trt <- "none"
     expr$keepTrees <- TRUE
-    fit <- handFit(expr)
+    fit <- handFit(expr, here)
     c(
       handDraws(fit),
       lapply(c("mu", "icate"), function(type) {
@@ -2802,6 +2804,7 @@ test_that("a part of a term that says the treatment in other words follows it", 
   for (form in alist(
     bartc(y, arm == "t", x2 + ifelse(arm != "t", 0, x1), data = data),
     bartc(y, arm == "t", x2 + ifelse(arm %in% c("p", "q"), 0, x1), data = data),
+    bartc(y, arm == "t", x2 + ifelse(arm %in% others, 0, x1), data = data),
     bartc(
       y,
       factor(ifelse(arm == "t", "t", "c")),
