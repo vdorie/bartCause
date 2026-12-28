@@ -1015,7 +1015,7 @@ withReadColumns <- function(x, read, areNeeded = FALSE) {
     value <- evalOnNewRows(of[[2L]], x, environment(of), areNeeded)
     if (NROW(value) == nrow(x) && !is.function(value)) {
       x[[name]] <- value
-    } else if (length(value) == 1L && is.atomic(value)) {
+    } else if (length(value) == 1L && (is.atomic(value) || is.list(value))) {
       x[[name]] <- rep_len(value, nrow(x))
     }
   }

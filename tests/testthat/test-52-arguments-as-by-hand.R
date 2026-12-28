@@ -2098,16 +2098,18 @@ test_that("a term of all the rows has its values from before rows are left out, 
     I(z * poly(x1, 1)),
     ifelse(z == 1, scale(x1), 0),
     I(z * x1 / sd(x1)),
-    I(if (sd(x1) > 0) z * x1 else z)
+    I(if (sd(x1) > 0) z * x1 else z),
+    I(z * v / sd(v))
   )
-  ## the part of each of the last six without the treatment
+  ## the part of each of the last seven without the treatment
   parts <- alist(
     x1 - mean(x1),
     as.vector(scale(x1)),
     poly(x1, 1)[, 1L],
     as.vector(scale(x1)),
     x1 / sd(x1),
-    x1
+    x1,
+    v / sd(v)
   )
   calls <- alist(
     subset = bartc(y, z, x3, data = data, subset = x1 > 0 & g != 2),
@@ -2128,6 +2130,43 @@ test_that("a term of all the rows has its values from before rows are left out, 
       as[[4L]] <- bquote(x3 + .(byHand))
       expect_by_hand(expr, as)
     }
+  }
+  ## a part, or a term, that reads a caller's v that another makes a column
+  data$h1 <- v
+  data$h2 <- data$x1 / sd(v)
+  for (expr in calls) {
+    as <- expr
+    expr[[4L]] <- quote(x3 + v + I(x1 / sd(v)))
+    as[[4L]] <- quote(x3 + h1 + h2)
+    expect_by_hand(expr, as)
+  }
+  ## a part of several numbers, which predict computes on the new rows
+  cuts <- quantile(data$x1, 1:3 / 4)
+  new <- transform(handWhole[1:7, ], x1 = rev(x1))
+  for (terms in list(
+    alist(
+      findInterval(z * x1, quantile(x1, 1:3 / 4)),
+      findInterval(z * x1, cuts)
+    ),
+    alist(
+      as.numeric(cut(z * x1, c(-9, quantile(x1, 1:3 / 4), 9))),
+      as.numeric(cut(z * x1, c(-9, cuts, 9)))
+    )
+  )) {
+    for (expr in calls) {
+      as <- expr
+      expr[[4L]] <- bquote(x3 + .(terms[[1L]]))
+      as[[4L]] <- bquote(x3 + .(terms[[2L]]))
+      expect_by_hand(expr, as)
+    }
+    all <- bquote(bartc(y, z, x2 + .(terms[[1L]]), data = data))
+    all$keepTrees <- TRUE
+    omit <- all
+    omit$na.action <- quote(na.omit)
+    expect_equal(
+      predict(handFit(omit), new, type = "mu.1"),
+      predict(handFit(all), new, type = "mu.1")
+    )
   }
   ## what a row's own values give, or poly keeps, needs no column
   fit <- handFit(quote(bartc(
@@ -2274,6 +2313,19 @@ test_that("a term that reads the treatment of other rows stops", {
     )))
     expect_s3_class(fit, "bartcFit")
   }
+  ## a group keeps the value that it had
+  data$h <- ave(data$z, data$x1 > 0)
+  expect_by_hand(
+    quote(bartc(
+      y,
+      z,
+      x2,
+      data = data,
+      group.by = ave(z, x1 > 0),
+      use.ranef = FALSE
+    )),
+    quote(bartc(y, z, x2, data = data, group.by = h, use.ranef = FALSE))
+  )
   expect_by_hand(
     quote(bartc(y, z, x1 + scale(z, scale = FALSE), data = data)),
     bquote(bartc(y, z, x1 + I(z - .(mean(data$z))), data = data))

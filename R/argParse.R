@@ -497,7 +497,8 @@ readEquation <- function(expr, argument, call, data, env, given, others) {
         isPart
       )
       isTreated <- any(all.vars(e) %in% ofTreatment)
-      if (isTreated && is.null(of$value) && !isTRUE(of$isRandom)) {
+      isKept <- isGroup || !is.null(of$value) || isTRUE(of$isRandom)
+      if (isTreated && !isKept) {
         refuseTreatmentOfOthers(e, call, given, from, env, written(e))
       }
       if (of$isHeld && is.null(of$value) && anyNA(given[ofCall], TRUE)) {
@@ -520,8 +521,9 @@ readEquation <- function(expr, argument, call, data, env, given, others) {
           }
         }))
       }
-      isNumber <- NROW(of$value) != nrow(given)
-      column <- if (isNumber) rep_len(of$value, nrow(given)) else of$value
+      ## the numbers of a part are a list, the same in every row
+      areNumbers <- is.list(of$value)
+      column <- if (areNumbers) rep_len(of$value, nrow(given)) else of$value
       name <- written(e)
       while (
         name %in%
@@ -536,8 +538,7 @@ readEquation <- function(expr, argument, call, data, env, given, others) {
         asked <- vapply(lapply(of$asked, as.name), written, "")
         result$columns <<- c(result$columns, structure(asked, names = asked))
       }
-      ## one number stays one where it is read
-      if (isNumber) call("[", as.name(name), 1L) else as.name(name)
+      if (areNumbers) call("[[", as.name(name), 1L) else as.name(name)
     }
     terms <- Filter(is.call, if (isGroup) list(expr) else termsOf(expr))
     swaps <- lapply(terms, function(e) list(from = e, to = asColumn(e)))
@@ -677,7 +678,8 @@ namesWritten <- function(expr, generated, writer) {
 ## variables that new rows need for it, and 'env' is where 'kept' is evaluated on
 ## them.
 ##
-## One that 'isPart' of a term can be one number, as sd(x) is. The fits keep the
+## One that 'isPart' of a term can be numbers that are not one for each row, as
+## sd(x) and quantile(x) are: 'value' is then a list of them. The fits keep the
 ## constants of poly(x, 2) and its like for a whole term alone.
 ##
 ## A term that reads the treatment, one of the names 'ofTreatment', differs in the
@@ -702,12 +704,18 @@ columnOfTerm <- function(
   value <- read(e, given)
   after <- .GlobalEnv[[".Random.seed"]]
   restoreSeed(before)
-  isNumber <- isPart && length(value) == 1L
-  if (!is.atomic(value) || NROW(value) != n && !isNumber) {
+  areNumbers <- isPart && NROW(value) != n
+  if (!is.atomic(value) || NROW(value) != n && !areNumbers) {
     return(result)
   }
 
   roles <- variableRoles(e, given, from)
+  if (areNumbers && roles$isHeld) {
+    ## that is of values for each row, which these are not
+    roles$isHeld <- FALSE
+    roles$columns <- intersect(all.vars(e), names(given))
+    roles$env <- from
+  }
   beside <- setdiff(roles$beside, ofModel)
   rows <- as.list(given[intersect(names(given), all.vars(e))])
   rows[beside] <- mget(beside, from, inherits = TRUE)
@@ -733,13 +741,20 @@ columnOfTerm <- function(
     isUnfound <- isUnfound || any(vapply(handedOn, is.function, NA))
   }
   kept <- if (isPart) e else stats::makepredictcall(value, e)
+  ## the v that sd(v) reads has the rows of the fits where another term or part
+  ## makes it a column
+  others <- Filter(
+    function(name) isColumnOf(get0(name, from), n),
+    setdiff(c(roles$tables, roles$unread), ofModel)
+  )
+  whole <- c(rows, mget(others, from, inherits = TRUE))
   isOfAll <- any(vapply(
     left,
     function(at) {
       if (is.function(at)) {
         at <- at(value)
       }
-      onRows <- withSeedKept(read(kept, rowsOfValue(rows, n, at)))
+      onRows <- withSeedKept(read(kept, rowsOfValue(whole, n, at)))
       !sameOnRows(as.vector(onRows), as.vector(rowsOfValue(value, n, at)))
     },
     NA
@@ -753,8 +768,10 @@ columnOfTerm <- function(
     isObject,
     isOfAll
   )
-  if (isNumber && !isOfAll) {
-    return(list(isHeld = FALSE))
+  if (areNumbers) {
+    needsColumn <- isOfAll
+    value <- list(value)
+    kept <- call("list", kept)
   }
   if (!any(needsColumn, result$isHeld)) {
     return(result)
