@@ -196,8 +196,21 @@ bartc <- function(
   treatmentVars <- treatmentVariables(matchedCall[["treatment"]])
   codedTreatment <- treatmentCodedInData(matchedCall, callingEnv)
   if (!is.null(codedTreatment)) {
+    codedTreatment <- withTreatmentAsFactor(
+      codedTreatment,
+      list(
+        args.rsp = if (!isListCall(matchedCall[["args.rsp"]])) args.rsp,
+        args.trt = if (!isListCall(matchedCall[["args.trt"]])) args.trt
+      )
+    )
     matchedCall <- codedTreatment$call
     callingEnv <- codedTreatment$env
+    if (!isListCall(matchedCall[["args.rsp"]])) {
+      args.rsp <- codedTreatment$args$args.rsp
+    }
+    if (!isListCall(matchedCall[["args.trt"]])) {
+      args.trt <- codedTreatment$args$args.trt
+    }
   }
   ## a missing value in subset drops its row, as in lm; read once here, so the
   ## fits and every count over the rows kept agree

@@ -2341,3 +2341,174 @@ test_that("a term that reads the treatment of other rows stops", {
     data = data
   )))
 })
+
+test_that("what reads a factor treatment has its labels, at both treatments", {
+  data <- transform(handData, l = z == 1, yLost = y)
+  data$yLost[c(5L, 18L)] <- NA
+  data$arm <- ifelse(data$l, "treated", "control")
+  data$f <- factor(data$arm)
+  ## a level that no row modeled has
+  data$three <- factor(
+    replace(data$arm, data$x2 > 1.5, "low"),
+    levels = c("low", "control", "treated")
+  )
+  new <- data[1:7, ]
+  new$x1 <- new$x1 + 0.1
+  forms <- alist(
+    bartc(y, l, x2 + I(l * x1), data = data),
+    bartc(y, l, x2 + ifelse(l, x1, 0), data = data, method.trt = "glm"),
+    bartc(y, l, x2 + I(l * (x1 - mean(x1))), data = data, subset = x1 > -1),
+    bartc(yLost, l, x2 + I(l * x1), data = data, na.action = na.omit),
+    bartc(y, l, x2, data = data, args.rsp = list(confounders = I(l * x1))),
+    bartc(y, l, x1, data = data, weights = ifelse(l, 2, 3 + x2)),
+    bartc(
+      y,
+      l,
+      x1,
+      data = data,
+      group.by = ifelse(l, g, 1),
+      use.ranef = FALSE
+    ),
+    bartc(y, l, x1, data = data, offset.rsp = 2 * l * x1)
+  )
+  if (
+    requireNamespace("lme4", quietly = TRUE) &&
+      requireNamespace("stan4bart", quietly = TRUE)
+  ) {
+    forms <- c(
+      forms,
+      alist(
+        bartc(yLost, l, x2, parametric = I(l * x1), data = data),
+        bartc(y, l, x1, data = data, group.by = ifelse(l, g, 1))
+      )
+    )
+  }
+  swapped <- function(e, treatment, read) {
+    e <- swapTerms(e, list(list(from = quote(l), to = read)))
+    e$treatment <- treatment
+    as.call(as.list(e))
+  }
+  named <- function(e) match.call(bartc, e)
+  here <- environment()
+  drawsOf <- function(expr, rows = NULL) {
+    if (!is.null(rows)) {
+      expr$subset <- rows
+    }
+    expr$keepTrees <- TRUE
+    if (is.null(expr$method.trt)) {
+      expr$method.trt <- "none"
+    }
+    fit <- handFit(expr, here)
+    set.seed(5)
+    c(
+      handDraws(fit),
+      list(
+        summary(fit)$estimates,
+        as.vector(predict(fit, new, type = "mu")),
+        as.vector(predict(fit, new, type = "icate"))
+      )
+    )
+  }
+  for (form in lapply(forms, named)) {
+    label <- deparse1(form)
+    asLogical <- drawsOf(form)
+    expect_equal(
+      drawsOf(swapped(form, quote(f), quote((f == "treated")))),
+      asLogical,
+      info = label
+    )
+    expect_equal(
+      drawsOf(swapped(form, quote(factor(arm)), quote((arm == "treated")))),
+      asLogical,
+      info = label
+    )
+  }
+  rows <- quote(three != "low")
+  expect_equal(
+    drawsOf(
+      swapped(named(forms[[1L]]), quote(three), quote((three == "treated"))),
+      rows
+    ),
+    drawsOf(named(forms[[1L]]), rows)
+  )
+  expect_by_hand(
+    quote(bartc(
+      y,
+      f,
+      x1 + scale(f == "treated", scale = FALSE),
+      data = data
+    )),
+    quote(bartc(y, l, x1 + scale(l, scale = FALSE), data = data))
+  )
+  ## and it is no number
+  for (term in alist(I(f * x1), I((f - mean(f)) * x1))) {
+    expect_error(
+      handFit(bquote(bartc(y, f, x2 + .(term), data = data))),
+      paste0(
+        "'",
+        deparse1(term),
+        "' has no value: the treatment 'f' is a factor, which is not a number; ",
+        "write f == \"treated\" for 1 if treated and 0 if not"
+      ),
+      fixed = TRUE
+    )
+  }
+})
+
+test_that("individual effects on new rows are the difference of the two treatments'", {
+  new <- handData[1:9, ]
+  new$x1 <- new$x1 + 0.1
+  new$g[2:3] <- c(9L, NA)
+  effects <- function(expr) {
+    expr$method.trt <- "none"
+    expr$keepTrees <- TRUE
+    fit <- handFit(expr)
+    ## a new group's effects are drawn once
+    at <- lapply(c("icate", "mu.1", "mu.0"), function(type) {
+      set.seed(5)
+      predict(fit, new, type = type)
+    })
+    expect_equal(at[[1L]], at[[2L]] - at[[3L]], info = deparse1(expr))
+  }
+  terms <- alist(
+    cumsum(x1),
+    rank(x1),
+    scale(x1),
+    I(z * scale(x1)),
+    I(x1 / sd(x1))
+  )
+  for (term in terms) {
+    effects(bquote(bartc(y, z, x2 + .(term), data = handData)))
+  }
+  effects(quote(bartc(
+    y,
+    z,
+    x2,
+    data = handData,
+    offset.rsp = z * cumsum(x1)
+  )))
+  effects(quote(bartc(
+    y,
+    z,
+    x2 + cumsum(x1),
+    data = handData,
+    family = "student"
+  )))
+
+  skip_if_not_installed("lme4")
+  skip_if_not_installed("stan4bart")
+  effects(quote(bartc(
+    y,
+    z,
+    x2,
+    parametric = cumsum(x1),
+    data = handData
+  )))
+  effects(quote(bartc(
+    y,
+    z,
+    x2 + cumsum(x1),
+    data = handData,
+    group.by = g
+  )))
+})

@@ -215,6 +215,20 @@ offsetAtBoth <- function(
   restoreSeed(after)
   other <- check(other, " at the treatment a row did not get")
   isRead <- readsTerm(expr, treatment$expr) || !identical(is, other)
+  if (isRead) {
+    valueOn <- function(z, at) {
+      value <- withSeedKept(evalOffset(expr, treatment$expr, z, data, env))
+      unlist(lapply(asParts(value), function(x) {
+        rep_len(rowValues(x, n), n)[at]
+      }))
+    }
+    capture.output(suppressMessages(suppressWarnings(
+      isOfOthers <- readsOtherRows(treatment, valueOn)
+    )))
+    if (isOfOthers) {
+      refuseOtherRows(gsub("^'|'$", "", label), treatmentAsNumber(treatment))
+    }
+  }
   list(is = is, other = other, treatment = if (isRead) treatment)
 }
 
@@ -360,6 +374,10 @@ resolveOffset <- function(
     offsetTreatment(call[["treatment"]], read$z, read$rows)
   }
   data <- if (!is.null(call[["data"]])) eval(call[["data"]], env)
+  if (!is.null(treatment)) {
+    labels <- swapsOfLabels(treatment$expr, read$z, read$rows, data, env)
+    given <- lapply(given, swapTerms, labels)
+  }
   found <- Map(
     function(expr, label) {
       offsetAtBoth(

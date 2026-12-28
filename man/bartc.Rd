@@ -92,7 +92,8 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     \code{offset.trt}. A term whose value in a row depends on the treatment of
     other rows, as in \code{I((z - mean(z)) * x)}, is refused here and in
     \code{parametric}: compute \code{mean(z)} before the call and write the
-    number.
+    number. A term reads a factor treatment by its levels, as in
+    \code{I((arm == "drug") * x)}.
   }
   \item{parametric}{
     The right-hand-side of a formula (e.g. \code{x1 + x2 + (1 | g) ...}) giving the
@@ -259,7 +260,9 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     with \code{treatment = arm == 2}, as \code{2 * (arm == 2)}. Numbers
     computed beforehand, or taken from elsewhere as in \code{2 * d$z}, are used
     as given under both treatments, so the effect leaves them out.
-    Compute a quantity such as \code{mean(z)} or a fitted model before the call.
+    One whose value in a row depends on the treatment of other rows, as in
+    \code{2 * (z - mean(z))}, is refused: compute \code{mean(z)}, or a fitted
+    model, before the call.
     Write both names in full. For
     \code{family = "hurdle.lognormal"}, \code{offset.rsp} is for the positive
     values; \code{args.rsp = list(offset = list(zero = , positive = ))} gives

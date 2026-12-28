@@ -140,21 +140,89 @@ test_that("an offset is evaluated as written, and again where the treatment is i
       }
     }
   }
-  ## what is computed from the whole treatment is evaluated as it is written
-  fit <- offFit(quote(
-    bartc(y, z, x1, data = offData, offset.rsp = 2 * (z - mean(z)) + o)
-  ))
-  draws <- offDraws(fit)
-  centered <- function(z) 2 * (z - mean(z)) + offValues
-  adds <- colMeans(draws[[1L]]) - centered(z)
-  plain <- offDraws(offFit(quote(
-    bartc(y, z, x1, data = offData, offset.rsp = centered(offData$z))
-  )))
-  expect_equal(draws[[1L]], plain[[1L]])
-  expect_equal(
-    draws[[2L]],
-    add(plain[[2L]], centered(1 - z) - centered(z))
+})
+
+test_that("an offset that reads the treatment of other rows stops", {
+  z <- offData$z
+  offData$l <- z == 1
+  offData$arm <- ifelse(offData$l, "treated", "control")
+  offData$f <- factor(offData$arm)
+  says <- function(centered, label = "offset.rsp") {
+    paste0(
+      "'",
+      label,
+      "' cannot be worked out at the other treatment: its value in a row ",
+      "depends on the treatment of other rows, as mean(",
+      centered,
+      ") does. Work the center out before the fit and write "
+    )
+  }
+  refused <- function(treatment, offset, centered) {
+    expect_error(
+      offFit(bquote(
+        bartc(
+          y,
+          .(treatment),
+          x1,
+          data = offData,
+          offset.rsp = .(offset)
+        )
+      )),
+      says(centered),
+      fixed = TRUE
+    )
+  }
+  for (offset in alist(
+    2 * (z - mean(z)) + o,
+    3 * mean(z),
+    scale(z, scale = FALSE),
+    z - ave(z, x1 > 0),
+    fitted(lm(y ~ z))
+  )) {
+    refused(quote(z), offset, "z")
+  }
+  refused(quote(l), quote((l - mean(l)) * x1), "l")
+  isTreated <- quote(f == "treated")
+  refused(
+    quote(f),
+    bquote(.(isTreated) - mean(.(isTreated))),
+    "f == \"treated\""
   )
+  refused(
+    quote(factor(arm)),
+    quote((arm == "treated") - mean(arm == "treated")),
+    "factor(arm) == \"treated\""
+  )
+  expect_error(
+    offFit(quote(
+      bartc(
+        y,
+        z,
+        x1,
+        data = offData,
+        args.rsp = list(offset = z - mean(z))
+      )
+    )),
+    says("z", "offset' in 'args.rsp"),
+    fixed = TRUE
+  )
+  expect_error(
+    offFit(quote(
+      bcf(y ~ x1, offData, treatment = z, offset = z - mean(z))
+    )),
+    says("z", "offset"),
+    fixed = TRUE
+  )
+  ## what is the same whoever else is treated is at both treatments still
+  draws <- lapply(
+    alist(2 * (z - 0.4) * x1, 2 * (z / max(z) - 0.4) * x1),
+    function(offset) {
+      offDraws(offFit(bquote(
+        bartc(y, z, x1, data = offData, offset.rsp = .(offset))
+      )))
+    }
+  )
+  expect_equal(draws[[2L]], draws[[1L]])
 })
 
 test_that("an offset that finds the treatment by a string is evaluated at both", {

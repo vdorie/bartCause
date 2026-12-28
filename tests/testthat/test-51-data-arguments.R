@@ -1336,7 +1336,7 @@ test_that("an offset that uses the treatment is of the rows na.action returns", 
   routes$part <- quote(
     bartc(y, z, x, data = on, offset.rsp = cbind(3 * z * w, z)[, 1])
   )
-  routes$one <- quote(bartc(y, z, x, data = on, offset.rsp = 3 * mean(z)))
+  routes$one <- quote(bartc(y, z, x, data = on, offset.rsp = 3 * max(z)))
   drawsOf <- function(fit) {
     lapply(c("mu.obs", "mu.cf"), function(type) as.vector(extract(fit, type)))
   }
@@ -1494,7 +1494,7 @@ test_that("an offset that uses the treatment is of the rows na.action returns", 
   data$x2 <- data$o^2
   ofColumn <- alist(
     bartc(y, z, x, data = on, offset.rsp = 3 * z * (o - mean(o))),
-    bartc(y, z, x, data = on, offset.rsp = 3 * (z - mean(z)) * o),
+    bartc(y, z, x, data = on, offset.rsp = 3 * (z - max(z)) * o),
     bartc(y, z, x, data = on, offset.rsp = z * rank(o)),
     bartc(y, z, x, data = on, offset.rsp = ofOrder(z)),
     bcf(y ~ x, on, treatment = z, offset = 3 * z * (o - mean(o))),

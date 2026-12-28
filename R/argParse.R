@@ -845,45 +845,77 @@ rowsOfFits <- function(call, data, env, ofCall, argument) {
 ## third of the other, or with the rest. So each has both treatments still, and
 ## mean(z) is another in one of them where the arms are of one size too.
 refuseTreatmentOfOthers <- function(e, call, data, from, env, text) {
-  treatment <- call[["treatment"]]
   read <- treatmentAndRows(call, env)
-  z <- read$z
-  values <- offsetTreatment(treatment, z, read$rows)$values
-  if (!is.language(treatment) || length(z) != nrow(data)) {
+  treatment <- offsetTreatment(call[["treatment"]], read$z, read$rows)
+  n <- length(read$z)
+  if (!is.language(treatment$expr) || n != nrow(data)) {
     return(invisible(NULL))
   }
-  other <- values[3L - match(z, values)]
-  at <- which(!is.na(other))
-  valueAt <- function(e, at) {
-    z[at] <- other[at]
+  labels <- swapsOfLabels(treatment$expr, read$z, read$rows, data, from)
+  e <- swapTerms(e, labels)
+  valueAt <- function(z) {
     withSeedKept(tryCatch(
-      suppressWarnings(evalOffset(e, treatment, z, data, from)),
+      suppressWarnings(evalOffset(e, treatment$expr, z, data, from)),
       error = function(e) NULL
     ))
   }
-  e <- stats::makepredictcall(valueAt(e, 0L), e)
-  all <- valueAt(e, at)
+  e <- stats::makepredictcall(valueAt(read$z), e)
+  if (
+    readsOtherRows(treatment, function(z, at) rowsOfValue(valueAt(z), n, at))
+  ) {
+    centered <- treatmentAsNumber(treatment)
+    advice <- paste0(
+      "For a center, use scale(",
+      deparse1(centered),
+      ", scale = FALSE) as a term by itself, or work"
+    )
+    refuseOtherRows(text, centered, advice)
+  }
+}
+
+## Whether 'valueOn', a function of a treatment for each row and of rows, gives
+## another value on some rows with a part of them at the other 'treatment' than
+## with all of them there
+readsOtherRows <- function(treatment, valueOn) {
+  z <- treatment$z
+  other <- treatment$values[3L - match(z, treatment$values)]
+  at <- which(!is.na(other))
   every <- 2L + (z[at] %in% z[at][1L])
   inArm <- stats::ave(at, z[at], FUN = seq_along)
-  for (part in split(at, inArm %% every == 0L)) {
-    is <- lapply(list(all, valueAt(e, part)), rowsOfValue, length(z), part)
-    if (!sameOnRows(as.vector(is[[1L]]), as.vector(is[[2L]]))) {
-      name <- deparse1(treatment)
-      stop(
-        "'",
-        text,
-        "' cannot be worked out at the other treatment: its value in a row ",
-        "depends on the treatment of other rows, as mean(",
-        name,
-        ") does. For a center, use scale(",
-        name,
-        ", scale = FALSE) as a term by itself, or work the center out before ",
-        "the fit and write ",
-        deparse1(call("-", treatment, quote(m))),
-        call. = FALSE
-      )
-    }
+  valueWith <- function(changed, part) {
+    z[changed] <- other[changed]
+    as.vector(valueOn(z, part))
   }
+  any(vapply(
+    split(at, inArm %% every == 0L),
+    function(part) !sameOnRows(valueWith(at, part), valueWith(part, part)),
+    NA
+  ))
+}
+
+## The treatment as an expression with a center: that of a factor is of whether
+## a row is treated
+treatmentAsNumber <- function(treatment) {
+  if (!is.factor(treatment$z)) {
+    return(treatment$expr)
+  }
+  call("==", treatment$expr, as.character(treatment$values[2L]))
+}
+
+refuseOtherRows <- function(text, centered, advice = "Work") {
+  minus <- if (is.call(centered)) call("(", centered) else centered
+  stop(
+    "'",
+    text,
+    "' cannot be worked out at the other treatment: its value in a row ",
+    "depends on the treatment of other rows, as mean(",
+    deparse1(centered),
+    ") does. ",
+    advice,
+    " the center out before the fit and write ",
+    deparse1(call("-", minus, quote(m))),
+    call. = FALSE
+  )
 }
 
 ## The variables that the functions written out in 'e' read from outside them

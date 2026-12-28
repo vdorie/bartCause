@@ -451,7 +451,111 @@ treatmentCodedInData <- function(matchedCall, env) {
     result$env[[name]] <- coded
   }
   result$call[["treatment"]] <- as.symbol(name)
+  result$given <- treatment
   result
+}
+
+## For swapTerms: a variable that has the labels of a factor treatment written
+## as an expression of it, as the arm of factor(arm) has, is the treatment too,
+## and is read from 'to', a factor. 'z' is the treatment's value for each row.
+swapsOfLabels <- function(treatment, z, rows, data, env, to = treatment) {
+  if (!is.factor(z) || !is.call(treatment)) {
+    return(NULL)
+  }
+  swaps <- lapply(lapply(all.vars(treatment), as.name), function(name) {
+    value <- valueOnRows(name, data, env, length(z))
+    if (
+      length(value) == length(z) &&
+        identical(as.character(value)[rows], as.character(z)[rows])
+    ) {
+      list(
+        from = name,
+        to = if (is.factor(value)) to else call("as.character", to)
+      )
+    }
+  })
+  Filter(Negate(is.null), swaps)
+}
+
+## The 'coded' treatment of treatmentCodedInData with the arguments of its call
+## that are read in the data, and those of the lists 'args' given by value,
+## reading it as the factor it was given as: the column of 0 and 1 is what the
+## fits set to the other treatment, and predict to either, so what a function
+## has of the treatment is the factor made of that column. The treatment as a
+## term, or in a sum of numbers, is the column itself.
+withTreatmentAsFactor <- function(coded, args) {
+  coded$args <- args
+  if (is.null(coded$given)) {
+    return(coded)
+  }
+  data <- if (!is.null(coded$call[["data"]])) {
+    eval(coded$call[["data"]], coded$env)
+  }
+  read <- treatmentAndRows(coded$call, coded$env)
+  z <- factor(coded$levels[read$z + 1], coded$levels)
+  asFactor <- call(
+    "factor",
+    coded$call[["treatment"]],
+    quote(0:1),
+    as.call(c(quote(c), as.list(coded$levels)))
+  )
+  swaps <- c(
+    list(list(from = coded$given, to = asFactor)),
+    swapsOfLabels(coded$given, z, read$rows, data, coded$env, asFactor)
+  )
+  generated <- get0("generated names", coded$env)
+  inFunctions <- function(e) {
+    if (!is.call(e)) {
+      return(e)
+    }
+    if (isBar(e) || isFormulaOperator(e)) {
+      e[-1L] <- lapply(as.list(e)[-1L], inFunctions)
+      return(e)
+    }
+    swapped <- swapTerms(e, swaps)
+    if (!identical(swapped, e)) {
+      value <- valueOnRows(swapped, data, coded$env, read$n)
+      if (length(value) == read$n && all(is.na(value[read$rows]))) {
+        treatment <- asWritten(coded$given, generated)
+        stop(
+          "'",
+          deparse1(asWritten(e, generated)),
+          "' has no value: the treatment '",
+          deparse1(treatment),
+          "' is a factor, which is not a number; write ",
+          deparse1(call("==", treatment, coded$levels[2L])),
+          " for 1 if treated and 0 if not",
+          call. = FALSE
+        )
+      }
+    }
+    swapped
+  }
+  inData <- c(
+    "response",
+    "confounders",
+    "parametric",
+    "group.by",
+    "weights",
+    "weights.rsp"
+  )
+  inArguments <- function(arguments) {
+    for (name in intersect(inData, names(arguments))) {
+      if (is.call(arguments[[name]])) {
+        arguments[[name]] <- inFunctions(arguments[[name]])
+      }
+    }
+    arguments
+  }
+  coded$call <- inArguments(coded$call)
+  for (name in names(args)) {
+    if (isListCall(coded$call[[name]])) {
+      coded$call[[name]] <- inArguments(coded$call[[name]])
+    } else if (is.list(args[[name]])) {
+      coded$args[[name]] <- inArguments(args[[name]])
+    }
+  }
+  coded
 }
 
 ## The refusal of a treatment that is not binary, written from its values: a
