@@ -376,18 +376,31 @@ isBar <- function(e) {
 }
 
 ## us, diag, cs and ar1 are lme4's only around a bar; a user's own function of
-## one of those names is a term like any other
+## one of those names is a term like any other. stan4bart reads them with a
+## package in front too, and inside I(), which has no effect there.
 isFormulaOperator <- function(e) {
-  if (!is.call(e) || !is.symbol(e[[1L]])) {
-    return(FALSE)
+  isOperator <- is.call(e) &&
+    is.symbol(e[[1L]]) &&
+    as.character(e[[1L]]) %in%
+      c("~", "(", "+", "-", "*", ":", "/", "^", "%in%")
+  isOperator || !is.null(barWithin(e))
+}
+
+## The bar that 'e', a covariance structure, is written around, NULL for another
+barWithin <- function(e) {
+  if (is.call(e) && identical(e[[1L]], quote(I)) && length(e) == 2L) {
+    e <- unparen(e[[2L]])
   }
-  name <- as.character(e[[1L]])
-  name %in%
-    c("~", "(", "+", "-", "*", ":", "/", "^", "%in%") ||
-    name %in%
-      c("us", "diag", "cs", "ar1") &&
-      length(e) > 1L &&
-      isBar(unparen(e[[2L]]))
+  if (!is.call(e) || length(e) < 2L || !isBar(unparen(e[[2L]]))) {
+    return(NULL)
+  }
+  name <- e[[1L]]
+  if (is.call(name) && identical(name[[1L]], quote(`::`))) {
+    name <- name[[3L]]
+  }
+  isCovariance <- is.symbol(name) &&
+    as.character(name) %in% c("us", "diag", "cs", "ar1")
+  if (isCovariance) unparen(e[[2L]])
 }
 
 ## 'e' without the parentheses around it
@@ -471,8 +484,16 @@ readEquation <- function(expr, argument, call, data, env, given, others) {
       intersect(names(given), ofCall)
     }
     swaps <- list()
-    for (e in Filter(is.call, if (isGroup) list(expr) else termsOf(expr))) {
-      of <- columnOfTerm(e, given, from, ofTreatment, ofModel, isGroup)
+    left <- rowsOfFits(call, given, env, ofCall, argument)
+    terms <- Filter(is.call, if (isGroup) list(expr) else termsOf(expr))
+    while (length(terms) > 0L) {
+      e <- terms[[1L]]
+      terms <- terms[-1L]
+      of <- columnOfTerm(e, given, from, ofTreatment, ofModel, isGroup, left)
+      if (is.null(of$value) && length(left) > 0L) {
+        ## z * (x - mean(x)) can need a column for x - mean(x)
+        terms <- c(terms, partsBeside(e, ofTreatment))
+      }
       if (of$isHeld && is.null(of$value) && anyNA(given[ofCall], TRUE)) {
         ## the rows that are left out are not left out of what it reads
         refuseTreatmentWithElements(deparse1(e))
@@ -632,13 +653,22 @@ namesWritten <- function(expr, generated, writer) {
 ## again for the rows at the other treatment, or since it has a bar, a logical
 ## "or" that lme4 reads as a group's term. It also needs one where it reads what
 ## no column can hold, as a sparse vector, and where it 'isHeld' at a value for
-## each row that new rows do not have. 'asked' are the variables that new rows
-## need for it, and 'env' is where it is evaluated on them.
+## each row that new rows do not have, or where it has other values on some of the
+## rows 'left' (rowsOfFits) than on all, as I(x - mean(x)) does. 'asked' are the
+## variables that new rows need for it, and 'env' is where it is evaluated on them.
 ##
 ## A term that reads the treatment, one of the names 'ofTreatment', differs in the
 ## rows at the other one and can be no column. Such a one whose value the fits
 ## would not get stops the call.
-columnOfTerm <- function(e, given, from, ofTreatment, ofModel, isGroup) {
+columnOfTerm <- function(
+  e,
+  given,
+  from,
+  ofTreatment,
+  ofModel,
+  isGroup,
+  left
+) {
   result <- list(isHeld = FALSE)
   n <- nrow(given)
   read <- function(e, data) {
@@ -676,7 +706,25 @@ columnOfTerm <- function(e, given, from, ofTreatment, ofModel, isGroup) {
     handedOn <- lapply(intersect(functions, generated), get0, from)
     isUnfound <- isUnfound || any(vapply(handedOn, is.function, NA))
   }
-  needsColumn <- c(isOther, isRandom, ofGroup, isUnfound, isBarred, isObject)
+  ## poly(x, 2) and its like keep their constants
+  kept <- stats::makepredictcall(value, e)
+  isOfAll <- any(vapply(
+    left,
+    function(at) {
+      onRows <- withSeedKept(read(kept, rowsOfValue(rows, n, at)))
+      !sameOnRows(as.vector(onRows), as.vector(rowsOfValue(value, n, at)))
+    },
+    NA
+  ))
+  needsColumn <- c(
+    isOther,
+    isRandom,
+    ofGroup,
+    isUnfound,
+    isBarred,
+    isObject,
+    isOfAll
+  )
   if (!any(needsColumn, result$isHeld)) {
     return(result)
   }
@@ -712,6 +760,43 @@ columnOfTerm <- function(e, given, from, ofTreatment, ofModel, isGroup) {
   result$env <- roles$env
   result$value <- value
   result
+}
+
+## The rows of 'data' that the fits of 'call' may be left with, as positions,
+## where these are not every row once: those that 'subset' keeps, and with them
+## those with a missing response again, which the test rows have at both
+## treatments. What an 'na.action' leaves is not known yet: it is taken for the
+## rows with every column 'ofCall', and for each half of the data. A 'parametric'
+## equation is evaluated on every row but where the test rows are given.
+rowsOfFits <- function(call, data, env, ofCall, argument) {
+  read <- function() {
+    all <- seq_len(nrow(data))
+    rows <- treatmentAndRows(call, env)$rows
+    isMissing <- is.na(eval(call[["response"]], data, env))[rows]
+    left <- list(c(rows, rows[isMissing]))
+    if (argument == "parametric") {
+      return(left[any(isMissing)])
+    }
+    if (!is.null(call[["na.action"]])) {
+      isWhole <- stats::complete.cases(mapObjects(data[ofCall], whereMissing))
+      left <- c(left, list(rows[isWhole[rows]]), split(all, all %% 2L))
+    }
+    Filter(function(at) !identical(at, all), c(left, list(rows)))
+  }
+  withSeedKept(tryCatch(suppressWarnings(read()), error = function(e) NULL))
+}
+
+## The calls in 'e', which reads one of the names 'ofTreatment', that read none of
+## them, the outermost of each
+partsBeside <- function(e, ofTreatment) {
+  isTreated <- function(e) any(all.vars(e) %in% ofTreatment)
+  if (!isTreated(e) || identical(e[[1L]], quote(`function`))) {
+    return(NULL)
+  }
+  parts <- lapply(Filter(is.call, givenArguments(e)), function(part) {
+    if (isTreated(part)) partsBeside(part, ofTreatment) else list(part)
+  })
+  unlist(parts, recursive = FALSE)
 }
 
 ## The variables that the functions written out in 'e' read from outside them
@@ -1207,18 +1292,9 @@ resolveGroupColumn <- function(matchedCall, dataCall, data, env, use.ranef) {
   while (columnName %in% taken) {
     columnName <- paste0(columnName, "g")
   }
-  dataName <- "data"
-  while (dataName %in% c(taken, columnName)) {
-    dataName <- paste0(dataName, "data")
-  }
-
   data[[columnName]] <- value
-  dataEnv <- new.env(parent = env)
-  dataEnv[[dataName]] <- data
-
-  dataCall[["data"]] <- as.symbol(dataName)
   dataCall[["group.by"]] <- as.symbol(columnName)
-  list(call = dataCall, env = dataEnv)
+  withValueBound(dataCall, env, "data", data)
 }
 
 # set up call to look inside 'data'
@@ -2255,6 +2331,10 @@ withoutNaAction <- function(call, env, outcome = TRUE) {
 
 ## An equation with each random-effect term, right of a '|', a sum with the rest
 withoutBars <- function(e) {
+  bar <- barWithin(e)
+  if (!is.null(bar)) {
+    e <- bar
+  }
   if (isBar(e)) {
     e[[1L]] <- as.name("+")
   } else if (!isFormulaOperator(e)) {

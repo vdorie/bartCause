@@ -85,7 +85,9 @@ refit(object, newresp, \dots)
     the variables it is written with. A fit made with \code{keepCall = FALSE} has no
     expression to read: pass the groups, and leave a grouping column fit as a fixed effect out of \code{newdata}.
     A missing group of a fit by \pkg{stan4bart} is a new group, its effects drawn from the fitted distribution of
-    the groups in each posterior draw, the same draw at both treatments.
+    the groups in each posterior draw, the same draw at both treatments. Where \code{group.by} looks groups up,
+    as in \code{region[state]}, leave a column \code{region} out of \code{newdata}, or give the groups here:
+    such a column is read in place of the fit's \code{region}, and a group not found in it is missing.
   }
   \item{offset}{
     The response model's offset for the rows of \code{newdata}, one number or one for each row, used at both

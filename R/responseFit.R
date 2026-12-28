@@ -71,7 +71,7 @@ withOutcomeAsColumn <- function(call, env) {
   }
   data[[name]] <- eval(outcome, data, environment(call[[2L]]))
   call[[2L]][[2L]] <- as.symbol(name)
-  withData(call, env, data)
+  withValueBound(call, env, "data", data)
 }
 
 ## A treatment is set by its column of data: stan4bart takes the counterfactual
@@ -99,36 +99,14 @@ treatmentAsColumn <- function(call, env, treatmentName) {
   ) {
     columnName <- paste0(columnName, "_")
   }
-  replace <- function(e) {
-    if (isSameTerm(e, treatment)) {
-      return(as.symbol(columnName))
-    }
-    if (is.call(e)) {
-      for (i in seq_along(e)[-1L]) {
-        e[[i]] <- replace(e[[i]])
-      }
-    }
-    e
-  }
   formula <- call[[2L]]
   dataValue[[columnName]] <- oneColumn(
     eval(treatment, dataValue, environment(formula))
   )
-  formula[[3L]] <- replace(formula[[3L]])
+  swap <- list(from = treatment, to = as.symbol(columnName))
+  formula[[3L]] <- swapTerms(formula[[3L]], list(swap))
   call[[2L]] <- formula
-  c(withData(call, env, dataValue), name = columnName)
-}
-
-## 'call' reading 'dataValue' as its data, by a name bound in a child of 'env'
-withData <- function(call, env, dataValue) {
-  dataEnv <- new.env(parent = env)
-  dataName <- "data"
-  while (dataName %in% c(names(dataValue), all.vars(call))) {
-    dataName <- paste0(dataName, "_")
-  }
-  dataEnv[[dataName]] <- dataValue
-  call$data <- as.symbol(dataName)
-  list(call = call, env = dataEnv)
+  c(withValueBound(call, env, "data", dataValue), name = columnName)
 }
 
 getStan4BartResponseFit <- function(

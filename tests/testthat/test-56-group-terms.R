@@ -176,6 +176,33 @@ test_that("a bar in lme4's us() is a group's term", {
   expect_is(fit$fit.trt, "glmerMod")
 })
 
+test_that("us() and diag() are group terms with a package in front and inside I()", {
+  skip_if_not_installed("lme4")
+  skip_if_not_installed("stan4bart")
+  gtData$g[c(3, 8)] <- NA
+  new <- gtData[1:4, ]
+  drawn <- function(term) {
+    fit <- gtFit(parametric = term, method.trt = "none")
+    set.seed(1)
+    list(extract(fit, "mu.cf"), predict(fit, new, type = "mu.0"))
+  }
+  us <- drawn(quote(us(1 | g)))
+  for (term in alist(I(us(1 | g)), I((us(1 | g))), lme4::us(1 | g))) {
+    expect_equal(drawn(term), us, info = deparse1(term))
+  }
+  diag <- drawn(quote(diag(x | g)))
+  for (term in alist(I(diag(x | g)), base::diag(x | g))) {
+    expect_equal(drawn(term), diag, info = deparse1(term))
+  }
+  ## and are read by their parts alone
+  term <- quote(x + I(base::diag(x | g)))
+  expect_equal(
+    bartCause:::withoutBars(term),
+    call("+", quote(x), quote(x + g))
+  )
+  expect_false(bartCause:::hasBarTerm(quote(I(x | g))))
+})
+
 test_that("a second intercept for the groups is refused by bartc's names", {
   skip_if_not_installed("lme4")
   skip_if_not_installed("stan4bart")

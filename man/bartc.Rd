@@ -107,7 +107,9 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   }
   \item{subset}{
     An optional vector using to subset the data. Can refer to \code{data} if
-    provided.
+    provided. A term such as \code{I(x - mean(x))} is computed on all rows of
+    \code{data} first, as in \code{\link{lm}}. The same goes for rows that
+    \code{na.action} leaves out.
   }
   \item{weights}{
     An optional vector of population weights, or a matrix of one row or one

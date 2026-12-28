@@ -2076,3 +2076,98 @@ test_that("predict needs no treatment for an offset that is written with it", {
     )
   }
 })
+
+test_that("a term of all the rows has its values from before rows are left out, at both treatments", {
+  v <- handBeside$v
+  data <- transform(handData, x3 = x2, yLost = y)
+  data$x3[c(4L, 9L, 34L)] <- NA
+  data$yLost[c(5L, 18L)] <- NA
+  terms <- alist(
+    I(x1 - mean(x1)),
+    scale(x1)[, 1L],
+    cut(x1, 4L),
+    ave(x1, g),
+    as.numeric(factor(g)),
+    rank(x1),
+    v[rank(x1)],
+    v[order(x2)],
+    v[rev(seq_along(x1))],
+    vapply(seq_along(x1), function(i) mean(v[seq_len(i)]), 0),
+    I(z * (x1 - mean(x1)))
+  )
+  calls <- alist(
+    subset = bartc(y, z, x3, data = data, subset = x1 > 0 & g != 2),
+    na.omit = bartc(y, z, x3, data = data, na.action = na.omit),
+    lost = bartc(yLost, z, x3, data = data, subset = x1 > -1)
+  )
+  for (term in terms) {
+    byHand <- quote(h)
+    data$h <- eval(term, data)
+    if ("z" %in% all.vars(term)) {
+      data$h <- data$x1 - mean(data$x1)
+      byHand <- quote(I(z * h))
+    }
+    for (expr in calls) {
+      as <- expr
+      expr[[4L]] <- bquote(x3 + .(term))
+      as[[4L]] <- bquote(x3 + .(byHand))
+      expect_by_hand(expr, as)
+    }
+  }
+  ## what a row's own values give, or poly keeps, needs no column
+  fit <- handFit(quote(bartc(
+    y,
+    z,
+    log(x1) + poly(x2, 2),
+    data = data,
+    subset = x1 > 0,
+    method.trt = "glm"
+  )))
+  expect_identical(
+    names(coef(fit$fit.trt)),
+    c("(Intercept)", "log(x1)", paste0("poly(x2, 2)", 1:2))
+  )
+  ## new rows have their own
+  fit <- handFit(quote(bartc(
+    y,
+    z,
+    x2 + I(x1 - mean(x1)) + v[order(x2)],
+    data = data,
+    subset = x1 > 0,
+    keepTrees = TRUE
+  )))
+  new <- transform(handWhole[1:7, ], x1 = rev(x1), v = v + 1)
+  data$h1 <- data$x1 - mean(data$x1)
+  data$h2 <- v[order(data$x2)]
+  byHand <- handFit(quote(bartc(
+    y,
+    z,
+    x2 + h1 + h2,
+    data = data,
+    subset = x1 > 0,
+    keepTrees = TRUE
+  )))
+  newByHand <- transform(new, h1 = x1 - mean(x1), h2 = v[order(x2)])
+  for (type in c("mu.0", "icate")) {
+    expect_equal(
+      predict(fit, new, type = type),
+      predict(byHand, newByHand, type = type)
+    )
+  }
+  expect_error(
+    predict(fit, new[names(new) != "v"], type = "mu.0"),
+    "the fit's 'v' has no value for the rows of 'newdata'",
+    fixed = TRUE
+  )
+
+  skip_if_not_installed("lme4")
+  skip_if_not_installed("stan4bart")
+  for (term in alist(I(x1 - mean(x1)), I(z * (x1 - mean(x1))))) {
+    data$h <- data$x1 - mean(data$x1)
+    expr <- quote(bartc(yLost, z, x2, data = data, subset = x1 > -1))
+    as <- expr
+    expr$parametric <- term
+    as$parametric <- if ("z" %in% all.vars(term)) quote(I(z * h)) else quote(h)
+    expect_by_hand(expr, as)
+  }
+})
