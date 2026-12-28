@@ -170,10 +170,9 @@ ordinaryValue <- function(x) {
 }
 
 ## 'value', the ordinary form of 'was' with what an 'na.action' returned in it,
-## with each part that was sparse stored so again where it still can be and that
-## takes less memory: a stored number takes 12 bytes, with its position, against
-## 8 for each row, and a factor's stored level 8 against 4. The fits read the
-## rows 'left' alone, and any other is 0.
+## with each part that was sparse stored so again where that takes less memory,
+## which is dbarts' to say. The fits read the rows 'left' alone, and any other is
+## 0.
 sparseAgain <- function(value, was, left) {
   if (is.list(was)) {
     if (is.list(value)) {
@@ -187,35 +186,18 @@ sparseAgain <- function(value, was, left) {
     }
     return(value)
   }
-  if (methods::is(was, "sparseFactor")) {
-    canBe <- identical(oldClass(value), "factor") &&
-      !anyNA(levels(value)) &&
-      was@reference %in% levels(value)
-    again <- if (canBe) dbarts::sparseFactor(value, reference = was@reference)
-    isSmaller <- canBe && length(again@i) < length(value) / 2
-    return(if (isSmaller) again else value)
-  }
-  isMatrix <- methods::is(was, "sparseMatrix")
-  if (
-    !isMatrix &&
-      !methods::is(was, "sparseVector") ||
-      is.object(value) ||
-      !is.numeric(value) && !is.logical(value) ||
-      isMatrix != is.matrix(value)
-  ) {
+  if (methods::is(was, "denseMatrix")) {
     return(value)
   }
-  others <- seq_len(NROW(value)) %not_in% left
-  if (isMatrix) {
-    value[others, ] <- 0
-  } else {
-    value[others] <- 0
+  if (!is.object(value) && (is.numeric(value) || is.logical(value))) {
+    others <- seq_len(NROW(value)) %not_in% left
+    if (is.matrix(value)) {
+      value[others, ] <- 0
+    } else {
+      value[others] <- 0
+    }
   }
-  if (sum(is.na(value) | value != 0) < length(value) * 2 / 3) {
-    methods::as(value, if (isMatrix) "CsparseMatrix" else "sparseVector")
-  } else {
-    value
-  }
+  dbartsInternal("sparseAgain")(value, was)
 }
 
 ## 'value' with its columns, as columnsOf gives them, replaced by 'columns'
@@ -263,85 +245,31 @@ sameColumn <- function(before, after) {
 }
 
 ## What 'action' returns for 'columns', a named list with the outcome first, of
-## the rows 'rowNames'. It is called once: those columns, in the order given;
-## 'names', its rows' names, NULL where they are only numbered; 'at', the
-## positions of its rows, by those names, or all in place where no value that was
-## there has changed, else NULL; 'omitted', its own record of the rows it left
-## out, or one made from the names; and 'isChanged', whether each column has
-## other values than those rows had, or nothing tells the rows.
-applyNaAction <- function(action, columns, rowNames) {
-  n <- NROW(columns[[1L]])
+## the rows 'rowNames'. It is called once, by dbarts, whose rule says which rows
+## came back: those columns, in the order given; 'names', its rows' names, NULL
+## where they are only numbered; 'at', the positions of its rows, NULL where
+## nothing tells; 'omitted', the record of the rows it left out; and
+## 'isChanged', whether each column has other values than those rows had, or
+## nothing tells the rows. 'ifNone' is for no row returned.
+applyNaAction <- function(action, columns, rowNames, ifNone) {
   frame <- structure(
     columns,
     names = make.unique(names(columns)),
-    ## as text, also where they are numbers, to be told apart from those of rows
-    ## that a function numbers anew
     row.names = make.unique(as.character(rowNames)),
-    class = "data.frame"
+    class = "data.frame",
+    ## an action can read which column is the outcome, as na.keepPredictors does
+    terms = stats::terms(outcome ~ 1)
   )
-  ## an action can read which column is the outcome, as na.keepPredictors does
-  attr(frame, "terms") <- stats::terms(outcome ~ 1)
-  ## as lm calls it, where a function sees none of the variables here
-  kept <- eval(as.call(list(action, frame)), globalenv())
-  refuse <- function(...) stop("'na.action' must return ", ..., call. = FALSE)
-  if (!is.data.frame(kept)) {
-    refuse(
-      "a data frame, but it returned an object of class \"",
-      class(kept)[1L],
-      "\""
-    )
-  }
-  if (!setequal(names(kept), names(frame))) {
-    listed <- function(what, names) {
-      if (length(names) > 0L) {
-        paste0(what, " '", paste0(names, collapse = "', '"), "'")
-      }
-    }
-    did <- c(
-      listed("left out", setdiff(names(frame), names(kept))),
-      listed("added", setdiff(names(kept), names(frame)))
-    )
-    refuse("the columns it is given, but it ", paste(did, collapse = " and "))
-  }
-
-  count <- nrow(kept)
-  returned <- lapply(names(frame), function(name) kept[[name]])
-  names <- attr(kept, "row.names")
-  if (!is.character(names)) {
-    names <- NULL
-  }
-  at <- match(names, row.names(frame))
-  isNamed <- length(at) == count && !anyNA(at) && !anyDuplicated(at)
-  if (!isNamed) {
-    isFilled <- function(before, after) {
-      before <- as.character(before)
-      after <- as.character(after)
-      length(before) == length(after) &&
-        isTRUE(all(is.na(before) | before == after))
-    }
-    inPlace <- count == n && all(mapply(isFilled, columns, returned))
-    at <- if (inPlace) seq_len(n)
-  }
-  record <- attr(kept, "na.action")
-  ## na.exclude's, by which nothing can be padded once other rows went too
-  isStale <- inherits(record, "exclude") &&
-    any(record > count + length(record))
-  if (isNamed && count < n && (is.null(record) || isStale)) {
-    record <- structure(
-      seq_len(n)[!seq_len(n) %in% at],
-      names = row.names(frame)[!seq_len(n) %in% at],
-      class = if (isStale) "exclude" else "omit"
-    )
-  } else if (isStale) {
-    class(record) <- "omit"
-  }
-  before <- lapply(columns, rowsOfColumn, if (is.null(at)) 0L else at)
+  taken <- dbartsInternal("callNaAction")(action, frame, ifNone)
+  returned <- unname(as.list(taken$frame))
+  names <- attr(taken$frame, "row.names")
+  before <- lapply(columns, rowsOfColumn, taken$at)
   list(
     columns = returned,
-    names = names,
-    at = at,
-    omitted = record,
-    isChanged = is.null(at) | !mapply(sameColumn, before, returned)
+    names = if (is.character(names)) names,
+    at = taken$at,
+    omitted = attr(taken$frame, "na.action"),
+    isChanged = is.null(taken$at) | !mapply(sameColumn, before, returned)
   )
 }
 
@@ -477,13 +405,7 @@ variablesOfOffsets <- function(arguments, treatment) {
 
 ## Stops where something an 'na.action' was not given has to be put on the rows
 ## it returned, and nothing tells them.
-stopRowsUnknown <- function() {
-  stop(
-    "cannot tell which rows 'na.action' returned; it should keep the row ",
-    "names and not repeat rows",
-    call. = FALSE
-  )
-}
+stopRowsUnknown <- function() dbartsInternal("knownRows")(NA)
 
 ## The 'call' and the 'env' to read it in, with the 'variables' of an analysis
 ## (modelColumns and argumentColumns, the outcome first) put through 'action' on
@@ -528,12 +450,7 @@ callAfterNaAction <- function(
     rowNames <- as.character(seq_len(n))
   }
 
-  isOwn <- !any(vapply(
-    list(stats::na.omit, stats::na.exclude, dbarts::na.keepPredictors),
-    identical,
-    NA,
-    action
-  ))
+  isOwn <- !dbartsInternal("onlyDropsRows")(action)
   computed <- list()
   if (isOwn) {
     ofTreatment <- vapply(variables, isOfTreatment, NA, treatment)
@@ -579,25 +496,25 @@ callAfterNaAction <- function(
     rowsOfColumn,
     rows
   )
-  answer <- applyNaAction(action, given, rowNames[rows])
-  at <- answer$at
   of <- rep.int(seq_along(variables), lengths(ofVariables))
+  z <- read$z[rows]
+  labels <- vapply(variables, `[[`, "", "label")[of]
+  refuseLeft <- function(after) {
+    refuseRowsLeft(given, labels, z, after, treatment)
+  }
+  answer <- applyNaAction(action, given, rowNames[rows], function() {
+    refuseLeft(z[0L])
+  })
+  at <- answer$at
 
   isTreatment <- vapply(
     variables,
     function(variable) identical(variable$expr, treatment),
     NA
   )
-  z <- read$z[rows]
   newZ <- answer$columns[[match(which(isTreatment)[1L], of)]]
   warnTreatmentFilledIn(z[at], newZ, treatment)
-  refuseRowsLeft(
-    given,
-    vapply(variables, `[[`, "", "label")[of],
-    z,
-    newZ,
-    treatment
-  )
+  refuseLeft(newZ)
   result$at <- at
   result$count <- length(newZ)
   if (!is.null(answer$omitted)) {

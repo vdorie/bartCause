@@ -2284,6 +2284,107 @@ test_that("na.action(fit) is the function's own record, or made from the row nam
   expect_length(fitted(fit, "mu.obs", sample = "all"), 40L)
 })
 
+test_that("the rows an na.action returned are told by dbarts' rule", {
+  data <- naData()[c("y", "z", "x")]
+  data$z[11] <- 0
+  n <- nrow(data)
+  scores <- seq(0.2, 0.8, length.out = n)
+  complete <- function(d) d[complete.cases(d), ]
+  unnamed <- function(d) {
+    row.names(d) <- NULL
+    d
+  }
+  asText <- function(d) {
+    row.names(d) <- as.character(seq_len(nrow(d)))
+    d
+  }
+  backwards <- function(d) d[rev(seq_len(nrow(d))), ]
+  double <- function(d) {
+    d$x <- 2 * d$x
+    d
+  }
+  recorded <- function(d, rows) {
+    structure(d, na.action = structure(rows, class = "omit"))
+  }
+  gone <- naRows(data, names(data))
+  kept <- setdiff(seq_len(n), gone)
+  wrong <- seq_along(gone) + 20L
+  ## The names say which, unless the function's own record says otherwise or they
+  ## are a new count of the rows. Then it is the rows whose values were kept, and
+  ## where neither says, they are not told. dbarts and stan4bart test the same
+  ## functions.
+  placed <- list(
+    "complete" = list(complete, kept),
+    "recorded, unnamed" = list(function(d) unnamed(na.omit(d)), kept),
+    "recorded, as text" = list(function(d) asText(na.omit(d)), kept),
+    "own record, unnamed" = list(
+      function(d) recorded(unnamed(complete(d)), rev(gone)),
+      kept
+    ),
+    "wrong record, named" = list(
+      function(d) recorded(complete(d), wrong),
+      kept
+    ),
+    "recorded, more gone" = list(function(d) na.omit(d)[5:40, ], kept[5:40]),
+    "recorded, backwards" = list(
+      function(d) backwards(na.omit(d)),
+      rev(kept)
+    ),
+    "recorded, changed" = list(function(d) double(na.omit(d)), kept),
+    "as text" = list(function(d) asText(complete(d)), NULL),
+    "recorded, backwards, as text" = list(
+      function(d) asText(backwards(na.omit(d))),
+      NULL
+    ),
+    "recorded, backwards, unnamed" = list(
+      function(d) unnamed(backwards(na.omit(d))),
+      NULL
+    ),
+    "wrong record, unnamed" = list(
+      function(d) recorded(unnamed(complete(d)), wrong),
+      NULL
+    ),
+    "sorted, as text" = list(
+      function(d) asText(complete(d)[order(complete(d)$x), ]),
+      NULL
+    ),
+    "repeated" = list(function(d) complete(d)[c(1L, 1:40), ], NULL)
+  )
+  for (name in names(placed)) {
+    action <- placed[[name]][[1L]]
+    rows <- placed[[name]][[2L]]
+    ## scores that the fit does not use are not shown, so their rows are needed
+    fitOf <- function() {
+      naQuietly(quote(bartc(
+        y,
+        z,
+        x,
+        data = data,
+        method.trt = scores,
+        p.scoreAsCovariate = FALSE,
+        na.action = action
+      )))
+    }
+    if (is.null(rows)) {
+      expect_error(
+        fitOf(),
+        "cannot tell which rows 'na.action' returned",
+        fixed = TRUE,
+        info = name
+      )
+    } else {
+      fit <- fitOf()
+      left <- setdiff(seq_len(n), rows)
+      expect_equal(as.vector(fit$p.score), scores[rows], info = name)
+      expect_identical(
+        fit$na.action,
+        structure(left, names = row.names(data)[left], class = "omit"),
+        info = name
+      )
+    }
+  }
+})
+
 test_that("a confounder is sparse again where that takes less memory", {
   skip_if_not_installed("Matrix")
   again <- function(value, was) {

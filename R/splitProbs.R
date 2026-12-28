@@ -37,7 +37,7 @@ refuseSplitProbForBCF <- function() {
 ## 'numColumns' predictors: a vector, NULL for equal probabilities, or the record
 ## of dart(). The reading is dbarts' own, which it does not export.
 readSplitProbs <- function(expr, numColumns, env) {
-  read <- get("splitProbsRecord", envir = asNamespace("dbarts"))
+  read <- dbartsInternal("splitProbsRecord")
   record <- read(expr, numColumns, env)
   if (methods::is(record, "dbartsDartPrior")) {
     record
@@ -131,7 +131,7 @@ splitProbsWithTreatment <- function(prob, given, x, treatment) {
   values <- if (is.null(names(given))) {
     rep_len(if (length(given) > 0L) given else 1, length(columns))
   } else {
-    read <- get("valuesByColumnName", envir = asNamespace("dbarts"))
+    read <- dbartsInternal("valuesByColumnName")
     read(c(given, structure(0, names = treatment)), x, "split probabilities")
   }
   ## dbarts checks the values, but for what dividing by their sum would hide

@@ -668,6 +668,12 @@ namedList <- function(...) {
   setNames(result, resultNames)
 }
 
+## A function that dbarts keeps for its own packages and does not export. It is
+## looked up at each call, so that no copy of it is kept in this package.
+dbartsInternal <- function(name) {
+  get(name, envir = asNamespace("dbarts"), mode = "function")
+}
+
 ## use this to produce calls of the form
 ##  dbarts:::functionName
 ## so that we can evaluate non-exported functions in

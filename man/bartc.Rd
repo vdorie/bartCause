@@ -707,9 +707,10 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   Something the function is not given, such as scores that are not used in the
   fit, is matched to the rows returned by their row names.
   So the function should keep the row names, not put them back on rows it has
-  sorted or left out, and not repeat rows. Without the names the rows are taken
-  to be all of them, in order, if no value that was there has changed; otherwise
-  the call stops.
+  sorted or left out, and not repeat rows. If the rows were numbered again, they
+  are taken to be the ones that the function's record leaves, as \code{na.omit}
+  makes one, or all of them if none is gone, in order. That needs every value that
+  was there to be unchanged; otherwise the call stops.
 
   The data frame has a column for each variable the analysis uses: the
   response, the treatment, the confounders, the variables of the

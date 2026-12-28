@@ -867,10 +867,9 @@ variableRoles <- function(expr, data, env) {
 }
 
 ## What the variables of 'formula', a formula or a named list of expressions, need
-## of new rows. The rule is dbarts' own, which it does not export. It is looked up
-## at each call, so that no copy of it is kept in this package.
+## of new rows
 newdataVars <- function(formula, data, env = environment(formula)) {
-  get("newdataVars", envir = asNamespace("dbarts"))(formula, data, env)
+  dbartsInternal("newdataVars")(formula, data, env)
 }
 
 ## Whether 'x' can be a column of 'n' rows
