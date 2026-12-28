@@ -242,7 +242,7 @@ withPartsSet <- function(expr, treatment, data, env) {
   isColumn <- function(name) {
     name %in% names(data) || isColumnOf(get0(name, env), length(arm))
   }
-  named <- mapTerms(expr, function(e, hidden, mode) {
+  swap <- function(e, hidden, mode) {
     read <- intersect(all.vars(e), treatment$madeOf)
     if (length(read) == 0L) {
       return(e)
@@ -287,7 +287,9 @@ withPartsSet <- function(expr, treatment, data, env) {
     names(both) <- NULL
     parts[[name]] <<- list(expr = e, columns = columns, values = both)
     as.name(name)
-  })
+  }
+  ## a name that a function was handed can draw random numbers where it is read
+  named <- withSeedKept(mapTerms(expr, swap))
   set <- list(expr = named, treatment = treatment)
   set$treatment$parts <- parts
   ## with(x, arm != "t") can read another arm
