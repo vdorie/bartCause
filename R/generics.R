@@ -492,13 +492,13 @@ predict.bartcFit <-
         fittedGroupLevels(object$fit.rsp)
       )
     }
-    ## the response model's predictions with every row at each treatment, in one
-    ## call so that a new group's effects are drawn once for a row under both; each
-    ## keeps the names of the rows of newdata
-    predictAtBoth <- function(predictArgs) {
+    ## the response model's predictions with every row at each of the 'treatments',
+    ## in one call so that a new group's effects are drawn once for a row under
+    ## both; each keeps the names of the rows of newdata
+    predictAtTreatments <- function(predictArgs, treatments) {
       x <- predictArgs[[2L]]
-      at <- lapply(0:1, function(z) atTreatment(x, rep_len(z, nrow(x))))
-      offsets <- lapply(0:1, function(z) {
+      at <- lapply(treatments, function(z) atTreatment(x, rep_len(z, nrow(x))))
+      offsets <- lapply(treatments, function(z) {
         withNewOffset(predictArgs, z)[["offset"]]
       })
       predictArgs[["offset"]] <- if (is.list(offsets[[1L]])) {
@@ -508,16 +508,19 @@ predict.bartcFit <-
       }
       predictArgs[[2L]] <- do.call(rbind, at)
       mu <- responseDraws(do.call("predict", predictArgs))
-      blocks <- lapply(0:1, function(z) {
-        rows <- z * nrow(x) + seq_len(nrow(x))
+      blocks <- lapply(seq_along(treatments) - 1L, function(i) {
+        rows <- i * nrow(x) + seq_len(nrow(x))
         if (length(dim(mu)) > 2L) {
           mu[,, rows, drop = FALSE]
         } else {
           mu[, rows, drop = FALSE]
         }
       })
-      dimnames(blocks[[2L]]) <- dimnames(blocks[[1L]])
-      blocks
+      names(blocks) <- treatments
+      lapply(blocks, function(block) {
+        dimnames(block) <- dimnames(blocks[[1L]])
+        block
+      })
     }
 
     if (!is.null(object[["group.by"]])) {
@@ -689,9 +692,14 @@ predict.bartcFit <-
     }
 
     if (type %not_in% c("mu", "y")) {
-      both <- predictAtBoth(predictArgs)
-      mu.0 <- both[[1L]]
-      mu.1 <- both[[2L]]
+      ## stan4bart's draws for a new group are those of a call with both
+      isOne <- type %not_in%
+        c("icate", "ite") &&
+        !inherits(object$fit.rsp, "stan4bartFit")
+      treatments <- if (isOne) as.integer(sub(".*[.]", "", type)) else 0:1
+      draws <- predictAtTreatments(predictArgs, treatments)
+      mu.0 <- draws[["0"]]
+      mu.1 <- draws[["1"]]
     }
 
     if (type %in% c("y.0", "ite")) {
