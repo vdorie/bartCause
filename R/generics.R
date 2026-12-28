@@ -270,15 +270,17 @@ predict.bartcFit <-
         newdata
       }
     )
-    ## a factor treatment given as the 0/1 it was fit as is the factor again in
-    ## what is computed from it
+    ## numbers given for a factor treatment are its labels, where they all are, or
+    ## else 0 and 1
     given <- x.new[[object$name.trt]]
     if (
-      !is.null(object$levels.trt) &&
-        (is.numeric(given) || is.logical(given)) &&
-        all(given %in% c(0, 1, NA))
+      !is.null(object$levels.trt) && (is.numeric(given) || is.logical(given))
     ) {
-      x.new[[object$name.trt]] <- factor(+given, 0:1, object$levels.trt)
+      if (all(as.character(given) %in% c(object$levels.trt, NA))) {
+        x.new[[object$name.trt]] <- factor(given, object$levels.trt)
+      } else if (all(given %in% c(0, 1, NA))) {
+        x.new[[object$name.trt]] <- factor(+given, 0:1, object$levels.trt)
+      }
     }
     ## what each model that is asked read beside the data
     beside <- object[["besideData"]]
@@ -311,7 +313,10 @@ predict.bartcFit <-
     ## made of a factor is what the terms of a treatment model read as well
     treatmentExpr <- if (!is.null(object$call)) object$call$treatment
     if (
-      (type %in% c("mu", "y") || !is.null(object$levels.trt)) &&
+      (type %in%
+        c("mu", "y") ||
+        !is.null(object$levels.trt) ||
+        length(object[["treated"]]$read$args.trt) > 0L) &&
         is.call(treatmentExpr) &&
         is.null(x.new[[object$name.trt]])
     ) {
@@ -354,6 +359,30 @@ predict.bartcFit <-
       is.logical(stored) && is.numeric(given) && all(given %in% c(0, 1))
     ) {
       x.new[[object$name.trt]] <- as.logical(given)
+    }
+
+    ## the terms of a treatment model that read the treatment are at the one that
+    ## a row got
+    if (
+      (type == "p.score" || p.scoreAsCovariate) &&
+        length(object[["treated"]]$read$args.trt) > 0L
+    ) {
+      z <- x.new[[object$name.trt]]
+      if (is.null(z) || anyNA(z)) {
+        stop(
+          "the treatment model has terms that read the treatment, so newdata must have '",
+          object$name.trt,
+          "' column filled",
+          call. = FALSE
+        )
+      }
+      x.new <- withTreatedColumns(
+        x.new,
+        object[["treated"]],
+        "args.trt",
+        as.numeric(z),
+        isOwn = TRUE
+      )
     }
 
     ## a stan4bart fit made without data names its columns itself, and its model
@@ -446,18 +475,49 @@ predict.bartcFit <-
       )
       predictArgs
     }
-    ## the response model's predictions with every row given 'value' as its
-    ## treatment, set in its column (FALSE or TRUE where the treatment was fit as a
-    ## logical). Each treatment has a call of its own, since a term can be computed
-    ## from all of the rows, as cumsum(x) is.
-    predictAtTreatment <- function(predictArgs, value) {
-      predictArgs <- withNewOffset(predictArgs, value)
-      predictArgs[[2L]][[object$name.trt]] <- if (is.logical(object$trt)) {
-        as.logical(value)
-      } else {
-        value
+    ## the new rows 'x', each at its treatment in 'z', in the response model's
+    ## columns. A row missing its group is at a new group of its own, whose effects
+    ## stan4bart draws from the fitted distribution of the groups, as bartc draws
+    ## those of a row it models that is missing its group and its response.
+    atTreatment <- function(x, z, isOwn = FALSE) {
+      ## FALSE or TRUE where the treatment was fit as a logical
+      x[[object$name.trt]] <- if (is.logical(object$trt)) as.logical(z) else z
+      x <- withTreatedColumns(x, object[["treated"]], "args.rsp", z, isOwn)
+      if (!inherits(object$fit.rsp, "stan4bartFit")) {
+        return(x)
       }
-      responseDraws(do.call("predict", predictArgs))
+      withNewGroups(
+        withGroupColumns(x, object[["groupColumns"]]),
+        formula(object$fit.rsp),
+        fittedGroupLevels(object$fit.rsp)
+      )
+    }
+    ## the response model's predictions with every row at each treatment, in one
+    ## call so that a new group's effects are drawn once for a row under both; each
+    ## keeps the names of the rows of newdata
+    predictAtBoth <- function(predictArgs) {
+      x <- predictArgs[[2L]]
+      at <- lapply(0:1, function(z) atTreatment(x, rep_len(z, nrow(x))))
+      offsets <- lapply(0:1, function(z) {
+        withNewOffset(predictArgs, z)[["offset"]]
+      })
+      predictArgs[["offset"]] <- if (is.list(offsets[[1L]])) {
+        do.call(Map, c(list(c), offsets))
+      } else {
+        unlist(offsets)
+      }
+      predictArgs[[2L]] <- do.call(rbind, at)
+      mu <- responseDraws(do.call("predict", predictArgs))
+      blocks <- lapply(0:1, function(z) {
+        rows <- z * nrow(x) + seq_len(nrow(x))
+        if (length(dim(mu)) > 2L) {
+          mu[,, rows, drop = FALSE]
+        } else {
+          mu[, rows, drop = FALSE]
+        }
+      })
+      dimnames(blocks[[2L]]) <- dimnames(blocks[[1L]])
+      blocks
     }
 
     if (!is.null(object[["group.by"]])) {
@@ -583,17 +643,6 @@ predict.bartcFit <-
     ) {
       evalx(names(predictArgs), x[x == "combineChains"] <- "combine_chains")
     }
-    ## a row missing its group is at a new group of its own, whose effects
-    ## stan4bart draws from the fitted distribution of the groups, as bartc draws
-    ## those of a row it models that is missing its group and its response
-    if (inherits(predictArgs[[1L]], "stan4bartFit")) {
-      predictArgs[[2L]] <- withNewGroups(
-        withGroupColumns(predictArgs[[2L]], object[["groupColumns"]]),
-        formula(predictArgs[[1L]]),
-        fittedGroupLevels(predictArgs[[1L]])
-      )
-    }
-
     ## dbarts draws a hurdle or Student t fit's outcomes itself, in place of the
     ## expected values the draws are otherwise made at; a new row is drawn at
     ## weight 1, as bartc draws one
@@ -630,27 +679,17 @@ predict.bartcFit <-
       }
 
       z <- as.numeric(x.new[[object$name.trt]])
-      mu <- responseDraws(
-        do.call("predict", withNewOffset(predictArgs, z))
-      )
+      predictArgs <- withNewOffset(predictArgs, z)
+      predictArgs[[2L]] <- atTreatment(predictArgs[[2L]], z, isOwn = TRUE)
+      mu <- responseDraws(do.call("predict", predictArgs))
 
       if (type == "y") {
         y <- if (drawn) mu else sampleFromPPD(object, mu)
       }
     }
 
-    if (type %in% c("mu.0", "y.0")) {
-      mu.0 <- predictAtTreatment(predictArgs, 0)
-    } else if (type %in% c("mu.1", "y.1")) {
-      mu.1 <- predictAtTreatment(predictArgs, 1)
-    } else if (type %in% c("icate", "ite")) {
-      ## a new group's effects are drawn once for a row under both treatments
-      seed <- .GlobalEnv[[".Random.seed"]]
-      mu.0 <- predictAtTreatment(predictArgs, 0)
-      if (inherits(object$fit.rsp, "stan4bartFit")) {
-        restoreSeed(seed)
-      }
-      mu.1 <- predictAtTreatment(predictArgs, 1)
+    if (type %not_in% c("mu", "y")) {
+      massign[mu.0, mu.1] <- predictAtBoth(predictArgs)
     }
 
     if (type %in% c("y.0", "ite")) {

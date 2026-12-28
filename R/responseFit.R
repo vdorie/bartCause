@@ -109,6 +109,16 @@ treatmentAsColumn <- function(call, env, treatmentName) {
   c(withValueBound(call, env, "data", dataValue), name = columnName)
 }
 
+## The rows 'modeled', those 'at' of the data, with the treatment each did not
+## get, in its own column and in 'other', those of the terms that read it
+atOtherTreatment <- function(modeled, treatmentName, other, at) {
+  modeled[[treatmentName]] <- otherTreatment(modeled[[treatmentName]])
+  for (name in names(other)) {
+    modeled[[name]] <- rowsOfColumn(other[[name]], at)
+  }
+  modeled
+}
+
 getStan4BartResponseFit <- function(
   response,
   treatment,
@@ -119,6 +129,7 @@ getStan4BartResponseFit <- function(
   weights,
   offset = NULL,
   offset.other = NULL,
+  columns.other = NULL,
   estimand,
   group.by = NULL,
   use.ranef = TRUE,
@@ -263,16 +274,16 @@ getStan4BartResponseFit <- function(
   dataValue <- eval(stan4bartCall$data, envir = evalEnv)
   rows <- callRows(stan4bartCall, dataValue, evalEnv)
   missingRows <- missingRows[rows]
-  if (!any(missingRows)) {
+  if (!any(missingRows) && length(columns.other) == 0L) {
     stan4bartCall$treatment <- as.symbol(treatmentName)
   } else {
-    ## stan4bart drops a row with a missing response from the fit, and with it
-    ## the counterfactual its 'treatment' argument would give; as on the dbarts
-    ## route, the test rows are every row modeled with the treatment flipped,
-    ## then the rows with a missing response at the treatment they got
+    ## stan4bart sets the treatment's own column alone, and drops a row with a
+    ## missing response from the fit, and with it the counterfactual its
+    ## 'treatment' argument would give; as on the dbarts route, the test rows are
+    ## every row modeled with the treatment flipped, then the rows with a missing
+    ## response at the treatment they got
     modeled <- dataValue[rows, , drop = FALSE]
-    flipped <- modeled
-    flipped[[treatmentName]] <- otherTreatment(modeled[[treatmentName]])
+    flipped <- atOtherTreatment(modeled, treatmentName, columns.other, rows)
     testEnv <- new.env(parent = evalEnv)
     testName <- "test"
     while (testName %in% c(names(dataValue), all.vars(stan4bartCall))) {
@@ -389,6 +400,7 @@ getBartResponseFit <- function(
   weights,
   offset = NULL,
   offset.other = NULL,
+  columns.other = NULL,
   estimand,
   group.by = NULL,
   use.ranef = TRUE,
@@ -538,8 +550,12 @@ getBartResponseFit <- function(
   ## rows with a missing response at the treatment they got; dbarts reads the
   ## missing rows' predictors from them, where the fit has no training row
   modeled <- dataValue[callSubset, , drop = FALSE]
-  flipped <- modeled
-  flipped[[treatmentName]] <- otherTreatment(modeled[[treatmentName]])
+  flipped <- atOtherTreatment(
+    modeled,
+    treatmentName,
+    columns.other,
+    callSubset
+  )
   testEnv <- new.env(parent = evalEnv)
   ## dbarts looks for the test rows where the formula was written before it
   ## looks here, so the name is also of no variable seen from there
@@ -774,6 +790,7 @@ getBCFResponseFit <- function(
   weights,
   offset = NULL,
   offset.other = NULL,
+  columns.other = NULL,
   estimand,
   group.by = NULL,
   use.ranef = TRUE,

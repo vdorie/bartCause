@@ -2441,25 +2441,223 @@ test_that("what reads a factor treatment has its labels, at both treatments", {
     quote(bartc(y, l, x1 + scale(l, scale = FALSE), data = data))
   )
   ## and it is no number
-  for (term in alist(I(f * x1), I((f - mean(f)) * x1))) {
+  isNoNumber <- function(call, text) {
     expect_error(
-      handFit(bquote(bartc(y, f, x2 + .(term), data = data))),
+      handFit(call),
       paste0(
         "'",
-        deparse1(term),
+        text,
         "' has no value: the treatment 'f' is a factor, which is not a number; ",
         "write f == \"treated\" for 1 if treated and 0 if not"
       ),
       fixed = TRUE
     )
   }
+  for (term in alist(
+    I(f * x1),
+    I((f - mean(f)) * x1),
+    ifelse(f, x1, 0),
+    pmax(f * x1, 0, na.rm = TRUE),
+    cbind(f * x1, x2)
+  )) {
+    isNoNumber(
+      bquote(bartc(y, f, x2 + .(term), data = data)),
+      deparse1(term)
+    )
+  }
+  isNoNumber(quote(bartc(y, f, x1, data = data, weights = 1 + f)), "1 + f")
+  isNoNumber(
+    quote(bartc(y, f, x1, data = data, offset.rsp = f * x1)),
+    "offset.rsp"
+  )
+})
+
+test_that("a term is of the variables that the treatment is made of, as they are", {
+  data <- transform(handData, l = z == 1)
+  data$arm <- ifelse(data$l, "treated", "control")
+  data$f <- factor(data$arm)
+  data$ordered <- factor(data$arm, ordered = TRUE)
+  data$labels <- factor(data$z)
+  data$dose <- 10 * data$z
+  data$k <- data$z + 1
+  data$gf <- factor(data$g)
+  ## codes that are not 1 and 2, by a level that is not in use
+  data$unused <- factor(data$arm, c("none", "control", "treated"))
+  data$three <- factor(
+    replace(data$arm, data$x2 > 1.5, "low"),
+    levels = c("low", "control", "treated")
+  )
+  rows <- 1:7
+  isL <- quote(bartc(y, l, x2 + I(l * x1), data = data))
+  drawsOf <- function(expr, env = parent.frame()) {
+    expr$keepTrees <- !identical(expr$method.rsp, "bcf")
+    expr$method.trt <- "none"
+    fit <- handFit(expr, env)
+    if (!expr$keepTrees) {
+      return(handDraws(fit))
+    }
+    predicted <- lapply(c("mu", "icate"), function(type) {
+      unname(predict(fit, data[rows, ], type = type))
+    })
+    ## the fit has the rows of 'subset' alone
+    if (is.null(expr$subset)) {
+      for (i in 1:2) {
+        own <- unname(extract(fit, c("mu.obs", "icate")[i]))
+        expect_equal(predicted[[i]], own[, rows], info = deparse1(expr))
+      }
+    }
+    c(handDraws(fit), lapply(predicted, as.vector))
+  }
+  ofTerms <- drawsOf(isL)
+  for (form in alist(
+    bartc(y, factor(dose), x2 + ifelse(dose > 5, x1, 0), data = data),
+    bartc(y, factor(z), x2 + I(z * x1), data = data),
+    bartc(y, factor(l), x2 + I(l * x1), data = data),
+    bartc(y, factor(l), x2 + ifelse(!l, 0, x1), data = data),
+    bartc(y, factor(k), x2 + I((k - 1) * x1), data = data),
+    bartc(
+      y,
+      factor(arm, labels = 0:1),
+      x2 + I((arm != "control") * x1),
+      data = data
+    ),
+    bartc(y, ordered, x2 + I((ordered >= "treated") * x1), data = data),
+    bartc(y, unused, x2 + I((as.integer(unused) == 3) * x1), data = data),
+    bartc(y, unused, x2 + I((unused == levels(unused)[3]) * x1), data = data),
+    bartc(
+      y,
+      labels,
+      x2 + I(as.numeric(as.character(labels)) * x1),
+      data = data
+    ),
+    bartc(y, f, x2 + I((get("f") == "treated") * x1), data = data),
+    bartc(y, z == 1, x2 + I(z * x1), data = data),
+    bartc(y, z != 0, x2 + I((z == 1) * x1), data = data),
+    bartc(y, l == TRUE, x2 + I(l * x1), data = data),
+    bartc(y, k - 1, x2 + I((k == 2) * x1), data = data),
+    bartc(
+      y,
+      arm == "treated",
+      x2 + ifelse(arm == "control", 0, x1),
+      data = data
+    ),
+    bartc(y, dose > 5, x2 + I(dose / 10 * x1), data = data)
+  )) {
+    expect_equal(drawsOf(form), ofTerms, info = deparse1(form))
+  }
+  expect_by_hand(quote(bartc(y, data$z == 1, x2 + I(z * x1), data = data)), isL)
+  three <- quote(
+    bartc(
+      y,
+      three,
+      x2 + I((as.integer(three) == 3) * x1),
+      data = data,
+      subset = three != "low"
+    )
+  )
+  ofRows <- isL
+  ofRows$subset <- quote(three != "low")
+  names(ofRows)[2:4] <- names(three)[2:4] <- c(
+    "response",
+    "treatment",
+    "confounders"
+  )
+  expect_equal(drawsOf(three), drawsOf(ofRows))
+  three$confounders <- quote(x2 + I((three == levels(three)[3]) * x1))
+  expect_equal(drawsOf(three), drawsOf(ofRows))
+  ## the names of the functions that a call reads are the caller's
+  mine <- function() {
+    factor <- function(...) stop("not this one")
+    c <- 3
+    drawsOf(
+      quote(bartc(y, f, x2 + I((f == "treated") * x1), data = data)),
+      environment()
+    )
+  }
+  expect_equal(mine(), ofTerms)
+  ## another argument
+  others <- alist(
+    offset.rsp = 2 * l * x1,
+    weights = 1 + l,
+    group.by = factor(l):gf,
+    subset = l | x1 > 0
+  )
+  for (i in seq_along(others)) {
+    for (treatment in alist(f, z == 1)) {
+      read <- if (is.symbol(treatment)) quote((f == "treated")) else quote(z)
+      form <- quote(bartc(y, l, x1, data = data, use.ranef = FALSE))
+      form[[names(others)[i]]] <- others[[i]]
+      as <- form
+      as[[3L]] <- treatment
+      as[[names(others)[i]]] <- if (names(others)[i] != "group.by") {
+        swapTerms(others[[i]], list(list(from = quote(l), to = read)))
+      } else if (is.symbol(treatment)) {
+        quote(f:gf)
+      } else {
+        quote(factor(z):gf)
+      }
+      expect_equal(
+        handDraws(handFit(as)),
+        handDraws(handFit(form)),
+        info = deparse1(as)
+      )
+    }
+  }
+  ## one that arms share is no treatment, and one of other rows stops
+  data$dose <- data$dose + data$g / 10
+  expect_by_hand(
+    quote(bartc(y, dose > 5, x1 + dose, data = data)),
+    quote(bartc(y, l, x1 + dose, data = data))
+  )
+  expect_error(
+    handFit(quote(bartc(y, z == 1, I((z - mean(z)) * x1), data = data))),
+    "'I((z - mean(z)) * x1)' cannot be worked out at the other treatment",
+    fixed = TRUE
+  )
+  ## the columns have the names that were written
+  fit <- handFit(quote(bartc(
+    y,
+    f,
+    x2 + I((f == "treated") * x1),
+    data = data,
+    args.rsp = list(
+      split.probs = c("I((f == \"treated\") * x1)" = 5, f = 2, .default = 1)
+    )
+  )))
+  expect_identical(
+    setdiff(colnames(fit$data.rsp@x), "ps"),
+    c("x2", "I((f == \"treated\") * x1)", "f")
+  )
+  expect_identical(fit$name.trt, "f")
+})
+
+test_that("a number of newdata that is a label of the treatment is that label", {
+  data <- handData
+  data$reversed <- factor(data$z, levels = 1:0)
+  data$k <- factor(data$z + 1)
+  for (treatment in alist(reversed, k)) {
+    fit <- handFit(bquote(
+      bartc(y, .(treatment), x1 + x2, data = data, keepTrees = TRUE)
+    ))
+    name <- as.character(treatment)
+    new <- data[1:7, ]
+    own <- predict(fit, new, type = "mu")
+    expect_equal(unname(own), unname(extract(fit, "mu.obs"))[, 1:7])
+    for (as in list(as.character, function(x) as.numeric(as.character(x)))) {
+      new[[name]] <- as(data[[name]][1:7])
+      expect_equal(predict(fit, new, type = "mu"), own, info = name)
+    }
+  }
+  ## others are 0 and 1
+  new$k <- data$z[1:7]
+  expect_equal(predict(fit, new, type = "mu"), own)
 })
 
 test_that("individual effects on new rows are the difference of the two treatments'", {
   new <- handData[1:9, ]
   new$x1 <- new$x1 + 0.1
   new$g[2:3] <- c(9L, NA)
-  effects <- function(expr) {
+  effects <- function(expr, byGroup = FALSE) {
     expr$method.trt <- "none"
     expr$keepTrees <- TRUE
     fit <- handFit(expr)
@@ -2469,6 +2667,15 @@ test_that("individual effects on new rows are the difference of the two treatmen
       predict(fit, new, type = type)
     })
     expect_equal(at[[1L]], at[[2L]] - at[[3L]], info = deparse1(expr))
+    ## and a new group's intercept is in both
+    if (exists(".Random.seed", globalenv(), inherits = FALSE)) {
+      old <- get(".Random.seed", globalenv())
+      on.exit(assign(".Random.seed", old, globalenv()))
+      rm(".Random.seed", envir = globalenv())
+    }
+    if (!byGroup) {
+      expect_equal(predict(fit, new, type = "icate"), at[[1L]])
+    }
   }
   terms <- alist(
     cumsum(x1),
@@ -2511,4 +2718,51 @@ test_that("individual effects on new rows are the difference of the two treatmen
     data = handData,
     group.by = g
   )))
+  effects(
+    quote(bartc(y, z, x2, parametric = x1 + (1 | g:z), data = handData)),
+    byGroup = TRUE
+  )
+})
+
+test_that("a term that needs both treatments among the rows has them in newdata", {
+  terms <- alist(
+    I((z - min(z)) * x1),
+    I(c(0, 1)[factor(z)] * x1),
+    I(as.integer(factor(z)) * x1),
+    as.integer(interaction(z, x1 > 0)),
+    I(z / max(z) * x1),
+    I((z == max(z)) * x1),
+    I(match(z, sort(unique(z))) * x1),
+    I((rank(z, ties.method = "min") > 1) * x1)
+  )
+  forms <- lapply(terms, function(term) {
+    bquote(bartc(y, z, x2 + .(term), data = handData))
+  })
+  if (
+    requireNamespace("lme4", quietly = TRUE) &&
+      requireNamespace("stan4bart", quietly = TRUE)
+  ) {
+    forms <- c(
+      forms,
+      lapply(terms[1:4], function(term) {
+        bquote(bartc(y, z, x2, parametric = .(term), data = handData))
+      })
+    )
+  }
+  for (form in forms) {
+    form$method.trt <- "none"
+    form$keepTrees <- TRUE
+    fit <- handFit(form)
+    for (type in c("icate", "mu")) {
+      own <- unname(extract(fit, if (type == "mu") "mu.obs" else type))
+      ## several rows, one, and those of one treatment
+      for (rows in list(1:10, 4L, c(2L, 4L, 6L))) {
+        expect_equal(
+          unname(predict(fit, handData[rows, ], type = type)),
+          own[, rows, drop = FALSE],
+          info = deparse1(form)
+        )
+      }
+    }
+  }
 })

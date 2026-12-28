@@ -472,7 +472,10 @@ readEquation <- function(expr, argument, call, data, env, given, others) {
 
   if (isTable) {
     from <- if (is.null(writer)) env else list2env(others, parent = writer)
-    ofTreatment <- namesWritten(call[["treatment"]], generated, writer)
+    ofTreatment <- union(
+      namesWritten(call[["treatment"]], generated, writer),
+      columnsMadeOf(call[["treatment"]], given, env)
+    )
     ofModel <- c(
       ofTreatment,
       namesWritten(call[["response"]], generated, writer)
@@ -484,8 +487,23 @@ readEquation <- function(expr, argument, call, data, env, given, others) {
       intersect(names(given), ofCall)
     }
     left <- rowsOfFits(call, given, env, ofCall, argument)
+    ## a term that reads the treatment is worked out on every row of the data by
+    ## withTreatedTerms, or on those that an 'na.action' leaves
+    leftOfTreated <- if (!is.null(call[["na.action"]])) left$fits
+    left <- unlist(left, recursive = FALSE, use.names = FALSE)
+    treatment <- treatmentOfCall(call, given, env)
     ## what the fits read in place of 'e', NULL where it stays as it is written
     asColumn <- function(e, isPart = FALSE) {
+      isTreated <- any(all.vars(e) %in% ofTreatment)
+      if (
+        !isTreated &&
+          !isGroup &&
+          changesWithTreatment(e, treatment, given, from)
+      ) {
+        ## as get("z") does
+        refuseTreatmentOfOthers(e, treatment, given, from, written(e))
+        return(NULL)
+      }
       of <- columnOfTerm(
         e,
         given,
@@ -493,13 +511,12 @@ readEquation <- function(expr, argument, call, data, env, given, others) {
         ofTreatment,
         ofModel,
         isGroup,
-        left,
+        if (isTreated && !isGroup) leftOfTreated else left,
         isPart
       )
-      isTreated <- any(all.vars(e) %in% ofTreatment)
       isKept <- isGroup || !is.null(of$value) || isTRUE(of$isRandom)
       if (isTreated && !isKept) {
-        refuseTreatmentOfOthers(e, call, given, from, env, written(e))
+        refuseTreatmentOfOthers(e, treatment, given, from, written(e))
       }
       if (of$isHeld && is.null(of$value) && anyNA(given[ofCall], TRUE)) {
         ## the rows that are left out are not left out of what it reads
@@ -509,7 +526,7 @@ readEquation <- function(expr, argument, call, data, env, given, others) {
         result$held <<- c(result$held, written(e))
       }
       if (is.null(of$value)) {
-        if (!isTreated || length(left) == 0L) {
+        if (!isTreated || length(leftOfTreated) == 0L) {
           return(NULL)
         }
         ## z * (x - mean(x)) can need a column for x - mean(x)
@@ -817,10 +834,11 @@ columnOfTerm <- function(
 ## treatments. What an 'na.action' leaves is not known yet: it is taken for the
 ## rows with every column 'ofCall', for each half of the data, and for the half
 ## with the lowest values of a term, a function of them. A 'parametric' equation
-## is evaluated on every row but where the test rows are given.
+## is evaluated on every row but where the test rows are given. Those of the 'fits'
+## are apart from 'predict', which has each new row at both treatments.
 rowsOfFits <- function(call, data, env, ofCall, argument) {
+  all <- seq_len(nrow(data))
   read <- function() {
-    all <- seq_len(nrow(data))
     rows <- treatmentAndRows(call, env)$rows
     isMissing <- is.na(eval(call[["response"]], data, env))[rows]
     left <- list(c(rows, rows[isMissing]))
@@ -836,7 +854,35 @@ rowsOfFits <- function(call, data, env, ofCall, argument) {
     }
     Filter(function(at) !identical(at, all), c(left, list(rows)))
   }
-  withSeedKept(tryCatch(suppressWarnings(read()), error = function(e) NULL))
+  list(
+    fits = withSeedKept(
+      tryCatch(suppressWarnings(read()), error = function(e) NULL)
+    ),
+    predict = list(c(all, all))
+  )
+}
+
+## The treatment of 'call' as what is written with it reads it (treatmentToSet),
+## NULL where it has no value for each row of 'data'
+treatmentOfCall <- function(call, data, env) {
+  read <- treatmentAndRows(call, env)
+  if (!is.null(read) && length(read$z) == nrow(data)) {
+    treatmentToSet(call[["treatment"]], read$z, read$rows, data, env)
+  }
+}
+
+## Whether 'e' has another value with each row at the 'treatment' it did not get
+changesWithTreatment <- function(e, treatment, data, env) {
+  if (is.null(treatment)) {
+    return(FALSE)
+  }
+  value <- lapply(list(treatment$arm, 1L - treatment$arm), function(arm) {
+    withSeedKept(tryCatch(
+      suppressWarnings(evalAtTreatment(e, treatment, arm, data, env)),
+      error = function(e) NULL
+    ))
+  })
+  !sameOnRows(value[[1L]], value[[2L]])
 }
 
 ## Stops for a term 'e', written as 'text', whose value in a row changes with the
@@ -844,25 +890,18 @@ rowsOfFits <- function(call, data, env, ofCall, argument) {
 ## treatment it is not what it is with a part of them there, half of an arm and a
 ## third of the other, or with the rest. So each has both treatments still, and
 ## mean(z) is another in one of them where the arms are of one size too.
-refuseTreatmentOfOthers <- function(e, call, data, from, env, text) {
-  read <- treatmentAndRows(call, env)
-  treatment <- offsetTreatment(call[["treatment"]], read$z, read$rows)
-  n <- length(read$z)
-  if (!is.language(treatment$expr) || n != nrow(data)) {
+refuseTreatmentOfOthers <- function(e, treatment, data, from, text) {
+  if (is.null(treatment)) {
     return(invisible(NULL))
   }
-  labels <- swapsOfLabels(treatment$expr, read$z, read$rows, data, from)
-  e <- swapTerms(e, labels)
-  valueAt <- function(z) {
+  valueAt <- function(arm) {
     withSeedKept(tryCatch(
-      suppressWarnings(evalOffset(e, treatment$expr, z, data, from)),
+      suppressWarnings(evalAtTreatment(e, treatment, arm, data, from)),
       error = function(e) NULL
     ))
   }
-  e <- stats::makepredictcall(valueAt(read$z), e)
-  if (
-    readsOtherRows(treatment, function(z, at) rowsOfValue(valueAt(z), n, at))
-  ) {
+  e <- stats::makepredictcall(valueAt(treatment$arm), e)
+  if (readsOtherRows(treatment, valueAt)) {
     centered <- treatmentAsNumber(treatment)
     advice <- paste0(
       "For a center, use scale(",
@@ -873,18 +912,17 @@ refuseTreatmentOfOthers <- function(e, call, data, from, env, text) {
   }
 }
 
-## Whether 'valueOn', a function of a treatment for each row and of rows, gives
+## Whether 'valueAt', a function of the treatment of each row, 0 or 1, gives
 ## another value on some rows with a part of them at the other 'treatment' than
 ## with all of them there
-readsOtherRows <- function(treatment, valueOn) {
-  z <- treatment$z
-  other <- treatment$values[3L - match(z, treatment$values)]
-  at <- which(!is.na(other))
-  every <- 2L + (z[at] %in% z[at][1L])
-  inArm <- stats::ave(at, z[at], FUN = seq_along)
+readsOtherRows <- function(treatment, valueAt) {
+  arm <- treatment$arm
+  at <- which(!is.na(arm))
+  every <- 2L + (arm[at] %in% arm[at][1L])
+  inArm <- stats::ave(at, arm[at], FUN = seq_along)
   valueWith <- function(changed, part) {
-    z[changed] <- other[changed]
-    as.vector(valueOn(z, part))
+    arm[changed] <- 1L - arm[changed]
+    as.vector(rowsOfValue(valueAt(arm), length(arm), part))
   }
   any(vapply(
     split(at, inArm %% every == 0L),

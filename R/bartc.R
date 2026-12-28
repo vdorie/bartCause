@@ -195,22 +195,23 @@ bartc <- function(
   ## predict to code newdata by
   treatmentVars <- treatmentVariables(matchedCall[["treatment"]])
   codedTreatment <- treatmentCodedInData(matchedCall, callingEnv)
-  if (!is.null(codedTreatment)) {
-    codedTreatment <- withTreatmentAsFactor(
-      codedTreatment,
-      list(
-        args.rsp = if (!isListCall(matchedCall[["args.rsp"]])) args.rsp,
-        args.trt = if (!isListCall(matchedCall[["args.trt"]])) args.trt
-      )
-    )
-    matchedCall <- codedTreatment$call
-    callingEnv <- codedTreatment$env
-    if (!isListCall(matchedCall[["args.rsp"]])) {
-      args.rsp <- codedTreatment$args$args.rsp
-    }
-    if (!isListCall(matchedCall[["args.trt"]])) {
-      args.trt <- codedTreatment$args$args.trt
-    }
+  treated <- withTreatedTerms(
+    matchedCall,
+    callingEnv,
+    codedTreatment,
+    list(
+      args.rsp = if (!isListCall(matchedCall[["args.rsp"]])) args.rsp,
+      args.trt = if (!isListCall(matchedCall[["args.trt"]])) args.trt
+    ),
+    seed
+  )
+  matchedCall <- treated$call
+  callingEnv <- treated$env
+  if (!isListCall(matchedCall[["args.rsp"]])) {
+    args.rsp <- treated$args$args.rsp
+  }
+  if (!isListCall(matchedCall[["args.trt"]])) {
+    args.trt <- treated$args$args.trt
   }
   ## a missing value in subset drops its row, as in lm; read once here, so the
   ## fits and every count over the rows kept agree
@@ -264,7 +265,8 @@ bartc <- function(
       all.vars(matchedCall[["response"]]),
       unlist(madeOf),
       naAnswer$columns,
-      besideData$columns
+      besideData$columns,
+      treated$columns
     )
     treatment <- if (is.symbol(matchedCall[["treatment"]])) {
       as.character(matchedCall[["treatment"]])
@@ -656,7 +658,8 @@ bartc <- function(
         unique(c(
           treatmentVars,
           treatmentVariables(matchedCall[["treatment"]]),
-          madeOf$treatment
+          madeOf$treatment,
+          names(treated$other)
         ))
       )
       ## weights.type says how the response fit reads its weights; the
@@ -906,6 +909,10 @@ bartc <- function(
     }
   }
   responseCall <- withOffset(responseCall, offsets$rsp, evalEnv, TRUE)
+  if (length(treated$other) > 0L) {
+    evalEnv$.bartc.columns.other <- treated$other
+    responseCall[["columns.other"]] <- quote(.bartc.columns.other)
+  }
   ## stan4bart reads the family as written and follows the response without
   ## one, which is what "auto" says
   if (
@@ -1094,6 +1101,10 @@ bartc <- function(
   }
   if (!is.null(codedTreatment)) {
     result[["levels.trt"]] <- codedTreatment$levels
+  }
+  ## and of the terms that read the treatment
+  if (!is.null(treated$treatment)) {
+    result[["treated"]] <- treated[c("treatment", "read")]
   }
   ## the draws at a new group of the rows missing both a group stan4bart fits
   ## and a response, made once and kept (newGroupDraws)

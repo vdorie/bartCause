@@ -72,7 +72,9 @@ test_that("an offset is evaluated as written, and again where the treatment is i
     list(quote(offData$z), quote(2 * offData$z + o)),
     list(quote(zf), quote(2 * (zf == "drug") + o)),
     list(quote(arm == 2), quote(2 * (arm == 2) + o)),
-    list(quote(factor(arm)), quote(2 * (factor(arm) == 2) + o))
+    list(quote(factor(arm)), quote(2 * (factor(arm) == 2) + o)),
+    list(quote(arm == 2), quote(2 * (arm - 1) + o)),
+    list(quote(factor(z)), quote(2 * z + o))
   )
   asGiven <- list(
     list(quote(z), quote(2 * offData$z + o)),
@@ -84,11 +86,10 @@ test_that("an offset is evaluated as written, and again where the treatment is i
     list(quote(z), quote(2 * (arm == 2) + o)),
     list(quote(z), quote(perSite[zc] + o)),
     list(quote(zf), quote(2 * (zc == "drug") + o)),
-    list(quote(arm == 2), quote(2 * (arm - 1) + o)),
     list(quote(z), quote(sapply(offData$z, function(z) 2 * z) + o))
   )
   isNumeric <- function(treatment) {
-    !(treatment %in% c("zf", "factor(arm)"))
+    !(treatment %in% c("zf", "factor(arm)", "factor(z)"))
   }
   less <- offDraws(offFit(quote(bartc(y - 2 * z - o, z, x1, data = offData))))
   lessBCF <- offDraws(offFit(quote(
@@ -223,6 +224,47 @@ test_that("an offset that reads the treatment of other rows stops", {
     }
   )
   expect_equal(draws[[2L]], draws[[1L]])
+})
+
+test_that("an offset that needs both treatments among the rows has them in newdata", {
+  effects <- function(offset, treatment = quote(z)) {
+    fit <- offFit(bquote(
+      bartc(
+        y,
+        .(treatment),
+        x1,
+        data = offData,
+        offset.rsp = .(offset),
+        method.trt = "none",
+        keepTrees = TRUE
+      )
+    ))
+    ## the rows that were fit have the fit's own, one by itself and those of one
+    ## treatment as well
+    own <- unname(extract(fit, "icate"))
+    for (rows in list(1:10, 3L, which(offData$z == 1)[1:4])) {
+      expect_equal(
+        unname(predict(fit, offData[rows, ], type = "icate")),
+        own[, rows, drop = FALSE],
+        info = deparse1(offset)
+      )
+      expect_equal(
+        unname(predict(fit, offData[rows, ], type = "mu")),
+        unname(extract(fit, "mu.obs"))[, rows, drop = FALSE],
+        info = deparse1(offset)
+      )
+    }
+    own
+  }
+  plain <- effects(quote(0.5 * z))
+  for (offset in alist(
+    (z - min(z)) * 0.5,
+    c(0, 0.5)[factor(z)],
+    0.5 * z / max(z)
+  )) {
+    expect_equal(effects(offset), plain, info = deparse1(offset))
+  }
+  expect_equal(effects(quote(0.5 * z), quote(z == 1)), plain)
 })
 
 test_that("an offset that finds the treatment by a string is evaluated at both", {

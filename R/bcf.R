@@ -912,7 +912,7 @@ bcf <- function(
       "'offset'",
       ## the fit says what is wrong with any other
       if (all(z[rows] %in% c(0, 1))) {
-        offsetTreatment(matchedCall$treatment, z, rows)
+        treatmentToSet(matchedCall$treatment, z, rows, columns, callingEnv)
       },
       columns,
       callingEnv,
