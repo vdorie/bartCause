@@ -226,8 +226,8 @@ evalAtTreatment <- function(expr, treatment, arm, data, env, own = NULL) {
 }
 
 ## The parts of 'expr' that say the 'treatment' in other words, as arm != "t" does
-## of arm == "t": each reads no variable of the rows but those that the treatment
-## is made of, and has one value in each arm of the rows modeled. 'expr' is
+## of arm == "t": each reads what the treatment is made of and no more than
+## constants beside it, and has one value in each arm of the rows modeled. 'expr' is
 ## returned with a name for each, and the 'treatment' with their expressions, the
 ## 'columns' that they read, and their values, untreated and treated, as its
 ## 'parts'. A call without a value for each row, as mean(x[arm == "c"]) is, is a
@@ -238,6 +238,7 @@ withPartsSet <- function(expr, treatment, data, env) {
   parts <- list()
   ## a list, so that what 'e' assigns is not the caller's
   valueOf <- function(e) valueIfAny(eval(e, as.list(data), env))
+  isConstant <- function(x) is.atomic(x) && !is.null(x)
   isColumn <- function(name) {
     name %in% names(data) || isColumnOf(get0(name, env), length(arm))
   }
@@ -253,8 +254,15 @@ withPartsSet <- function(expr, treatment, data, env) {
       return(as.name(".treatment"))
     }
     columns <- Filter(isColumn, all.vars(e))
-    isMade <- all(columns %in% treatment$madeOf) &&
-      !any(all.vars(e) %in% hidden)
+    ## not d$z, which is a number taken from elsewhere
+    constants <- setdiff(all.vars(e), treatment$madeOf)
+    isMade <- !any(all.vars(e) %in% hidden) &&
+      !any(constants %in% columns) &&
+      all(vapply(
+        mget(constants, env, inherits = TRUE, ifnotfound = list(NULL)),
+        isConstant,
+        NA
+      ))
     if (!isMade && identical(e, expr)) {
       return(NULL)
     }
