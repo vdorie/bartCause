@@ -89,6 +89,12 @@ test_that("the draws are those that bart_args gives", {
     quote(list(n.cuts = c(5, 6, 2, 100, 100))),
     quote(list(n.cuts = c(5, 6, 2)))
   )
+  ## values by name in bart_args, which both models have
+  expect_same(
+    quote(list(bart_args = list(n.cuts = c(z = 3, x2 = 4, .default = 9)))),
+    quote(list(n.cuts = c(9, 4, 9, 9, 3))),
+    quote(list(n.cuts = c(9, 4, 9)))
+  )
   ## values for the treatment and the score are left out of the treatment model
   expect_same(
     quote(list(
@@ -143,8 +149,9 @@ test_that("the values go to the columns that the trees have", {
     ps = 1
   )
   expect_equal(args$rsp$split.probs, each * 0.6 / 7)
-  expect_equal(args$rsp$n.cuts, c(50, 50, 7, 50, 50, 50))
-  expect_equal(args$trt$n.cuts, c(50, 50, 7, 50))
+  cuts <- c(`log(x2)` = 7, .default = 50)
+  expect_equal(args$rsp$n.cuts, cuts)
+  expect_equal(args$trt$n.cuts, cuts)
 })
 
 test_that("what the trees cannot use is refused as without a group", {
@@ -217,7 +224,7 @@ test_that("bart_args governs, and what no fit uses is named", {
     list(
       power = 3,
       split.probs = c(x2 = 3, .default = 1),
-      n.cuts = rep(5L, 4L)
+      n.cuts = 5L
     )
   )
   ## the propensity model uses the call's
@@ -247,7 +254,7 @@ test_that("a bart_args that is not written out has the call's settings added", {
   )
   expect_equal(
     bartArgsOf(fit)$trt,
-    list(n.trees = 9L, k = "chi(1.25, Inf)", power = 1, n.cuts = c(5L, 5L))
+    list(n.trees = 9L, k = "chi(1.25, Inf)", power = 1, n.cuts = 5L)
   )
   ## a prior written with a variable of the function that calls the wrapper
   wrapper <- function(...) {
@@ -341,7 +348,7 @@ test_that("a fit predicts, is refit and updated, and its call has the values", {
   again <- refit(fit, commonSup.rule = "sd")
   expect_equal(extract(again, "mu.obs", "all"), extract(fit, "mu.obs", "all"))
   updated <- update(fit, n.cuts = 4L)
-  expect_equal(bartArgsOf(updated)$trt$n.cuts, c(4L, 4L))
+  expect_equal(bartArgsOf(updated)$trt$n.cuts, 4L)
 })
 
 test_that("a stan4bart that cannot be used is named with the version needed", {

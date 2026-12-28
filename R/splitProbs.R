@@ -146,15 +146,15 @@ listCallOf <- function(entries) {
   ))
 }
 
-## 'call' with 'split.probs' in its 'bart_args', whose other entries stay as
+## 'call' with 'value' as the 'name' of its 'bart_args', whose other entries stay as
 ## written, or as 'entries' has them where they are not written out in the call
-withBartArgsSplitProbs <- function(call, entries, split.probs) {
+withBartArgsEntry <- function(call, entries, name, value) {
   bartArgs <- if (isListCall(call[["bart_args"]])) {
     call[["bart_args"]]
   } else {
     listCallOf(entries)
   }
-  bartArgs[["split.probs"]] <- split.probs
+  bartArgs[[name]] <- value
   call[["bart_args"]] <- bartArgs
   call
 }
@@ -214,11 +214,7 @@ withPredictorSettings <- function(
           call. = FALSE
         )
       }
-      read <- utils::getFromNamespace("readCutCounts", "dbarts")
-      entries[["n.cuts"]] <- read(
-        cutsWithAddedColumns(n.cuts, colnames(x), added),
-        x
-      )
+      entries[["n.cuts"]] <- cutsWithAddedColumns(n.cuts, colnames(x), added)
     }
     entries
   }
@@ -309,14 +305,22 @@ withoutOutcomeColumns <- function(call, env, data, isTreatment, shared) {
   }
   if ("bart_args" %in% shared) {
     entries <- read(readBartArgs(call[["bart_args"]], env))
-    given <- read(readSplitProbs(entries[["split.probs"]], 1L, env))
-    left <- outcomeOwn(given)
-    if (length(left) > 0L) {
-      call <- withBartArgsSplitProbs(
-        call,
-        entries,
-        given[names(given) %not_in% left]
-      )
+    given <- list(
+      split.probs = read(readSplitProbs(entries[["split.probs"]], 1L, env)),
+      n.cuts = entries[["n.cuts"]]
+    )
+    for (name in names(given)) {
+      value <- given[[name]]
+      left <- outcomeOwn(value)
+      if (length(left) > 0L) {
+        kept <- value[names(value) %not_in% left]
+        call <- withBartArgsEntry(
+          call,
+          entries,
+          name,
+          if (length(kept) > 0L) kept
+        )
+      }
     }
   }
   call
