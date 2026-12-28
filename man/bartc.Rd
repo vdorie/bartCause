@@ -89,7 +89,10 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     \code{offset.trt} or \code{group.by} is read as a confounder; write the
     confounders out to leave one out. An \code{offset()} term is refused, since
     it does not say which of the two models it is for: use \code{offset.rsp} or
-    \code{offset.trt}.
+    \code{offset.trt}. A term whose value in a row depends on the treatment of
+    other rows, as in \code{I((z - mean(z)) * x)}, is refused here and in
+    \code{parametric}: compute \code{mean(z)} before the call and write the
+    number.
   }
   \item{parametric}{
     The right-hand-side of a formula (e.g. \code{x1 + x2 + (1 | g) ...}) giving the

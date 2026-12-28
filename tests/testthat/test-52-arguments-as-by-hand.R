@@ -2093,7 +2093,21 @@ test_that("a term of all the rows has its values from before rows are left out, 
     v[order(x2)],
     v[rev(seq_along(x1))],
     vapply(seq_along(x1), function(i) mean(v[seq_len(i)]), 0),
-    I(z * (x1 - mean(x1)))
+    I(z * (x1 - mean(x1))),
+    I(z * scale(x1)),
+    I(z * poly(x1, 1)),
+    ifelse(z == 1, scale(x1), 0),
+    I(z * x1 / sd(x1)),
+    I(if (sd(x1) > 0) z * x1 else z)
+  )
+  ## the part of each of the last six without the treatment
+  parts <- alist(
+    x1 - mean(x1),
+    as.vector(scale(x1)),
+    poly(x1, 1)[, 1L],
+    as.vector(scale(x1)),
+    x1 / sd(x1),
+    x1
   )
   calls <- alist(
     subset = bartc(y, z, x3, data = data, subset = x1 > 0 & g != 2),
@@ -2104,7 +2118,8 @@ test_that("a term of all the rows has its values from before rows are left out, 
     byHand <- quote(h)
     data$h <- eval(term, data)
     if ("z" %in% all.vars(term)) {
-      data$h <- data$x1 - mean(data$x1)
+      data$h <- eval(parts[[1L]], data)
+      parts <- parts[-1L]
       byHand <- quote(I(z * h))
     }
     for (expr in calls) {
@@ -2159,15 +2174,118 @@ test_that("a term of all the rows has its values from before rows are left out, 
     "the fit's 'v' has no value for the rows of 'newdata'",
     fixed = TRUE
   )
+  fit <- handFit(quote(bartc(
+    y,
+    z,
+    x2 + I(poly(x1, 2)[, 2L]),
+    data = data,
+    subset = x1 > 0,
+    keepTrees = TRUE
+  )))
+  expect_error(
+    predict(fit, new[1L, ], type = "mu.0"),
+    "'degree' must be less than number of unique points",
+    fixed = TRUE
+  )
 
   skip_if_not_installed("lme4")
   skip_if_not_installed("stan4bart")
-  for (term in alist(I(x1 - mean(x1)), I(z * (x1 - mean(x1))))) {
-    data$h <- data$x1 - mean(data$x1)
+  for (term in alist(
+    I(x1 - mean(x1)),
+    I(z * (x1 - mean(x1))),
+    I(z * scale(x1)),
+    I(z * x1 / sd(x1))
+  )) {
+    data$h <- as.vector(switch(
+      deparse1(term),
+      "I(z * scale(x1))" = scale(data$x1),
+      "I(z * x1/sd(x1))" = data$x1 / sd(data$x1),
+      data$x1 - mean(data$x1)
+    ))
     expr <- quote(bartc(yLost, z, x2, data = data, subset = x1 > -1))
     as <- expr
     expr$parametric <- term
     as$parametric <- if ("z" %in% all.vars(term)) quote(I(z * h)) else quote(h)
     expect_by_hand(expr, as)
   }
+})
+
+test_that("a cut at the mean is that of all the rows whatever the na.action leaves", {
+  data <- handData
+  data$h <- as.numeric(data$x1 > mean(data$x1))
+  dropOutliers <- function(object, ...) {
+    object[object$x1 < quantile(object$x1, 0.8), , drop = FALSE]
+  }
+  expect_by_hand(
+    quote(bartc(
+      y,
+      z,
+      x1 + as.numeric(x1 > mean(x1)),
+      data = data,
+      na.action = dropOutliers
+    )),
+    quote(bartc(y, z, x1 + h, data = data, na.action = dropOutliers))
+  )
+})
+
+test_that("a term that reads the treatment of other rows stops", {
+  data <- transform(handData, l = z == 1, yLost = y)
+  data$yLost[c(5L, 18L)] <- NA
+  data$f <- factor(ifelse(data$l, "treated", "control"))
+  says <- "its value in a row depends on the treatment of other rows, as mean("
+  refused <- function(expr) expect_error(handFit(expr), says, fixed = TRUE)
+  for (term in alist(
+    I((z - mean(z)) * x1),
+    I(z - mean(z)),
+    rank(z * x1),
+    ave(z, g > 2),
+    ave(x1, z)
+  )) {
+    refused(bquote(bartc(y, z, x1 + .(term), data = data)))
+    refused(bquote(bartc(y, z, x1 + .(term), data = data[data$x1 > 0, ])))
+  }
+  refused(quote(bartc(y, l, I((l - mean(l)) * x1), data = data)))
+  refused(quote(bartc(
+    y,
+    f,
+    x2 + I(((f == "treated") - mean(f == "treated")) * x1),
+    data = data
+  )))
+  refused(quote(bartc(
+    y,
+    z == 1,
+    I(((z == 1) - mean(z == 1)) * x1),
+    data = data,
+    subset = x1 > 0
+  )))
+  ## what is the same whoever else is treated is a term like any other
+  for (term in alist(
+    factor(z),
+    interaction(z, g),
+    I(z * x1 / max(z)),
+    I(z * x1 / sd(x1))
+  )) {
+    fit <- handFit(bquote(bartc(
+      y,
+      z,
+      x1 + .(term),
+      data = data,
+      na.action = na.omit
+    )))
+    expect_s3_class(fit, "bartcFit")
+  }
+  expect_by_hand(
+    quote(bartc(y, z, x1 + scale(z, scale = FALSE), data = data)),
+    bquote(bartc(y, z, x1 + I(z - .(mean(data$z))), data = data))
+  )
+
+  skip_if_not_installed("lme4")
+  skip_if_not_installed("stan4bart")
+  refused(quote(bartc(
+    yLost,
+    z,
+    x2,
+    parametric = I((z - mean(z)) * x1),
+    data = data
+  )))
 })

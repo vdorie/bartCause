@@ -175,6 +175,27 @@ test_that("an offset that finds the treatment by a string is evaluated at both",
   )
 })
 
+test_that("an offset says what it has to say once", {
+  speaks <- function(x) {
+    message("said")
+    warning("warned")
+    x
+  }
+  said <- character()
+  withCallingHandlers(
+    offFit(quote(bartc(y, z, x1, data = offData, offset.rsp = speaks(o) + z))),
+    message = function(m) {
+      said <<- c(said, conditionMessage(m))
+      invokeRestart("muffleMessage")
+    },
+    warning = function(w) {
+      said <<- c(said, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }
+  )
+  expect_identical(sort(said), c("said\n", "warned"))
+})
+
 test_that("the fits read the offset as dbarts does", {
   other <- offData
   other$z <- 1 - other$z

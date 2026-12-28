@@ -206,10 +206,12 @@ offsetAtBoth <- function(
   if (!is.language(treatment$expr)) {
     return(list(is = is, other = is))
   }
-  ## what it draws is the row's at both treatments
+  ## what it draws is the row's at both treatments, and what it says is said once
   after <- .GlobalEnv[[".Random.seed"]]
   restoreSeed(seed)
-  other <- evalOffsetAtOther(expr, treatment, data, env)
+  capture.output(suppressMessages(suppressWarnings(
+    other <- evalOffsetAtOther(expr, treatment, data, env)
+  )))
   restoreSeed(after)
   other <- check(other, " at the treatment a row did not get")
   isRead <- readsTerm(expr, treatment$expr) || !identical(is, other)
@@ -519,10 +521,11 @@ valueOnNewRows <- function(read, rows) {
 
 ## 'expr' evaluated in 'rows' and then the 'env' of a record for new rows, NULL
 ## for an error. Stops where these are the first to read a variable with a value
-## for each row that was fit, naming it.
-evalOnNewRows <- function(expr, rows, env) {
+## for each row that was fit, naming it, and for any error where it 'isNeeded'.
+evalOnNewRows <- function(expr, rows, env, isNeeded = FALSE) {
   value <- tryCatch(eval(expr, rows, env), error = identity)
-  if (inherits(value, "dbartsNoValueError")) {
+  isStop <- inherits(value, "dbartsNoValueError")
+  if (isStop || isNeeded && inherits(value, "error")) {
     stop(conditionMessage(value), call. = FALSE)
   }
   if (!inherits(value, "error")) value

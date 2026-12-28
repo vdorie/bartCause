@@ -1009,10 +1009,10 @@ namesAssigned <- function(e) {
 ## newdata given the columns that a fit read in place of expressions whose values
 ## an 'na.action' returned, each the value there of the expression 'read' has,
 ## which finds what is no column where the fit did, as that of a formula does.
-withReadColumns <- function(x, read) {
+withReadColumns <- function(x, read, areNeeded = FALSE) {
   for (name in setdiff(names(read), names(x))) {
     of <- read[[name]]
-    value <- evalOnNewRows(of[[2L]], x, environment(of))
+    value <- evalOnNewRows(of[[2L]], x, environment(of), areNeeded)
     if (NROW(value) == nrow(x) && !is.function(value)) {
       x[[name]] <- value
     } else if (length(value) == 1L && is.atomic(value)) {
