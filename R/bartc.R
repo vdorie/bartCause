@@ -195,10 +195,16 @@ bartc <- function(
   ## predict to code newdata by
   treatmentVars <- treatmentVariables(matchedCall[["treatment"]])
   codedTreatment <- treatmentCodedInData(matchedCall, callingEnv)
+  ## stan4bart fits a parametric part or a varying intercept
+  stan4bartRoute <- method.rsp[1L] %not_in%
+    "bcf" &&
+    (!is.null(matchedCall[["parametric"]]) ||
+      (!is.null(matchedCall[["group.by"]]) && isTRUE(use.ranef)))
   treated <- withTreatedTerms(
     matchedCall,
     callingEnv,
     codedTreatment,
+    stan4bartRoute,
     list(
       args.rsp = if (!isListCall(matchedCall[["args.rsp"]])) args.rsp,
       args.trt = if (!isListCall(matchedCall[["args.trt"]])) args.trt
@@ -241,11 +247,7 @@ bartc <- function(
 
   ## a response of categories is refused before anything is fit, but at two
   ## under family = "ordinal", which is fit as the probit model it is there;
-  ## stan4bart, which fits a parametric part or a varying intercept, reads a
-  ## two-category response only as 0/1
-  stan4bartRoute <- method.rsp != "bcf" &&
-    (!is.null(matchedCall[["parametric"]]) ||
-      (!is.null(matchedCall[["group.by"]]) && isTRUE(use.ranef)))
+  ## stan4bart reads a two-category response only as 0/1
   if (!stan4bartRoute) {
     refuseOffsetNames(names(matchedCall), taken = NULL)
   }

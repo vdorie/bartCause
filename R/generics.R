@@ -362,9 +362,10 @@ predict.bartcFit <-
     }
 
     ## the terms of a treatment model that read the treatment are at the one that
-    ## a row got
+    ## a row got; without a model the refusal below says so
     if (
       (type == "p.score" || p.scoreAsCovariate) &&
+        object$method.trt %not_in% c("given", "none") &&
         length(object[["treated"]]$read$args.trt) > 0L
     ) {
       z <- x.new[[object$name.trt]]
@@ -466,12 +467,13 @@ predict.bartcFit <-
     }
     ## the arguments of predict with the response model's offset on the new rows,
     ## each at its treatment in 'z', or all at the one that 'z' is
-    withNewOffset <- function(predictArgs, z) {
+    withNewOffset <- function(predictArgs, z, isOwn = FALSE) {
       predictArgs[["offset"]] <- offsetOnNewRows(
         object$offsets$rsp,
         predictArgs[[2L]],
         z,
-        offset
+        offset,
+        isOwn
       )
       predictArgs
     }
@@ -682,7 +684,7 @@ predict.bartcFit <-
       }
 
       z <- as.numeric(x.new[[object$name.trt]])
-      predictArgs <- withNewOffset(predictArgs, z)
+      predictArgs <- withNewOffset(predictArgs, z, isOwn = TRUE)
       predictArgs[[2L]] <- atTreatment(predictArgs[[2L]], z, isOwn = TRUE)
       mu <- responseDraws(do.call("predict", predictArgs))
 

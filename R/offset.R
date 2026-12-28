@@ -152,7 +152,8 @@ readsTerm <- function(expr, term) {
 ## 'arm' is 0 or 1 for each row, NA for one with neither. 'variables' are the
 ## values, untreated and treated, of each variable that the treatment sets:
 ## itself, or those it is written with that have one value in each arm, as the z
-## of z == 1 has. Each is the caller's own, with its class and its levels.
+## of z == 1 has. Each is the caller's own, with its class and its levels. 'madeOf'
+## are the names of all that it is written with.
 treatmentToSet <- function(expr, z, rows, data, env) {
   if (!is.language(expr)) {
     return(NULL)
@@ -168,11 +169,11 @@ treatmentToSet <- function(expr, z, rows, data, env) {
     return(NULL)
   }
   arm <- match(z, values) - 1L
+  madeOf <- union(all.vars(expr), columnsMadeOf(expr, data, env))
   variables <- if (is.symbol(expr)) {
     structure(list(values), names = as.character(expr))
   } else {
-    names <- union(all.vars(expr), columnsMadeOf(expr, data, env))
-    lapply(structure(names, names = names), function(name) {
+    lapply(structure(madeOf, names = madeOf), function(name) {
       x <- valueOnRows(as.name(name), data, env, length(z))
       if (is.atomic(x) && is.null(dim(x)) && length(x) == length(z)) {
         both <- x[rows][match(0:1, arm[rows])]
@@ -187,14 +188,17 @@ treatmentToSet <- function(expr, z, rows, data, env) {
     z = z,
     values = values,
     arm = arm,
+    rows = rows,
+    madeOf = madeOf,
     variables = Filter(Negate(is.null), variables)
   )
 }
 
 ## 'expr' evaluated in 'data' and then 'env' with each row at the treatment that
-## 'arm' has for it, 0 or 1; one with neither keeps what it has
-evalAtTreatment <- function(expr, treatment, arm, data, env) {
-  data <- as.list(data)
+## 'arm' has for it, 0 or 1; one with neither keeps what it has. So does every row
+## for the variables and the parts of the 'treatment' that are named in 'own'.
+evalAtTreatment <- function(expr, treatment, arm, data, env, own = NULL) {
+  given <- data <- as.list(data)
   values <- treatment$variables
   if (is.call(treatment$expr)) {
     name <- ".treatment"
@@ -203,7 +207,14 @@ evalAtTreatment <- function(expr, treatment, arm, data, env) {
     values[[name]] <- treatment$values
     data[[name]] <- treatment$z
   }
-  for (name in names(values)) {
+  for (name in names(treatment$parts)) {
+    part <- treatment$parts[[name]]
+    values[[name]] <- part$values
+    if (anyNA(arm) || name %in% own) {
+      data[[name]] <- eval(part$expr, given, env)
+    }
+  }
+  for (name in setdiff(names(values), own)) {
     x <- values[[name]][arm + 1]
     was <- data[[name]]
     if (anyNA(arm) && length(was) == length(arm)) {
@@ -212,6 +223,151 @@ evalAtTreatment <- function(expr, treatment, arm, data, env) {
     data[[name]] <- x
   }
   eval(expr, data, env)
+}
+
+## The parts of 'expr' that say the 'treatment' in other words, as arm != "t" does
+## of arm == "t": each is made of what the treatment is and has one value in each
+## arm of the rows modeled. 'expr' is returned with a name for each, and the
+## 'treatment' with their expressions and values, untreated and treated, as its
+## 'parts'. A call without a value for each row, as mean(x[arm == "c"]) is, is a
+## number of the data and is left as it is.
+withPartsSet <- function(expr, treatment, data, env) {
+  arm <- treatment$arm
+  rows <- treatment$rows
+  parts <- list()
+  ## a list, so that what 'e' assigns is not the caller's
+  valueOf <- function(e) valueIfAny(eval(e, as.list(data), env))
+  named <- mapTerms(expr, function(e, hidden, mode) {
+    read <- intersect(all.vars(e), treatment$madeOf)
+    if (length(read) == 0L) {
+      return(e)
+    }
+    if (mode != "any" || !is.call(e)) {
+      return(NULL)
+    }
+    if (isSameTerm(e, treatment$expr) && !any(read %in% hidden)) {
+      return(as.name(".treatment"))
+    }
+    isMade <- all(all.vars(e) %in% setdiff(treatment$madeOf, hidden))
+    if (!isMade && identical(e, expr)) {
+      return(NULL)
+    }
+    value <- valueOf(e)
+    if (is.atomic(value) && !is.null(value) && NROW(value) != length(arm)) {
+      return(e)
+    }
+    if (!isMade || !is.atomic(value) || !is.null(dim(value))) {
+      return(NULL)
+    }
+    both <- value[rows][match(0:1, arm[rows])]
+    isPart <- !anyNA(both) &&
+      identical(match(value[rows], both) - 1L, arm[rows]) &&
+      !readsOtherRows(treatment, function(arm) {
+        valueIfAny(evalAtTreatment(e, treatment, arm, data, env))
+      })
+    if (!isPart) {
+      return(NULL)
+    }
+    known <- Filter(function(part) identical(part$expr, e), parts)
+    name <- c(names(known), paste0(".part", length(parts) + 1L))[1L]
+    names(both) <- NULL
+    parts[[name]] <<- list(expr = e, values = both)
+    as.name(name)
+  })
+  set <- list(expr = named, treatment = treatment)
+  set$treatment$parts <- parts
+  ## with(x, arm != "t") can read another arm
+  isSame <- length(parts) > 0L &&
+    sameOnRows(
+      as.vector(valueOf(expr)),
+      as.vector(valueIfAny(evalAtTreatment(
+        named,
+        set$treatment,
+        arm,
+        data,
+        env
+      )))
+    )
+  if (isSame) set else list(expr = expr, treatment = treatment)
+}
+
+## The value of 'expr' without its warnings and the random numbers that it draws,
+## NULL where it is an error
+valueIfAny <- function(expr) {
+  withSeedKept(tryCatch(suppressWarnings(expr), error = function(e) NULL))
+}
+
+## 'e', a term or an offset written as 'text', as it is evaluated at either
+## treatment: its 'expr' and 'treatment' with the parts set (withPartsSet), and
+## its value at the one that a row did not get, 'other', as 'checked' returns it,
+## which stops for one that is no value. A part that leaves a row without one is
+## of what each arm has by itself, as in ifelse(arm != "t", x.c, x.t), where x.t
+## was measured in the treated alone: then it is what the row has.
+atBothTreatments <- function(e, text, treatment, data, env, checked) {
+  refuse <- function(e) {
+    stop(
+      "'",
+      text,
+      "' has no value at the treatment that a row did not get: ",
+      conditionMessage(e),
+      call. = FALSE
+    )
+  }
+  evaluate <- function(set) {
+    valueAt <- function(arm) {
+      evalAtTreatment(set$expr, set$treatment, arm, data, env)
+    }
+    set$other <- tryCatch(
+      checked(withSeedKept(suppressWarnings(
+        tryCatch(valueAt(1L - treatment$arm), error = refuse)
+      ))),
+      error = identity
+    )
+    set
+  }
+  result <- evaluate(withPartsSet(e, treatment, data, env))
+  if (!inherits(result$other, "error")) {
+    return(result)
+  }
+  if (length(result$treatment$parts) > 0L) {
+    asGiven <- evaluate(list(expr = e, treatment = treatment))
+    if (!inherits(asGiven$other, "error")) {
+      warning(
+        "'",
+        text,
+        "' keeps the value that each row has: some rows have none at the ",
+        "treatment that they did not get",
+        call. = FALSE
+      )
+      return(asGiven)
+    }
+  }
+  stop(conditionMessage(result$other), call. = FALSE)
+}
+
+## The variables and the parts of a 'treatment' that rows 'x' at their own
+## treatment have by themselves: a variable with a value that it was not fit
+## with, and a part that reads such a one, or one with several values in an arm.
+## A factor that is the treatment itself is in 'x' as 0 and 1.
+ownOnNewRows <- function(treatment, x) {
+  known <- if (is.call(treatment$expr)) {
+    treatment$variables
+  } else {
+    Filter(Negate(is.factor), treatment$variables)
+  }
+  unseen <- Filter(
+    function(name) !all(x[[name]] %in% c(known[[name]], NA)),
+    intersect(names(known), names(x))
+  )
+  several <- setdiff(names(x), names(treatment$variables))
+  parts <- Filter(
+    function(name) {
+      read <- all.vars(treatment$parts[[name]]$expr)
+      all(read %in% names(x)) && any(read %in% c(unseen, several))
+    },
+    names(treatment$parts)
+  )
+  c(unseen, parts)
 }
 
 ## Whether a value read of the treatment of the rows, 'valueAt' of the 'arm' of
@@ -237,21 +393,14 @@ needsBothArms <- function(valueAt, arm, is) {
 ## function of the treatments of rows and of the rows. One that needs both
 ## treatments among the rows is evaluated with every other row at the other one,
 ## and then the other way around, so that what it reads of all the rows it reads
-## of the new ones once. NULL where a row by itself does not say what it is.
+## of the new ones once. NULL for one row, which does not say what it is.
 onNewRows <- function(valueAt, arm, newdata, needsBoth) {
   if (!isTRUE(needsBoth) || anyNA(arm)) {
     return(valueAt(arm, newdata))
   }
   n <- nrow(newdata)
   if (n == 1L) {
-    copies <- lapply(c(2L, 4L), function(k) {
-      valueAt(rep_len(0:1, k), newdata[rep_len(1L, k), , drop = FALSE])
-    })
-    at <- lapply(copies, function(x) rowsOfValue(x, NROW(x), arm + 1L))
-    last <- rowsOfValue(copies[[2L]], NROW(copies[[2L]]), arm + 3L)
-    isOne <- sameOnRows(as.vector(at[[1L]]), as.vector(at[[2L]])) &&
-      sameOnRows(as.vector(at[[1L]]), as.vector(last))
-    return(if (isOne) at[[1L]])
+    return(NULL)
   }
   first <- rep_len(0:1, n)
   parts <- lapply(list(first, 1L - first), valueAt, newdata)
@@ -280,8 +429,8 @@ onNewRows <- function(valueAt, arm, newdata, needsBoth) {
 
 ## An offset at the treatment each of the 'n' rows got, 'is', and at the 'other'
 ## one, checked on the rows modeled, 'rows'. 'treatment' is kept where it is
-## written with the treatment or has another value there, as get("z") does. NULL
-## where it is NULL.
+## written with the treatment or has another value there, as get("z") does, and
+## 'expr' is what is evaluated at it (atBothTreatments). NULL where it is NULL.
 offsetAtBoth <- function(
   expr,
   label,
@@ -306,18 +455,24 @@ offsetAtBoth <- function(
     return(NULL)
   }
   if (is.null(treatment)) {
-    return(list(is = is, other = is))
+    return(list(is = is, other = is, expr = expr))
   }
-  valueAt <- function(arm) evalAtTreatment(expr, treatment, arm, data, env)
   ## what it draws is the row's at both treatments, and what it says is said once
   after <- .GlobalEnv[[".Random.seed"]]
   restoreSeed(seed)
-  capture.output(suppressMessages(suppressWarnings(
-    other <- valueAt(1L - treatment$arm)
-  )))
+  capture.output(suppressMessages(
+    set <- atBothTreatments(expr, text, treatment, data, env, function(other) {
+      check(other, " at the treatment a row did not get")
+    })
+  ))
   restoreSeed(after)
-  other <- check(other, " at the treatment a row did not get")
-  isRead <- readsTerm(expr, treatment$expr) || !identical(is, other)
+  other <- set$other
+  isRead <- length(set$treatment$parts) > 0L ||
+    readsTerm(expr, treatment$expr) ||
+    !identical(is, other)
+  expr <- set$expr
+  treatment <- set$treatment
+  valueAt <- function(arm) evalAtTreatment(expr, treatment, arm, data, env)
   if (isRead) {
     onEach <- function(arm) {
       parts <- asParts(withSeedKept(valueAt(arm)))
@@ -335,7 +490,12 @@ offsetAtBoth <- function(
       refuseOtherRows(text, treatmentAsNumber(treatment))
     }
   }
-  list(is = is, other = other, treatment = if (isRead) treatment)
+  list(
+    is = is,
+    other = other,
+    expr = expr,
+    treatment = if (isRead) treatment
+  )
 }
 
 ## A value for each of 'n' rows given as an array: a matrix of one column, which
@@ -509,7 +669,7 @@ resolveOffset <- function(
   }
   result <- found[[which(isGiven)]]
   result$record <- withSeedKept(offsetRecord(
-    given[[which(isGiven)]],
+    result$expr,
     result$treatment,
     c(names(data), columns),
     env,
@@ -534,6 +694,9 @@ offsetRecord <- function(expr, treatment, columns, env, n, data) {
     name <- as.name(".treatment")
     expr <- swapTerms(expr, list(list(from = treatment$expr, to = name)))
     data[[as.character(name)]] <- treatment$z
+    for (part in names(treatment$parts)) {
+      data[[part]] <- treatment$parts[[part]]$values[treatment$arm + 1L]
+    }
   }
   read <- readOnNewRows(expr, data, env)
   if (is.null(read)) {
@@ -548,7 +711,9 @@ offsetRecord <- function(expr, treatment, columns, env, n, data) {
   }
   list(
     expr = read$expr,
-    treatment = treatment[c("expr", "values", "variables", "needsBoth")],
+    treatment = treatment[
+      c("expr", "values", "variables", "parts", "needsBoth")
+    ],
     columns = columns,
     isBeside = length(beside) > 0L,
     env = read$env
@@ -699,9 +864,16 @@ asParts <- function(offset) {
 
 ## A model's offset on the rows of newdata: that of its 'record', NULL for a fit
 ## without one, evaluated there at the treatment 'z', 0 or 1, and what predict
-## was 'given' added to it. What was given is used alone where the fit's has no
-## value there, and it stops where nothing was given.
-offsetOnNewRows <- function(record, newdata, z = NULL, given = NULL) {
+## was 'given' added to it. With 'isOwn' that is the treatment that a row has.
+## What was given is used alone where the fit's has no value there, and it stops
+## where nothing was given.
+offsetOnNewRows <- function(
+  record,
+  newdata,
+  z = NULL,
+  given = NULL,
+  isOwn = FALSE
+) {
   if (is.null(record) && is.null(given)) {
     return(NULL)
   }
@@ -714,8 +886,9 @@ offsetOnNewRows <- function(record, newdata, z = NULL, given = NULL) {
       if (is.null(treatment)) {
         eval(record$expr, newdata, record$env)
       } else {
+        own <- if (isOwn) ownOnNewRows(treatment, newdata)
         valueAt <- function(arm, rows) {
-          evalAtTreatment(record$expr, treatment, arm, rows, record$env)
+          evalAtTreatment(record$expr, treatment, arm, rows, record$env, own)
         }
         onNewRows(valueAt, rep_len(z, n), newdata, treatment$needsBoth)
       },

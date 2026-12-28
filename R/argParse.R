@@ -416,6 +416,17 @@ asWritten <- function(e, generated) {
   do.call(substitute, list(e, lapply(generated, `[[`, "expr")))
 }
 
+## 'e', an equation, without its groups' terms
+withoutGroups <- function(e) {
+  if (isBar(e) || !is.null(barWithin(e))) {
+    return(1)
+  }
+  for (i in if (isFormulaOperator(e)) seq_along(e)[-1L]) {
+    e[[i]] <- withoutGroups(e[[i]])
+  }
+  e
+}
+
 ## Whether 'e', an equation, has a group's term
 hasBarTerm <- function(e) {
   isBar(e) ||
@@ -877,10 +888,7 @@ changesWithTreatment <- function(e, treatment, data, env) {
     return(FALSE)
   }
   value <- lapply(list(treatment$arm, 1L - treatment$arm), function(arm) {
-    withSeedKept(tryCatch(
-      suppressWarnings(evalAtTreatment(e, treatment, arm, data, env)),
-      error = function(e) NULL
-    ))
+    valueIfAny(evalAtTreatment(e, treatment, arm, data, env))
   })
   !sameOnRows(value[[1L]], value[[2L]])
 }
@@ -895,12 +903,12 @@ refuseTreatmentOfOthers <- function(e, treatment, data, from, text) {
     return(invisible(NULL))
   }
   valueAt <- function(arm) {
-    withSeedKept(tryCatch(
-      suppressWarnings(evalAtTreatment(e, treatment, arm, data, from)),
-      error = function(e) NULL
-    ))
+    valueIfAny(evalAtTreatment(e, treatment, arm, data, from))
   }
   e <- stats::makepredictcall(valueAt(treatment$arm), e)
+  set <- withPartsSet(e, treatment, data, from)
+  e <- set$expr
+  treatment <- set$treatment
   if (readsOtherRows(treatment, valueAt)) {
     centered <- treatmentAsNumber(treatment)
     advice <- paste0(
@@ -1165,10 +1173,7 @@ termsOf <- function(expr) {
 
 ## The value of 'expr' on the 'n' rows of 'data', NULL where it has none
 valueOnRows <- function(expr, data, env, n) {
-  value <- withSeedKept(tryCatch(
-    suppressWarnings(eval(expr, data, env)),
-    error = function(e) NULL
-  ))
+  value <- valueIfAny(eval(expr, data, env))
   if (is.list(value)) lapply(value, rowValues, n) else rowValues(value, n)
 }
 

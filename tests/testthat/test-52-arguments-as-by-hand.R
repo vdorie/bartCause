@@ -2755,8 +2755,17 @@ test_that("a term that needs both treatments among the rows has them in newdata"
     fit <- handFit(form)
     for (type in c("icate", "mu")) {
       own <- unname(extract(fit, if (type == "mu") "mu.obs" else type))
-      ## several rows, one, and those of one treatment
-      for (rows in list(1:10, 4L, c(2L, 4L, 6L))) {
+      ## several rows, those of one treatment, and one where that says what a
+      ## term is
+      isOfRows <- "interaction" %in% all.names(form)
+      if (isOfRows) {
+        expect_error(
+          predict(fit, handData[4L, ], type = type),
+          "it reads all of the rows, and there is one; give newdata more rows",
+          fixed = TRUE
+        )
+      }
+      for (rows in c(list(1:10, c(2L, 4L, 6L)), if (!isOfRows) 4L)) {
         expect_equal(
           unname(predict(fit, handData[rows, ], type = type)),
           own[, rows, drop = FALSE],
@@ -2765,4 +2774,251 @@ test_that("a term that needs both treatments among the rows has them in newdata"
       }
     }
   }
+})
+
+test_that("a part of a term that says the treatment in other words follows it", {
+  data <- transform(handData, l = z == 1)
+  data$arm <- ifelse(data$l, "t", ifelse(data$x2 > 0, "p", "q"))
+  data$dose <- ifelse(data$l, ifelse(data$x2 > 0, 6, 10), 0)
+  data$h <- data$l * data$x1
+  new <- data[1:7, ]
+  new$x1 <- new$x1 + 0.1
+  new$h <- new$l * new$x1
+  drawsOf <- function(expr) {
+    expr$method.trt <- "none"
+    expr$keepTrees <- TRUE
+    fit <- handFit(expr)
+    c(
+      handDraws(fit),
+      lapply(c("mu", "icate"), function(type) {
+        whole <- unname(predict(fit, new, type = type))
+        one <- unname(predict(fit, new[3L, ], type = type))
+        expect_equal(one, whole[, 3L, drop = FALSE], info = deparse1(expr))
+        as.vector(whole)
+      })
+    )
+  }
+  ofTerms <- drawsOf(quote(bartc(y, l, x2 + I(l * x1), data = data)))
+  for (form in alist(
+    bartc(y, arm == "t", x2 + ifelse(arm != "t", 0, x1), data = data),
+    bartc(y, arm == "t", x2 + ifelse(arm %in% c("p", "q"), 0, x1), data = data),
+    bartc(
+      y,
+      factor(ifelse(arm == "t", "t", "c")),
+      x2 + I((arm == "t") * x1),
+      data = data
+    ),
+    bartc(y, dose > 0, x2 + ifelse(dose == 0, 0, x1), data = data),
+    bartc(y, dose > 0, x2 + ifelse(dose >= 6, x1, 0), data = data),
+    bartc(y, dose > 0, x2 + I(pmin(dose, 1) * x1), data = data),
+    bartc(y, z, x2 + I((z - min(z)) * x1), data = data)
+  )) {
+    expect_equal(drawsOf(form), ofTerms, info = deparse1(form))
+  }
+  ofOffset <- drawsOf(quote(
+    bartc(y, l, x1, data = data, offset.rsp = 2 * l * x1)
+  ))
+  for (form in alist(
+    bartc(
+      y,
+      arm == "t",
+      x1,
+      data = data,
+      offset.rsp = 2 * (arm != "p" & arm != "q") * x1
+    ),
+    bartc(y, dose > 0, x1, data = data, offset.rsp = (dose != 0) * 2 * x1)
+  )) {
+    expect_equal(drawsOf(form), ofOffset, info = deparse1(form))
+  }
+  bcfOf <- function(treatment, offset) {
+    handDraws(handFit(bquote(
+      bcf(y ~ x1, data, treatment = .(treatment), offset = .(offset))
+    )))
+  }
+  expect_equal(
+    bcfOf(quote(as.numeric(arm == "t")), quote(ifelse(arm != "t", 0, x1))),
+    bcfOf(quote(z), quote(z * x1))
+  )
+
+  ## a dose that no row of the fit has is what the row has
+  unseen <- new
+  unseen$dose[unseen$l] <- 3
+  unseen$h <- ifelse(unseen$dose >= 6, unseen$x1, 0)
+  on <- function(expr, new) {
+    expr$method.trt <- "none"
+    expr$keepTrees <- TRUE
+    fit <- handFit(expr)
+    list(
+      as.vector(predict(fit, new, type = "mu")),
+      as.vector(predict(fit, new, type = "mu.1"))
+    )
+  }
+  inWords <- on(
+    quote(bartc(y, dose > 0, x2 + ifelse(dose >= 6, x1, 0), data = data)),
+    unseen
+  )
+  byHand <- quote(bartc(y, l, x2 + h, data = data))
+  expect_equal(inWords[[1L]], on(byHand, unseen)[[1L]])
+  unseen$h <- unseen$x1
+  expect_equal(inWords[[2L]], on(byHand, unseen)[[2L]])
+  data$ten <- 10 * data$l
+  unseen$ten <- 7 * unseen$l
+  scaled <- on(
+    quote(bartc(y, ten > 5, x1, data = data, offset.rsp = 0.2 * ten)),
+    unseen
+  )
+  expect_equal(
+    scaled[[1L]],
+    on(quote(bartc(y, l, x1, data = data, offset.rsp = 2 * l)), unseen)[[1L]] -
+      rep(ifelse(unseen$l, 0.6, 0), each = 6L)
+  )
+  expect_error(
+    on(quote(bartc(y, ten > 5, x2 + I(ten * x1), data = data)), unseen),
+    "newdata's 'ten' holds values other than those it was fit with, '0' and '10'",
+    fixed = TRUE
+  )
+
+  ## what is a row's own stays: a column with several values in an arm, a number
+  ## of the data, and a measurement that each arm has by itself
+  data$xt <- ifelse(data$l, data$x1, NA)
+  data$xc <- ifelse(data$l, NA, data$x1)
+  data$scaled <- data$dose * data$x1
+  data$centered <- data$x1 - mean(data$x1[!data$l])
+  expect_by_hand(
+    quote(bartc(y, dose > 0, x2 + I(dose * x1), data = data)),
+    quote(bartc(y, l, x2 + scaled, data = data))
+  )
+  expect_by_hand(
+    quote(bartc(y, dose > 0, x2 + I(x1 - mean(x1[dose == 0])), data = data)),
+    quote(bartc(y, l, x2 + centered, data = data))
+  )
+  keeps <- "keeps the value that each row has: some rows have none at the treatment"
+  for (form in alist(
+    bartc(y, arm == "t", x2 + ifelse(arm != "t", xc, xt), data = data),
+    bartc(
+      y,
+      arm == "t",
+      x2,
+      data = data,
+      offset.rsp = ifelse(arm != "t", xc, xt)
+    )
+  )) {
+    expect_warning(
+      eval(as.call(c(as.list(form), n.samples = 2L, n.burn = 1L, seed = 1L))),
+      keeps,
+      fixed = TRUE
+    )
+    byHand <- if (is.null(form$offset.rsp)) {
+      quote(bartc(y, l, x2 + x1, data = data))
+    } else {
+      quote(bartc(y, l, x2, data = data, offset.rsp = x1))
+    }
+    expect_by_hand(form, byHand)
+  }
+  expect_error(
+    handFit(quote(bartc(y, dose > 0, x2 + ave(x1, dose == 0), data = data))),
+    "'ave(x1, dose == 0)' cannot be worked out at the other treatment",
+    fixed = TRUE
+  )
+})
+
+test_that("a term without a value at the treatment that a row did not get stops", {
+  data <- handData
+  data$xt <- ifelse(data$z == 1, data$x1, NA)
+  data$xp <- ifelse(data$z == 1, abs(data$x1) + 0.1, -1)
+  data$gt <- replace(data$xt, which(data$z == 1)[1:2], NA)
+  stops <- function(call, says) {
+    expect_error(handFit(call), says, fixed = TRUE)
+  }
+  says <- paste0(
+    "' has no value at the treatment that a row did not get, in rows 1, 3, 5, 7, 9 ",
+    "and 25 more; change the data there, or leave those rows out with subset"
+  )
+  stops(
+    quote(bartc(y, z, x2 + ifelse(z == 1, xt, 0), data = data)),
+    paste0("'ifelse(z == 1, xt, 0)", says)
+  )
+  stops(
+    quote(bartc(y, z, x2, data = data, offset.rsp = ifelse(z == 1, xt, 0))),
+    "'offset.rsp' at the treatment a row did not get is missing at rows 1, 3, 5"
+  )
+  ## trees have a side for a missing value where the rows of the fit have one
+  data$h <- ifelse(data$z == 1, data$gt, 0)
+  fit <- handFit(quote(
+    bartc(y, z, x2 + ifelse(z == 1, gt, 0), data = data, method.trt = "none")
+  ))
+  byHand <- handFit(quote(
+    bartc(y, z, x2 + h, data = data, method.trt = "none", keepTrees = TRUE)
+  ))
+  other <- transform(data, h = ifelse(z == 1, 0, gt), z = 1 - z)
+  expect_equal(extract(fit, "mu.obs"), extract(byHand, "mu.obs"))
+  expect_equal(
+    as.vector(extract(fit, "mu.cf")),
+    as.vector(predict(byHand, other, type = "mu"))
+  )
+
+  skip_if_not_installed("lme4")
+  skip_if_not_installed("stan4bart")
+  for (term in alist(ifelse(z == 1, xt, 0), log(z * xp + (1 - z)))) {
+    stops(
+      bquote(bartc(y, z, x2, parametric = .(term), data = data)),
+      paste0("'", deparse1(term), says)
+    )
+  }
+  ## a group with one arm says nothing of the other
+  data$g <- factor(data$g)
+  for (form in alist(
+    bartc(y, z, x2, parametric = interaction(z, g), data = data),
+    bartc(y, z, x2 + interaction(z, g), parametric = x1, data = data)
+  )) {
+    stops(
+      form,
+      paste0(
+        "'interaction(z, g)' cannot be worked out at the other treatment: it has ",
+        "values there that no row of the fit has, '1.1', '0.2', '1.3', '0.4'"
+      )
+    )
+  }
+  ## its intercept is drawn for a new group
+  expect_by_hand(
+    quote(bartc(
+      y,
+      z,
+      x2,
+      parametric = (1 | interaction(z, g, lex.order = TRUE)),
+      data = data
+    )),
+    quote(bartc(y, z, x2, parametric = (1 | z:g), data = data))
+  )
+})
+
+test_that("a fit keeps no more of its caller than its terms read", {
+  fitBeside <- function() {
+    big <- runif(5e5)
+    handFit(quote(bartc(
+      y,
+      z,
+      x2 + I(z * x1),
+      data = handData,
+      method.trt = "none",
+      keepCall = FALSE
+    )))
+  }
+  expect_lt(length(serialize(fitBeside(), NULL)), 2e6)
+})
+
+test_that("a propensity score that no model has is refused as that", {
+  fit <- handFit(quote(bartc(
+    y,
+    z,
+    x2 + I(z * x1),
+    data = handData,
+    method.trt = "none",
+    keepTrees = TRUE
+  )))
+  expect_error(
+    predict(fit, handData[c("x1", "x2")], type = "p.score"),
+    "predict(type = 'p.score', ...) requires method.trt to specify a model",
+    fixed = TRUE
+  )
 })

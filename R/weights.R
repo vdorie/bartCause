@@ -448,12 +448,13 @@ treatmentCodedInData <- function(matchedCall, env) {
 ## caller's own variables, with their types and their levels. 'coded' is what
 ## treatmentCodedInData has of the call, and what else reads a factor that is
 ## coded in its place, as a group can, is worked out before that. 'args' are the
-## lists of arguments that were given by value.
+## lists of arguments that were given by value. A fit of the 'stan4bartRoute'
+## stops for a label that it has no row of.
 ##
 ## 'other' has the columns with each row at the treatment it did not get, 'columns'
 ## the names that the data gained, and 'read', by the name of each model's list,
 ## what predict needs to work the model's columns out on new rows.
-withTreatedTerms <- function(call, env, coded, args, seed) {
+withTreatedTerms <- function(call, env, coded, stan4bartRoute, args, seed) {
   result <- if (is.null(coded)) {
     list(call = call, env = env)
   } else {
@@ -465,11 +466,9 @@ withTreatedTerms <- function(call, env, coded, args, seed) {
     return(result)
   }
   treatment <- treatmentOfCall(call, data, env)
-  rows <- treatmentAndRows(call, env)$rows
-  if (is.null(treatment) || anyNA(treatment$arm[rows])) {
+  if (is.null(treatment) || anyNA(treatment$arm[treatment$rows])) {
     return(result)
   }
-  n <- nrow(data)
   if (!is.null(seed)) {
     around <- .GlobalEnv[[".Random.seed"]]
     on.exit(restoreSeed(around))
@@ -478,168 +477,288 @@ withTreatedTerms <- function(call, env, coded, args, seed) {
   newData <- eval(result$call[["data"]], result$env)
   generated <- get0("generated names", env)
   written <- function(e) deparse1(asWritten(e, generated))
-  freeName <- function(name) {
-    while (name %in% names(newData)) {
+  freeName <- function(name, taken) {
+    while (name %in% taken) {
       name <- paste0(name, ".")
     }
     name
   }
 
-  found <- other <- list()
-  ## the column that is read in the place of the term 'e', NULL where it stays
-  columnOf <- function(e) {
-    known <- Filter(function(of) identical(of$term, e), found)
-    if (length(known) > 0L) {
-      return(as.name(names(known)))
-    }
-    isVariable <- is.symbol(e) &&
-      as.character(e) %in% names(treatment$variables)
-    if (isSameTerm(e, treatment$expr) || !is.call(e) && !isVariable) {
-      return(NULL)
-    }
-    refuseFactorAsNumber(e, written(e), treatment, data, env, rows)
-    warned <- list()
-    before <- .GlobalEnv[[".Random.seed"]]
-    value <- withCallingHandlers(
-      tryCatch(eval(e, data, env), error = function(e) NULL),
-      warning = function(w) {
-        warned[[length(warned) + 1L]] <<- w
-        invokeRestart("muffleWarning")
-      }
-    )
-    after <- .GlobalEnv[[".Random.seed"]]
-    restoreSeed(before)
-    if (!is.atomic(value) || NROW(value) != n) {
-      return(NULL)
-    }
-    kept <- stats::makepredictcall(value, e)
-    valueAt <- function(arm) evalAtTreatment(kept, treatment, arm, data, env)
-    ## what it draws is the row's at both treatments
-    otherwise <- withSeedKept(tryCatch(
-      suppressWarnings(valueAt(1L - treatment$arm)),
-      error = identity
-    ))
-    parts <- c(
-      list(treatment$expr),
-      lapply(names(treatment$variables), as.name)
-    )
-    isTreated <- any(vapply(parts, readsTerm, NA, expr = e)) ||
-      !sameOnRows(as.vector(value), as.vector(otherwise))
-    if (!isTreated) {
-      return(NULL)
-    }
-    if (inherits(otherwise, "error")) {
-      stop(
-        "'",
-        written(e),
-        "' has no value at the treatment that a row did not get: ",
-        conditionMessage(otherwise),
-        call. = FALSE
-      )
-    }
-    lapply(warned, warning)
-    restoreSeed(after)
-    name <- if (isVariable) as.character(e) else freeName(written(e))
-    newData[[name]] <<- value
-    other[[name]] <<- otherwise
-    found[[name]] <<- list(
-      term = e,
-      expr = kept,
-      env = variableRoles(kept, data, env)$env,
-      columns = setdiff(
-        intersect(all.vars(e), names(data)),
-        c(names(treatment$variables), all.vars(treatment$expr))
-      ),
-      needsBoth = needsBothArms(valueAt, treatment$arm, value)
-    )
-    as.name(name)
+  ## the arguments of the call and those of each model's list
+  inCall <- Filter(function(name) isListCall(result$call[[name]]), names(args))
+  lists <- c(
+    list(call = result$call),
+    args[vapply(args, is.list, NA)],
+    as.list(result$call)[inCall]
+  )
+  equations <- lapply(lists, function(arguments) {
+    given <- list(arguments[["confounders"]], arguments[["parametric"]])
+    names(given) <- c("confounders", "parametric")
+    Filter(is.language, given)
+  })
+  termsIn <- function(equations) {
+    do.call(c, c(list(list()), lapply(unname(equations), termsOf)))
   }
-  isInPlace <- is.symbol(coded$given)
-  ofModels <- list()
-  inArguments <- function(arguments, label) {
-    for (argument in c("confounders", "parametric")) {
-      expr <- arguments[[argument]]
-      if (!is.language(expr)) {
-        next
-      }
-      swaps <- lapply(termsOf(expr), function(e) {
-        list(from = e, to = columnOf(e))
-      })
-      swaps <- Filter(function(swap) !is.null(swap$to), swaps)
-      ofModels[[label]][[argument]] <<- vapply(
-        swaps,
-        function(swap) as.character(swap$to),
-        ""
-      )
-      if (is.call(coded$given)) {
-        own <- list(from = coded$given, to = coded$call[["treatment"]])
-        swaps <- c(swaps, list(own))
-      }
-      arguments[[argument]] <- swapTerms(expr, swaps)
+  isAmong <- function(e, terms) any(vapply(terms, identical, NA, e))
+  terms <- termsIn(do.call(c, unname(equations)))
+  parametric <- Filter(Negate(is.null), lapply(equations, `[[`, "parametric"))
+  ofParametric <- termsIn(parametric)
+  ofFixed <- if (stan4bartRoute) {
+    termsIn(lapply(do.call(c, unname(equations)), withoutGroups))
+  }
+  columns <- lapply(terms[!duplicated(terms)], function(e) {
+    treatedColumn(
+      e,
+      written(e),
+      treatment,
+      data,
+      env,
+      isParametric = isAmong(e, ofParametric),
+      needsRow = isAmong(e, ofFixed)
+    )
+  })
+  columns <- Filter(Negate(is.null), columns)
+  for (i in seq_along(columns)) {
+    column <- columns[[i]]
+    ## a variable keeps its name, and is what the caller has
+    if (!is.symbol(column$term)) {
+      column$name <- freeName(column$name, names(newData))
+    }
+    newData[[column$name]] <- column$value
+    columns[[i]] <- column
+  }
+  names(columns) <- vapply(columns, `[[`, "", "name")
+
+  swaps <- lapply(columns, function(column) {
+    list(from = column$term, to = as.name(column$name))
+  })
+  if (is.call(coded$given)) {
+    swaps <- c(
+      swaps,
+      list(list(from = coded$given, to = coded$call[["treatment"]]))
+    )
+  }
+  for (label in names(lists)) {
+    for (argument in names(equations[[label]])) {
+      expr <- lists[[label]][[argument]]
+      lists[[label]][[argument]] <- swapTerms(expr, swaps)
     }
     observed <- c("response", "subset", "group.by", "weights", "weights.rsp")
-    for (argument in if (isInPlace) observed) {
-      expr <- arguments[[argument]]
-      if (!is.call(expr)) {
+    for (argument in if (is.symbol(coded$given)) observed) {
+      expr <- lists[[label]][[argument]]
+      value <- if (is.call(expr)) {
+        valueBeforeCoding(expr, written(expr), treatment, data, env, newData)
+      }
+      if (is.null(value)) {
         next
       }
-      valueIn <- function(data) {
-        withSeedKept(tryCatch(
-          suppressWarnings(eval(expr, data, env)),
-          error = function(e) NULL
-        ))
-      }
-      value <- valueIn(data)
-      asCoded <- data
-      asCoded[[as.character(coded$given)]] <-
-        newData[[as.character(coded$given)]]
-      if (identical(value, valueIn(asCoded))) {
-        next
-      }
-      text <- written(expr)
-      refuseFactorAsNumber(expr, text, treatment, data, env, rows)
-      name <- freeName(text)
-      if (NROW(value) == n) {
-        newData[[name]] <<- value
+      name <- freeName(written(expr), names(newData))
+      if (NROW(value) == nrow(data)) {
+        newData[[name]] <- value
       } else {
         result$env[[name]] <- value
       }
-      arguments[[argument]] <- as.name(name)
-    }
-    arguments
-  }
-  result$call <- inArguments(result$call, "call")
-  for (name in names(args)) {
-    if (isListCall(result$call[[name]])) {
-      result$call[[name]] <- inArguments(result$call[[name]], name)
-    } else if (is.list(args[[name]])) {
-      result$args[[name]] <- inArguments(args[[name]], name)
+      lists[[label]][[argument]] <- as.name(name)
     }
   }
-  if (length(names(newData)) == length(names(data)) && length(found) == 0L) {
+  result$call <- lists$call
+  for (name in setdiff(names(lists), "call")) {
+    if (name %in% inCall) {
+      result$call[[name]] <- lists[[name]]
+    } else {
+      result$args[[name]] <- lists[[name]]
+    }
+  }
+
+  if (length(names(newData)) == length(names(data)) && length(columns) == 0L) {
     return(result)
   }
   bound <- withValueBound(result$call, result$env, "data", newData)
   result[c("call", "env")] <- bound
   result$columns <- setdiff(names(newData), names(data))
-  result$other <- other
-  result$read <- lapply(
-    structure(names(args), names = names(args)),
-    function(name) {
-      ## an equation in a model's list is read in the place of the call's
-      own <- c(ofModels[[name]], ofModels$call)
-      found[unique(unlist(own[!duplicated(names(own))]))]
-    }
-  )
+  result$other <- lapply(columns, `[[`, "other")
+  result$read <- sapply(names(args), simplify = FALSE, function(name) {
+    ## an equation in a model's list is read in the place of the call's
+    own <- c(equations[[name]], equations$call)
+    own <- termsIn(own[!duplicated(names(own))])
+    isRead <- vapply(columns, function(of) isAmong(of$term, own), NA)
+    lapply(columns[isRead], `[[`, "read")
+  })
   result$treatment <- treatment[c("expr", "values", "variables")]
   result
+}
+
+## The column that is read in the place of 'e', a term of an equation written as
+## 'text', NULL where it does not read the 'treatment' and stays: its 'value' at
+## the treatment that each row got and the one at the 'other', and what predict
+## needs to 'read' it on new rows. What it draws is a row's at both. A term that
+## 'isParametric', of the 'parametric' equation, stops where it has no finite value
+## at the other treatment, and one that 'needsRow' for a label there that no row of
+## the fit has.
+treatedColumn <- function(
+  e,
+  text,
+  treatment,
+  data,
+  env,
+  isParametric,
+  needsRow
+) {
+  isVariable <- is.symbol(e) && as.character(e) %in% names(treatment$variables)
+  if (isSameTerm(e, treatment$expr) || !is.call(e) && !isVariable) {
+    return(NULL)
+  }
+  refuseFactorAsNumber(e, text, treatment, data, env, treatment$rows)
+  warned <- list()
+  before <- .GlobalEnv[[".Random.seed"]]
+  value <- withCallingHandlers(
+    tryCatch(eval(e, data, env), error = function(e) NULL),
+    warning = function(w) {
+      warned[[length(warned) + 1L]] <<- w
+      invokeRestart("muffleWarning")
+    }
+  )
+  after <- .GlobalEnv[[".Random.seed"]]
+  restoreSeed(before)
+  if (!is.atomic(value) || NROW(value) != nrow(data)) {
+    return(NULL)
+  }
+  set <- atBothTreatments(
+    stats::makepredictcall(value, e),
+    text,
+    treatment,
+    data,
+    env,
+    function(other) {
+      refuseNoValue(value, other, text, treatment$rows, isParametric, needsRow)
+      other
+    }
+  )
+  variables <- c(
+    list(treatment$expr),
+    lapply(names(treatment$variables), as.name)
+  )
+  isTreated <- length(set$treatment$parts) > 0L ||
+    any(vapply(variables, readsTerm, NA, expr = e)) ||
+    !sameOnRows(as.vector(value), as.vector(set$other))
+  if (!isTreated) {
+    return(NULL)
+  }
+  valueAt <- function(arm) {
+    evalAtTreatment(set$expr, set$treatment, arm, data, env)
+  }
+  needsBoth <- needsBothArms(valueAt, treatment$arm, value)
+  restoreSeed(after)
+  lapply(warned, warning)
+  ofTreatment <- list(from = treatment$expr, to = as.name(".treatment"))
+  read <- all.vars(swapTerms(set$expr, list(ofTreatment)))
+  list(
+    term = e,
+    name = if (isVariable) as.character(e) else text,
+    value = value,
+    other = set$other,
+    read = list(
+      expr = set$expr,
+      parts = set$treatment$parts,
+      env = envReadBy(e, data, env),
+      columns = setdiff(
+        intersect(read, names(data)),
+        names(treatment$variables)
+      ),
+      needsBoth = needsBoth
+    )
+  )
+}
+
+## Stops for a term, written as 'text', that has a 'value' in one of the 'rows'
+## modeled and none at the 'other' treatment (treatedColumn). A confounder can be
+## missing there where it is in other rows too.
+refuseNoValue <- function(value, other, text, rows, isParametric, needsRow) {
+  if (NROW(other) != NROW(value)) {
+    stop(
+      "'",
+      text,
+      "' does not have one value for each row at the treatment that a row did not get",
+      call. = FALSE
+    )
+  }
+  hasNone <- function(x) {
+    x <- rowsOfValue(x, NROW(x), rows)
+    isNone <- if (isParametric && is.numeric(x)) !is.finite(x) else is.na(x)
+    rowSums(as.matrix(isNone)) > 0L
+  }
+  isLacking <- !hasNone(value) & hasNone(other)
+  if (any(isLacking) && (isParametric || !any(hasNone(value)))) {
+    stop(
+      "'",
+      text,
+      "' has no value at the treatment that a row did not get, in ",
+      listRows(unique(rows[isLacking])),
+      "; change the data there, or leave those rows out with subset",
+      call. = FALSE
+    )
+  }
+  isLabels <- is.factor(value) || is.character(value) && is.null(dim(value))
+  new <- if (needsRow && isLabels) {
+    setdiff(as.character(other[rows]), c(as.character(value[rows]), NA))
+  }
+  if (length(new) > 0L) {
+    stop(
+      "'",
+      text,
+      "' cannot be worked out at the other treatment: it has values there that no row of the fit has, '",
+      paste(head(new, 5L), collapse = "', '"),
+      "'",
+      if (length(new) > 5L) paste0(" and ", length(new) - 5L, " more"),
+      call. = FALSE
+    )
+  }
+}
+
+## The value of 'expr', an argument written as 'text' that is read as it was
+## observed, where the treatment coded in its column of 'coded' would give another
+## than the caller's own in 'data', NULL where it is the same
+valueBeforeCoding <- function(expr, text, treatment, data, env, coded) {
+  asCoded <- data
+  name <- as.character(treatment$expr)
+  asCoded[[name]] <- coded[[name]]
+  value <- valueIfAny(eval(expr, data, env))
+  if (identical(value, valueIfAny(eval(expr, asCoded, env)))) {
+    return(NULL)
+  }
+  refuseFactorAsNumber(expr, text, treatment, data, env, treatment$rows)
+  value
+}
+
+## The environment to evaluate 'e' in on new rows: the one that variableRoles has
+## for it where it reads something of the caller's outside of 'data', a variable or
+## a function, and otherwise the workspace or the package of the caller, so that a
+## fit does not keep what else is there
+envReadBy <- function(e, data, env) {
+  read <- character()
+  mapTerms(e, function(e, hidden, mode) {
+    ## get("v") reads one too
+    if (is.symbol(e) || is.character(e)) {
+      read <<- c(read, as.character(e))
+    }
+    NULL
+  })
+  read <- setdiff(read, c("", names(data)))
+  top <- topenv(env)
+  frame <- env
+  while (!identical(frame, top) && !identical(frame, emptyenv())) {
+    if (any(vapply(read, exists, NA, envir = frame, inherits = FALSE))) {
+      return(variableRoles(e, data, env)$env)
+    }
+    frame <- parent.env(frame)
+  }
+  top
 }
 
 ## New rows 'x' with the columns that 'treated', what withTreatedTerms has of a
 ## fit, says the 'model' has of the terms that read the treatment, worked out with
 ## each row at the treatment 'arm', 0 or 1. With 'isOwn' that is the one it has.
 withTreatedColumns <- function(x, treated, model, arm, isOwn = FALSE) {
-  treatment <- treated$treatment
   reads <- treated$read[[model]]
   if (length(reads) == 0L) {
     return(x)
@@ -659,15 +778,11 @@ withTreatedColumns <- function(x, treated, model, arm, isOwn = FALSE) {
           call. = FALSE
         )
       }
-      for (variable in if (isOwn) {
-        intersect(names(treatment$variables), names(x))
-      }) {
-        known <- treatment$variables[[variable]]
-        if (
-          !is.factor(known) &&
-            readsTerm(of$expr, as.name(variable)) &&
-            !all(x[[variable]] %in% c(known, NA))
-        ) {
+      treatment <- c(treated$treatment, list(parts = of$parts))
+      own <- if (isOwn) ownOnNewRows(treatment, x)
+      for (variable in intersect(own, names(treatment$variables))) {
+        if (readsTerm(of$expr, as.name(variable))) {
+          known <- treatment$variables[[variable]]
           stop(
             "newdata's '",
             variable,
@@ -678,7 +793,7 @@ withTreatedColumns <- function(x, treated, model, arm, isOwn = FALSE) {
         }
       }
       valueAt <- function(arm, rows) {
-        evalAtTreatment(of$expr, treatment, arm, rows, of$env)
+        evalAtTreatment(of$expr, treatment, arm, rows, of$env, own)
       }
       value <- tryCatch(
         onNewRows(valueAt, arm, x, of$needsBoth),
