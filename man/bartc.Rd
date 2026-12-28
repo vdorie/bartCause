@@ -100,9 +100,11 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     With \code{treatment = arm == "drug"}, that is so for \code{arm != "drug"},
     however many arms there are. A column with several values, such as
     \code{dose} with \code{treatment = dose > 5}, is a confounder like any other
-    and keeps the value each row has. If you want any other term to keep the value
-    each row has, make it a column of \code{data} first. A warning says so where
-    a term keeps it because some rows would have no value at the other treatment.
+    and keeps the value each row has. If a term should keep it too, such as
+    \code{ifelse(arm != "drug", x.a, x.b)} for one \code{x} that was measured in
+    two ways, make the term a column of \code{data} before the call. Where some
+    rows would have no value at the other treatment, such a term keeps the value
+    each row has, with a warning.
   }
   \item{parametric}{
     The right-hand-side of a formula (e.g. \code{x1 + x2 + (1 | g) ...}) giving the
