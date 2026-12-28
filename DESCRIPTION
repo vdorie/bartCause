@@ -17,8 +17,11 @@ Imports:
   grDevices
 Suggests:
   testthat (>= 0.9-0),
+  codetools,
   lme4,
+  Matrix,
   rpart,
+  survival,
   tmle,
   stan4bart (>= 0.0-14)
 Description: Contains a variety of methods to generate typical causal inference estimates using Bayesian Additive Regression Trees (BART) as the underlying regression model (Hill (2012) <doi:10.1198/jcgs.2010.08162>).

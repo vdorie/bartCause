@@ -718,23 +718,11 @@ test_that("a function that finds an element of a list is read where it was writt
     x1 + within1(rates, v + 0 * x1),
     make(~ x1 + rates %in1% v),
     make(~ x1 + within1(rates, v)),
-    make(~ x1 + with(rates, v))
+    make(~ x1 + with(rates, v)),
+    ## a function of a package, given the expression already quoted
+    x1 + base::eval(quote(v), rates),
+    make(~ x1 + base::eval(quote(v), rates))
   )
-  if (requireNamespace("magrittr", quietly = TRUE)) {
-    `%$%` <- magrittr::`%$%`
-    equations <- c(
-      equations,
-      quote(x1 + `%$%`(rates, v)),
-      quote(make(~ x1 + `%$%`(rates, v)))
-    )
-  }
-  if (requireNamespace("rlang", quietly = TRUE)) {
-    equations <- c(
-      equations,
-      quote(x1 + rlang::eval_tidy(quote(v), rates)),
-      quote(make(~ x1 + rlang::eval_tidy(quote(v), rates)))
-    )
-  }
   for (equation in equations) {
     for (bartcOf in alist(bartc, forward, forwardTwice)) {
       expr <- byHand
@@ -1846,19 +1834,21 @@ test_that("a value for each row that was fit is asked for or refused at predict,
   tv <- t(rowsV)
   days <- as.POSIXlt(as.Date("2020-01-01") + rowsData$id)
   layers <- array(rowsV, c(50L, 1L, 1L))
-  stored <- methods::as(rowsV, "sparseVector")
   terms <- alist(
     v = get("v", mode = "numeric"),
     v = get(named),
     v = cumsum(v),
     layers = layers[, 1, 1],
-    stored = as.vector(stored),
     days = days$yday,
     ifelse(x1 > 0, globalenv()$v, 0),
     ifelse(x1 > 0, get("v", globalenv()), 0),
     ifelse(x1 > 0, tv[1, ], 0),
     x1 + rep(0:1, each = 25)
   )
+  if (requireNamespace("Matrix", quietly = TRUE)) {
+    stored <- methods::as(rowsV, "sparseVector")
+    terms <- c(terms, alist(stored = as.vector(stored)))
+  }
   for (i in seq_along(terms)) {
     calls <- callsWith(terms[[i]])
     values <- eval(terms[[i]], rowsData)

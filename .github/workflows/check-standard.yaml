@@ -61,6 +61,8 @@ jobs:
       _R_CHECK_LIMIT_CORES_: true
       # a leg without stan4bart cannot satisfy Suggests; its tests skip
       _R_CHECK_FORCE_SUGGESTS_: false
+      # look for undeclared packages in tests/testthat too, as --as-cran does
+      _R_CHECK_PACKAGES_USED_IN_TESTS_USE_SUBDIRS_: true
       # testthat runs the test files in two processes
       TESTTHAT_PARALLEL: "TRUE"
       TESTTHAT_CPUS: 2
