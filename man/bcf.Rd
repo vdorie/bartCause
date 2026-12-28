@@ -263,7 +263,8 @@ bcf(formula, data, subset, weights, offset,
   A function can also be given by its name. It is called once, and what it
   returns is fit, as in \code{\link{lm}}. It must return a data frame with the
   columns it is given. It should keep the row names, not put them back on rows it
-  has sorted or left out, and not repeat rows. The columns \code{(weights)},
+  has sorted or left out, leave rows out with \code{na.omit}, and not repeat
+  rows. The columns \code{(weights)},
   \code{(offset)} and \code{(p.score)} have the values of those arguments. An
   offset written with the treatment, such as \code{z * w}, is needed at both
   treatments. So a function of
