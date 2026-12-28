@@ -423,9 +423,8 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   \code{parametric} equation or among the confounders, is a logical \dQuote{or}
   and no grouping structure. The exceptions are \pkg{lme4}'s \code{us},
   \code{diag}, \code{cs} and \code{ar1} around a \code{|}, which write
-  grouping structures. \code{us()} and \code{ar1()} work in a \code{"glm"}
-  treatment model only; the response model and \pkg{stan4bart} have no such
-  terms.
+  grouping structures. \pkg{stan4bart}, and so the response model, has
+  \code{us()} and \code{diag()} but not \code{cs()} or \code{ar1()}.
   The equation enters the response model as written and the propensity score
   model without the terms that read the treatment, its response.
 
