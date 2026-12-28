@@ -277,7 +277,8 @@
             \pkg{stan4bart} must be installed for this. The \pkg{dbarts}
             sampling arguments (\code{n.samples}, \code{n.burn},
             \code{n.chains}, \code{n.thin}, \code{n.threads}, \code{n.trees},
-            \code{k}, \code{power}, \code{base}) are translated to their
+            \code{k}, \code{power}, \code{base}, \code{split.probs},
+            \code{n.cuts}) are translated to their
             \pkg{stan4bart} equivalents rather than left at
             \pkg{stan4bart}'s defaults. \code{use.ranef = FALSE} is unchanged.
       \item With \code{weights}, \code{method.rsp = "tmle"} now uses the

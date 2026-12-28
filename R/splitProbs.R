@@ -47,13 +47,33 @@ readSplitProbs <- function(expr, numColumns, env) {
 }
 
 ## The entries of 'bart_args', which stan4bart reads by a rule of its own that it
-## does not export: a prior among them is the call that writes it
+## does not export: a prior among them is the call that writes it. The variables of
+## that call are replaced by their values, since a function's dots can have it from
+## a place that the fit's call is not evaluated in.
 readBartArgs <- function(expr, env) {
   if (is.null(expr)) {
     return(list())
   }
   read <- get("evaluate_bart_args", envir = asNamespace("stan4bart"))
-  as.list(read(expr, env)$value)
+  written <- read(expr, env)
+  lapply(as.list(written$value), function(entry) {
+    if (!is.call(entry)) {
+      return(entry)
+    }
+    variables <- all.vars(entry)
+    variables <- variables[vapply(variables, exists, NA, envir = written$env)]
+    do.call(
+      substitute,
+      list(
+        entry,
+        mget(
+          variables,
+          envir = written$env,
+          inherits = TRUE
+        )
+      )
+    )
+  })
 }
 
 ## Stops where 'given', a split.probs as readSplitProbs has it, has a probability
@@ -116,57 +136,98 @@ splitProbsWithTreatment <- function(prob, given, x, treatment) {
   structure(values, names = columns)
 }
 
-## What is inside the bart() term of 'e', the right side of a formula
-insideBartTerm <- function(e) {
-  if (!is.call(e)) {
-    return(NULL)
-  }
-  if (identical(e[[1L]], quote(bart))) {
-    return(e[[2L]])
-  }
-  for (part in as.list(e)[-1L]) {
-    inside <- insideBartTerm(part)
-    if (!is.null(inside)) {
-      return(inside)
-    }
-  }
-  NULL
+## The call of list() that gives 'entries', what is language among them quoted
+listCallOf <- function(entries) {
+  as.call(c(
+    list(quote(list)),
+    lapply(entries, function(entry) {
+      if (is.language(entry)) call("quote", entry) else entry
+    })
+  ))
 }
 
 ## 'call' with 'split.probs' in its 'bart_args', whose other entries stay as
 ## written, or as 'entries' has them where they are not written out in the call
 withBartArgsSplitProbs <- function(call, entries, split.probs) {
-  if (isListCall(call[["bart_args"]])) {
-    entries <- as.list(call[["bart_args"]])[-1L]
+  bartArgs <- if (isListCall(call[["bart_args"]])) {
+    call[["bart_args"]]
+  } else {
+    listCallOf(entries)
   }
-  entries[["split.probs"]] <- split.probs
-  call[["bart_args"]] <- as.call(c(list(quote(list)), entries))
+  bartArgs[["split.probs"]] <- split.probs
+  call[["bart_args"]] <- bartArgs
   call
 }
 
-## A stan4bart fit's 'call', read in 'env', whose trees split on 'treatment', the
-## name of a column of its data, with probability 'prob'
-withTreatmentSplitsInBartArgs <- function(call, env, prob, treatment) {
-  ## the predictors of the trees, as stan4bart builds them from the bart() term
-  formula <- stats::as.formula(
-    call("~", insideBartTerm(call[[2L]][[3L]])),
-    environment(call[[2L]])
-  )
-  data <- eval(call$data, envir = env)
-  x <- dbarts::dbartsData(
-    formula,
-    data = data[callRows(call, data, env), , drop = FALSE],
-    factors = "categorical",
-    keep.data = FALSE
-  )@x
+## The names in 'bart_args', an expression read in 'env', without evaluating a
+## list( ) that is written out
+bartArgsNames <- function(expr, env) {
+  if (isListCall(expr)) names(expr)[-1L] else names(readBartArgs(expr, env))
+}
 
+## A stan4bart fit's 'call' whose trees have the 'split.probs' and the 'n.cuts' of
+## 'args', the call of a fitter, evaluated in 'env', but for one that its
+## 'bart_args' has. They are read as dbarts::bart reads them, which takes the
+## predictors of the trees: stan4bart gives them once it has them, less the rows
+## it leaves out. 'added' names the predictors that bartc adds to the caller's. A
+## 'prob' is the prior probability of a split on 'treatment', one of them.
+withPredictorSettings <- function(
+  call,
+  args,
+  env,
+  added = character(),
+  prob = NULL,
+  treatment = NULL
+) {
+  given <- intersect(c("split.probs", "n.cuts"), names(args))
+  if (length(given) == 0L && is.null(prob)) {
+    return(call)
+  }
   entries <- readBartArgs(call[["bart_args"]], env)
-  given <- readSplitProbs(entries[["split.probs"]], ncol(x), env)
-  withBartArgsSplitProbs(
-    call,
-    entries,
-    splitProbsWithTreatment(prob, given, x, treatment)
+  given <- setdiff(given, names(entries))
+  if (length(given) == 0L && is.null(prob)) {
+    return(call)
+  }
+
+  settings <- function(x) {
+    if ("split.probs" %in% given) {
+      entries[["split.probs"]] <- readSplitProbs(
+        args[["split.probs"]],
+        ncol(x),
+        env
+      )
+    }
+    if (!is.null(prob)) {
+      own <- entries[["split.probs"]]
+      entries[["split.probs"]] <- splitProbsWithTreatment(
+        prob,
+        readSplitProbs(own, ncol(x), env),
+        x,
+        treatment
+      )
+    }
+    if ("n.cuts" %in% given) {
+      n.cuts <- eval(args[["n.cuts"]], env)
+      if (is.null(n.cuts)) {
+        stop(
+          "'n.cuts' cannot be NULL; leave it out for the default",
+          call. = FALSE
+        )
+      }
+      read <- utils::getFromNamespace("readCutCounts", "dbarts")
+      entries[["n.cuts"]] <- read(
+        cutsWithAddedColumns(n.cuts, colnames(x), added),
+        x
+      )
+    }
+    entries
+  }
+  fromPredictors <- utils::getFromNamespace(
+    "bart_args_from_predictors",
+    "stan4bart"
   )
+  call[["bart_args"]] <- fromPredictors(settings)
+  call
 }
 
 ## Stops, before anything is fit, for a split.probs of the outcome's trees that
@@ -182,15 +243,18 @@ refuseTreatmentSplitTwiceAhead <- function(
   isTreatment
 ) {
   given <- withSeedKept(suppressWarnings(tryCatch(
-    readSplitProbs(
-      if (isStan4bart) {
-        readBartArgs(bartArgs, env)[["split.probs"]]
-      } else {
-        splitProbs
-      },
-      1L,
-      env
-    ),
+    {
+      entries <- if (isStan4bart) readBartArgs(bartArgs, env)
+      readSplitProbs(
+        if ("split.probs" %in% names(entries)) {
+          entries[["split.probs"]]
+        } else {
+          splitProbs
+        },
+        1L,
+        env
+      )
+    },
     error = function(e) NULL
   )))
   refuseTreatmentSplitTwice(given, isTreatment)

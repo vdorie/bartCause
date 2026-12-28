@@ -303,9 +303,16 @@ bartc <- function(
   ## what the fits report as unused is gathered with what is taken out of a
   ## fit's call because another governs, and named once, with the reason, in
   ## one warning when the fits are done
-  previousReports <- argumentReports$gathered
-  argumentReports$gathered <- character()
-  on.exit(argumentReports$gathered <- previousReports, add = TRUE)
+  reportNames <- c("gathered", "governed", "used")
+  previousReports <- mget(
+    reportNames,
+    envir = argumentReports,
+    ifnotfound = list(NULL)
+  )
+  for (name in reportNames) {
+    argumentReports[[name]] <- character()
+  }
+  on.exit(list2env(previousReports, argumentReports), add = TRUE)
   overridden <- character()
   takeOverridden <- function(call) {
     overridden <<- c(overridden, attr(call, "overridden"))
@@ -391,12 +398,25 @@ bartc <- function(
     if (is.language(value)) call("quote", value) else value
   }
   ## the names that values by column can have for the treatment: what it is written
-  ## as and, without data, the one that the fits give it
+  ## as or, without data, the one that the response fit gives it
   namesTreatment <- function(names) {
-    written <- deparse1(matchedCall[["treatment"]])
+    treatment <- matchedCall[["treatment"]]
+    if (length(names) == 0L || !is.null(data)) {
+      written <- deparse1(treatment)
+      return(names %in% c(written, make.names(written)))
+    }
+    read <- function(argument) {
+      tryCatch(
+        evalAhead(matchedCall[[argument]], NULL, callingEnv),
+        error = function(e) NULL
+      )
+    }
+    written <- attr(read("treatment"), "written")
     names %in%
-      c(written, make.names(written)) |
-      is.null(data) & grepl("^z+$", names)
+      literalTreatmentName(
+        if (is.null(written)) treatment else written,
+        c(colnames(read("confounders")), colnames(read("parametric")))
+      )
   }
   ## the response fit reads its own formal, so the call has the value; one in
   ## args.rsp takes its place there
@@ -423,6 +443,13 @@ bartc <- function(
       stan4bartRoute,
       namesTreatment
     )
+  }
+  ## the settings of the response's trees that its 'bart_args' has
+  responseBartArgs <- if (stan4bartRoute) {
+    withSeedKept(tryCatch(
+      bartArgsNames(givenToResponse("bart_args"), callingEnv),
+      error = function(e) NULL
+    ))
   }
   familyGiven <- !is.null(matchedCall[["family"]]) || "family" %in% argsRspNames
   if (
@@ -669,8 +696,8 @@ bartc <- function(
           data,
           namesTreatment,
           setdiff(
-            if (stan4bartRoute) "bart_args" else c("split.probs", "n.cuts"),
-            argsRspNames
+            c("split.probs", "n.cuts", if (stan4bartRoute) "bart_args"),
+            c(argsRspNames, responseBartArgs)
           )
         )
       }
@@ -982,6 +1009,10 @@ bartc <- function(
   ## each argument is named once for each reason, though both fits dropped it
   reports <- c(
     overridden[!duplicated(paste(names(overridden), overridden))],
+    governedByBartArgs(setdiff(
+      argumentReports$governed,
+      argumentReports$used
+    )),
     argumentReports$gathered
   )
   argumentReports$gathered <- NULL

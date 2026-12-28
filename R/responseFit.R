@@ -1,3 +1,34 @@
+## Stops where there is no stan4bart that fits the models bartc has it for, those
+## with a parametric part or a varying intercept. One that is older than bartc
+## needs can fail to load beside the dbarts installed, so 'installed', its version
+## or NA, is read apart from 'usable'.
+requireStan4bart <- function(
+  usable = requireNamespace("stan4bart", quietly = TRUE) &&
+    exists("bart_args_from_predictors", asNamespace("stan4bart")),
+  installed = suppressWarnings(
+    utils::packageDescription("stan4bart", fields = "Version")
+  )
+) {
+  if (usable) {
+    return(invisible(NULL))
+  }
+  needed <- "0.0-14"
+  stop(
+    "'parametric', and 'group.by' with use.ranef = TRUE, need the package 'stan4bart', version ",
+    needed,
+    " or later. ",
+    if (is.na(installed)) {
+      "It is not installed. Install it"
+    } else if (package_version(installed) < needed) {
+      paste0("Version ", installed, " is installed. Update it")
+    } else {
+      "The one installed cannot be used. Install it again"
+    },
+    ". For 'group.by', use.ranef = FALSE makes the group a predictor instead",
+    call. = FALSE
+  )
+}
+
 ## stan4bart reads weights as precisions, so a response model it fits, one with
 ## a parametric part or a varying intercept, cannot take them as counts. Only a
 ## varying intercept can be given up for a fixed effect.
@@ -142,11 +173,7 @@ getStan4BartResponseFit <- function(
     stop("'confounders' variable must be specified")
   }
 
-  if (requireNamespace("stan4bart", quietly = TRUE) == FALSE) {
-    stop(
-      "semiparametric BART response model, including a varying intercept from 'group.by' with use.ranef = TRUE, requires stan4bart package to be available; pass use.ranef = FALSE to enter the grouping factor as a fixed effect instead"
-    )
-  }
+  requireStan4bart()
 
   if (!is.character(estimand) || estimand[1L] %not_in% c("ate", "att", "atc")) {
     stop("estimand must be one of 'ate', 'att', or 'atc'")
@@ -308,15 +335,14 @@ getStan4BartResponseFit <- function(
     callingEnv,
     ownFormals = responseMethodArguments()
   )
-  treatment.split.prob <- treatmentSplitProbOf(treatment.split.prob)
-  if (!is.null(treatment.split.prob)) {
-    stan4bartCall <- withTreatmentSplitsInBartArgs(
-      stan4bartCall,
-      evalEnv,
-      treatment.split.prob,
-      treatmentName
-    )
-  }
+  stan4bartCall <- withPredictorSettings(
+    stan4bartCall,
+    matchedCall,
+    callingEnv,
+    added = c(treatmentName, p.scoreName),
+    prob = treatmentSplitProbOf(treatment.split.prob),
+    treatment = treatmentName
+  )
 
   bartFit <- withSecondInterceptRefused(
     eval(stan4bartCall, envir = evalEnv),
@@ -424,11 +450,7 @@ getBartResponseFit <- function(
     !is.null(matchedCall[["parametric"]]) ||
       (!is.null(matchedCall[["group.by"]]) && use.ranef)
   ) {
-    if (requireNamespace("stan4bart", quietly = TRUE) == FALSE) {
-      stop(
-        "semiparametric BART response model, including a varying intercept from 'group.by' with use.ranef = TRUE, requires stan4bart package to be available; pass use.ranef = FALSE to enter the grouping factor as a fixed effect instead"
-      )
-    }
+    requireStan4bart()
     bartMethod <- "stan4bart"
   }
 

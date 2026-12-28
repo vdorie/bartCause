@@ -493,9 +493,14 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
           excludes - and \code{warmup}, \code{n.chains} becomes \code{chains},
           \code{n.thin} becomes \code{skip}, for both parts of the model, with
           \code{n.samples} divided by it, and \code{n.trees}, \code{k},
-          \code{power} and \code{base} are collected into \code{bart_args}.
+          \code{power}, \code{base}, \code{split.probs}, \code{n.cuts} and
+          \code{keepTrees} are collected into \code{bart_args}.
           Arguments given in \code{stan4bart}'s own names override the
-          translation. Those without a \code{bart} spelling, such as
+          translation. So does a setting that is in \code{bart_args}, and a
+          warning names one that is in the call too and that no fit uses.
+          The other settings of the trees, such as \code{monotone}, have to be
+          in \code{bart_args}: in the call they are not used, with a warning.
+          Those without a \code{bart} spelling, such as
           \code{adapt_delta} and \code{max_energy_error}, are passed on as they
           are; \sQuote{Tuning the sampler} in the help of \code{stan4bart} says
           when to change them.
@@ -509,8 +514,9 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
           comes last. Values can also be given by name, as in
           \code{n.cuts = c(x1 = 10, .default = 50)}, which sets those of the
           treatment and the score too. In the call, a value for either of them
-          by name is of the response model alone. \code{stan4bart} fits do not
-          use \code{n.cuts}, with a warning.
+          by name is of the response model alone. An \code{n.cuts} inside
+          \code{bart_args} is read by \code{stan4bart}: one number, or one for
+          each column of its trees, with the treatment and the score among them.
     \item \code{power}, \code{base} and \code{split.probs} are passed through
           to \pkg{dbarts}, as are the same names given to the cross-validation.
           A \code{split.probs} in the call is for both models. Its values for
@@ -567,9 +573,10 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   \itemize{
     \item \code{split.probs} can be given too if its values have names and none
           is for the treatment.
-    \item A model fit by \code{stan4bart} reads the \code{split.probs} in
-          \code{bart_args}. The probability is that of its trees, and any
-          linear term for the treatment stays as it is.
+    \item In a model fit by \code{stan4bart}, the probability is that of its
+          trees, and any linear term for the treatment stays as it is. A
+          \code{split.probs} in \code{bart_args} is used in place of the
+          call's.
     \item With \code{method.rsp = "bcf"} it is an error. The effect there has
           trees of its own, set by \code{n.trees.treatment},
           \code{treatment.base}, \code{treatment.power} and
