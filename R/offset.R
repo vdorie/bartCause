@@ -181,9 +181,9 @@ evalOffsetAtOther <- function(expr, treatment, data, env) {
 }
 
 ## An offset at the treatment each of the 'n' rows got, 'is', and at the 'other'
-## one, checked on the rows modeled, 'rows'. It is evaluated again only where
-## it is written with the treatment, and 'treatment' is then kept. NULL where it
-## is NULL.
+## one, checked on the rows modeled, 'rows'. 'treatment' is kept where it is
+## written with the treatment or has another value there, as get("z") does. NULL
+## where it is NULL.
 offsetAtBoth <- function(
   expr,
   label,
@@ -203,7 +203,7 @@ offsetAtBoth <- function(
   if (is.null(is)) {
     return(NULL)
   }
-  if (!is.language(treatment$expr) || !readsTerm(expr, treatment$expr)) {
+  if (!is.language(treatment$expr)) {
     return(list(is = is, other = is))
   }
   ## what it draws is the row's at both treatments
@@ -211,11 +211,9 @@ offsetAtBoth <- function(
   restoreSeed(seed)
   other <- evalOffsetAtOther(expr, treatment, data, env)
   restoreSeed(after)
-  list(
-    is = is,
-    other = check(other, " at the treatment a row did not get"),
-    treatment = treatment
-  )
+  other <- check(other, " at the treatment a row did not get")
+  isRead <- readsTerm(expr, treatment$expr) || !identical(is, other)
+  list(is = is, other = other, treatment = if (isRead) treatment)
 }
 
 ## A value for each of 'n' rows given as an array: a matrix of one column, which

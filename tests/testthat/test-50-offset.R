@@ -157,6 +157,24 @@ test_that("an offset is evaluated as written, and again where the treatment is i
   )
 })
 
+test_that("an offset that finds the treatment by a string is evaluated at both", {
+  as <- quote(bartc(
+    y,
+    z,
+    x1,
+    data = offData,
+    offset.rsp = 2 * z + o,
+    keepTrees = TRUE
+  ))
+  call <- as
+  call$offset.rsp <- quote(2 * get("z") + o)
+  offSame(call, as)
+  expect_equal(
+    predict(offFit(call), offData[1:5, ], type = "icate"),
+    predict(offFit(as), offData[1:5, ], type = "icate")
+  )
+})
+
 test_that("the fits read the offset as dbarts does", {
   other <- offData
   other$z <- 1 - other$z
