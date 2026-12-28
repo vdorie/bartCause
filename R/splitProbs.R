@@ -197,7 +197,13 @@ withTreeSettings <- function(
   treatment = NULL
 ) {
   bartArgs <- call[["bart_args"]]
-  given <- intersect(treeSettings, names(args))
+  ## a NULL for one of these leaves it out
+  isLeftOut <- function(name) {
+    name %in%
+      c("split.probs", "k", "keepTrees") &&
+      isTRUE(readAhead(is.null(eval(args[[name]], env))))
+  }
+  given <- Filter(Negate(isLeftOut), intersect(treeSettings, names(args)))
   own <- if (length(given) > 0L) readAhead(readBartArgs(bartArgs, env))
   ## one that both have alike is used as asked
   isUsed <- vapply(

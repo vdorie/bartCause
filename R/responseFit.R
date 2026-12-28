@@ -19,6 +19,9 @@ requireStan4bart <- function() {
     "0.0-14 or later; ",
     if (is.na(installed)) "it is not" else paste("version", installed, "is"),
     " installed",
+    if (!is.na(installed) && package_version(installed) >= "0.0-14") {
+      " but cannot be used; install it again"
+    },
     call. = FALSE
   )
 }

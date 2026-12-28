@@ -377,8 +377,38 @@ test_that("a stan4bart that cannot be used is named with the version needed", {
   )
   expect_error(
     require(),
-    "need the package 'stan4bart', version 0.0-14 or later; version .* is installed"
+    "need the package 'stan4bart', version 0.0-14 or later; version .* is installed but cannot be used; install it again$"
   )
+})
+
+test_that("a NULL for split.probs, k or keepTrees leaves it out", {
+  fitWith <- function(...) {
+    treesFit(y, z, x1 + x2, data = treesData, group.by = g, ...)
+  }
+  default <- drawsOf(fitWith())
+  none <- NULL
+  expect_identical(drawsOf(fitWith(split.probs = NULL)), default)
+  expect_identical(drawsOf(fitWith(k = NULL)), default)
+  expect_identical(drawsOf(fitWith(keepTrees = NULL)), default)
+  expect_identical(drawsOf(fitWith(keepTrees = none)), default)
+
+  bartArgs <- list(
+    split.probs = c(x1 = 4, .default = 1),
+    k = 3,
+    keepTrees = TRUE
+  )
+  expect_length(
+    warningsOf(
+      fit <- fitWith(
+        split.probs = NULL,
+        k = none,
+        keepTrees = NULL,
+        bart_args = bartArgs
+      )
+    ),
+    0L
+  )
+  expect_identical(drawsOf(fit), drawsOf(fitWith(bart_args = bartArgs)))
 })
 
 test_that("a prior in bart_args is read where it is written, in dbarts' words", {
