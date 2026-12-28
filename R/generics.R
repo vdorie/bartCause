@@ -689,7 +689,9 @@ predict.bartcFit <-
     }
 
     if (type %not_in% c("mu", "y")) {
-      massign[mu.0, mu.1] <- predictAtBoth(predictArgs)
+      both <- predictAtBoth(predictArgs)
+      mu.0 <- both[[1L]]
+      mu.1 <- both[[2L]]
     }
 
     if (type %in% c("y.0", "ite")) {

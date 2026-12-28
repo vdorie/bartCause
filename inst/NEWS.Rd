@@ -514,6 +514,11 @@
             fits, and the propensity score model, whose response is the
             treatment, leaves out the terms of the equation that read it, so
             that an equation of the treatment alone gives that model none.
+      \item A term of the confounders that reads the treatment, such as
+            \code{I(z * x1)}, is worked out at both treatments. 1.0-10 left it
+            at the treatment each row got, which gave wrong individual effects.
+            With \code{treatment = z == 1} or \code{arm == "drug"}, a term that
+            reads \code{z} or \code{arm} is too.
       \item A \code{parametric} equation with missing responses fit, and
             \code{summary} then stopped with \dQuote{non-conformable
             arrays}; the rows are predicted at both treatments, as without a

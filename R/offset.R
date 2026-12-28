@@ -147,12 +147,12 @@ readsTerm <- function(expr, term) {
 }
 
 ## The treatment of a call, 'expr', as what is written with it reads it, NULL
-## where that is a value: 'z' is what each row has, 'values' what the untreated
-## and the treated of 'rows', those modeled, have, and 'arm' is 0 or 1 for each
-## row, NA for one with neither; NULL too where these have no two. 'variables' are the values, untreated and treated,
-## of each variable that the treatment sets: itself, or those it is written with
-## that have one value in each arm, as the z of z == 1 has. Each is the caller's own,
-## with its class and its levels.
+## where that is a value or has not two of them. 'z' is what each row has,
+## 'values' what the untreated and the treated of 'rows', those modeled, have, and
+## 'arm' is 0 or 1 for each row, NA for one with neither. 'variables' are the
+## values, untreated and treated, of each variable that the treatment sets:
+## itself, or those it is written with that have one value in each arm, as the z
+## of z == 1 has. Each is the caller's own, with its class and its levels.
 treatmentToSet <- function(expr, z, rows, data, env) {
   if (!is.language(expr)) {
     return(NULL)
