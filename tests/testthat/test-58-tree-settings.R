@@ -181,6 +181,9 @@ test_that("what the trees cannot use is refused as without a group", {
     )
     refused(n.cuts = 1:7, pattern = "'n.cuts' has 7 values, but the number")
     refused(n.cuts = NULL, pattern = "'n.cuts' cannot be NULL")
+    refused(power = NULL, pattern = "'power' cannot be NULL")
+    refused(base = NULL, pattern = "'base' cannot be NULL")
+    refused(n.trees = NULL, pattern = "'n.trees' cannot be NULL")
     refused(
       args.rsp = list(split.probs = NA_real_),
       pattern = "'split.probs' must be non-negative and finite"
@@ -238,6 +241,19 @@ test_that("bart_args governs, and what no fit uses is named", {
   )
   ## the same value in both is used as asked
   expect_length(governed(power = 3, bart_args = list(power = 3)), 0L)
+  probs <- c(z = 3, .default = 1)
+  expect_length(
+    governed(split.probs = probs, bart_args = list(split.probs = probs)),
+    0L
+  )
+  expect_length(
+    governed(
+      power = 1,
+      args.rsp = list(bart_args = list(power = 1)),
+      args.trt = list(bart_args = list(power = 3))
+    ),
+    0L
+  )
 })
 
 test_that("a bart_args that is not written out has the call's settings added", {
@@ -352,22 +368,89 @@ test_that("a fit predicts, is refit and updated, and its call has the values", {
 })
 
 test_that("a stan4bart that cannot be used is named with the version needed", {
-  message <- function(installed) {
-    tryCatch(
-      bartCause:::requireStan4bart(FALSE, installed),
-      error = conditionMessage
+  require <- bartCause:::requireStan4bart
+  expect_null(require())
+  ## one that does not load
+  environment(require) <- list2env(
+    list(requireNamespace = function(...) FALSE),
+    parent = environment(require)
+  )
+  expect_error(
+    require(),
+    "need the package 'stan4bart', version 0.0-14 or later; version .* is installed"
+  )
+})
+
+test_that("a prior in bart_args is read where it is written, in dbarts' words", {
+  s <- list(sd = 3, df = 1.25)
+  of <- list(a = 3, b = 0.1)
+  a <- "b"
+  num.vars <- 17
+  chi <- 2
+  big <- matrix(0, 1e5, 4L)
+  wrapper <- function(..., s, of, a, big) {
+    bartCause::bartc(
+      y,
+      z,
+      x1 + x2,
+      data = treesData,
+      group.by = g,
+      n.samples = 6L,
+      n.burn = 6L,
+      n.chains = 1L,
+      n.threads = 1L,
+      verbose = FALSE,
+      seed = 1L,
+      ...
     )
   }
-  needed <- "need the package 'stan4bart', version 0.0-14 or later. "
-  expect_match(
-    message("0.0-13"),
-    paste0(needed, "Version 0.0-13 is installed. Update it"),
-    fixed = TRUE
+  written <- alist(
+    list(leaf.prior = normal(s$sd)),
+    list(k = chi(s$df, Inf)),
+    list(leaf.prior = normal(of$a)),
+    list(split.probs = dart(rho = num.vars / 2)),
+    list(leaf.prior = normal(ncol(big) - 1))
   )
+  for (bart_args in written) {
+    info <- deparse1(bart_args)
+    whole <- bart_args
+    whole$n.cuts <- 5L
+    byHand <- drawsOf(eval(bquote(treesFit(
+      y,
+      z,
+      x1 + x2,
+      data = treesData,
+      group.by = g,
+      bart_args = .(whole)
+    ))))
+    fit <- eval(bquote(treesFit(
+      y,
+      z,
+      x1 + x2,
+      data = treesData,
+      group.by = g,
+      n.cuts = 5L,
+      bart_args = .(bart_args)
+    )))
+    expect_identical(drawsOf(fit), byHand, info = info)
+    expect_true(object.size(fit$fit.rsp$call) < 50000, info = info)
+    fit <- eval(bquote(wrapper(n.cuts = 5L, bart_args = .(bart_args))))
+    expect_identical(drawsOf(fit), byHand, info = info)
+  }
+})
+
+test_that("a setting of the trees that only bart_args takes is said to go there", {
   expect_match(
-    message(NA_character_),
-    paste0(needed, "It is not installed. Install it"),
-    fixed = TRUE
+    warningsOf(treesFit(
+      y,
+      z,
+      x1 + x2,
+      data = treesData,
+      group.by = g,
+      monotone = c(x1 = "increasing"),
+      useQuantiles = TRUE,
+      foo = 1
+    )),
+    "'monotone', 'useQuantiles' \\(.*put it in bart_args\\).*'foo' \\(not an argument of stan4bart\\)"
   )
-  expect_null(bartCause:::requireStan4bart())
 })

@@ -303,15 +303,8 @@ bartc <- function(
   ## what the fits report as unused is gathered with what is taken out of a
   ## fit's call because another governs, and named once, with the reason, in
   ## one warning when the fits are done
-  reportNames <- c("gathered", "governed", "used")
-  previousReports <- mget(
-    reportNames,
-    envir = argumentReports,
-    ifnotfound = list(NULL)
-  )
-  for (name in reportNames) {
-    argumentReports[[name]] <- character()
-  }
+  previousReports <- as.list(argumentReports)
+  argumentReports$gathered <- argumentReports$used <- character()
   on.exit(list2env(previousReports, argumentReports), add = TRUE)
   overridden <- character()
   takeOverridden <- function(call) {
@@ -446,10 +439,7 @@ bartc <- function(
   }
   ## the settings of the response's trees that its 'bart_args' has
   responseBartArgs <- if (stan4bartRoute) {
-    withSeedKept(tryCatch(
-      bartArgsNames(givenToResponse("bart_args"), callingEnv),
-      error = function(e) NULL
-    ))
+    names(readAhead(readBartArgs(givenToResponse("bart_args"), callingEnv)))
   }
   familyGiven <- !is.null(matchedCall[["family"]]) || "family" %in% argsRspNames
   if (
@@ -1009,11 +999,10 @@ bartc <- function(
   ## each argument is named once for each reason, though both fits dropped it
   reports <- c(
     overridden[!duplicated(paste(names(overridden), overridden))],
-    governedByBartArgs(setdiff(
-      argumentReports$governed,
-      argumentReports$used
-    )),
-    argumentReports$gathered
+    argumentReports$gathered[
+      !(startsWith(argumentReports$gathered, "bart_args gives") &
+        names(argumentReports$gathered) %in% argumentReports$used)
+    ]
   )
   argumentReports$gathered <- NULL
   warnArgumentsNotUsed(mergeArgumentReports(reports))

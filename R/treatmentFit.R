@@ -645,7 +645,7 @@ getBartTreatmentFit <- function(
       ),
       residualScale = FALSE
     )
-    bartCall <- withPredictorSettings(bartCall, matchedCall, callingEnv)
+    bartCall <- withTreeSettings(bartCall, matchedCall, callingEnv)
   } else if (is.null(bartCall[["n.chains"]])) {
     bartCall[["n.chains"]] <- 10L
   }

@@ -1821,6 +1821,22 @@ getResponseLiteralCall <- function(
   )
 }
 
+## The settings of the trees that stan4bart takes in 'bart_args' alone
+bartArgsSettings <- c(
+  "monotone",
+  "interactions",
+  "blocks",
+  "leaf.prior",
+  "proposal.probs",
+  "useQuantiles",
+  "storage",
+  "treeShift",
+  "rescaleTrees",
+  "n.perturb.cuts",
+  "predictParallelCutoff",
+  "freshLatentsAfterChange"
+)
+
 ## dbarts and stan4bart name their sampling controls differently, and stan4bart
 ## takes no '...', so an argument left untranslated here is dropped by the call
 ## builders and the fit quietly runs stan4bart's own defaults - on the bartCause
@@ -1849,13 +1865,7 @@ addStan4BartSamplingArguments <- function(
       "n.chains",
       "n.thin",
       "n.threads",
-      "n.trees",
-      "k",
-      "power",
-      "base",
-      "keepTrees",
-      "split.probs",
-      "n.cuts",
+      treeSettings,
       "combineChains",
       names(formals(stan4bart::stan4bart)),
       ownFormals
@@ -1871,6 +1881,8 @@ addStan4BartSamplingArguments <- function(
     }
     dropped <- setdiff(givenNames, c(accountedFor, resid))
     notUsed[dropped] <- "not an argument of stan4bart"
+    inBartArgs <- intersect(dropped, bartArgsSettings)
+    notUsed[inBartArgs] <- "for a model fit by stan4bart, put it in bart_args"
     warnArgumentsNotUsed(notUsed)
   }
   getArg <- function(name) {
@@ -1944,55 +1956,6 @@ addStan4BartSamplingArguments <- function(
     call[["cores"]] <- min(n.threads, as.integer(eval(call[["chains"]], env)))
   }
 
-  ## the settings of the trees reach stan4bart's forest through 'bart_args',
-  ## whose own entries govern. Those that go by the predictors are put there by
-  ## withPredictorSettings.
-  given <- c("n.trees", "k", "power", "base", "keepTrees")
-  byPredictors <- c("split.probs", "n.cuts")
-  given <- intersect(c(given, byPredictors), argNames)
-  given <- given[!vapply(given, function(name) is.null(args[[name]]), NA)]
-  if (length(given) == 0L) {
-    return(call)
-  }
-  bartArgs <- call[["bart_args"]]
-  if (!isListCall(bartArgs)) {
-    bartArgs <- listCallOf(readBartArgs(bartArgs, env))
-  }
-  governed <- intersect(given, names(bartArgs))
-  given <- setdiff(given, governed)
-  ## one that both write alike is used as asked
-  alike <- vapply(
-    governed,
-    function(name) identical(args[[name]], bartArgs[[name]]),
-    NA
-  )
-  reportSettings(governed[!alike], given)
-  given <- setdiff(given, byPredictors)
-  if (length(given) == 0L) {
-    return(call)
-  }
-  for (name in given) {
-    ## a prior written out in the call, k = chi(1.25, Inf), is stan4bart's to
-    ## read with its own vocabulary, as it reads one written in bart_args;
-    ## evaluated here it would find no chi() to call
-    if (name == "k" && isPriorCall(args[[name]])) {
-      bartArgs[[name]] <- args[[name]]
-      next
-    }
-    value <- getArg(name)
-    ## a call that is the value, as k = quote(chi(1.25, Inf)) gives, is put
-    ## in bart_args as written and read as a prior there; a bare name would
-    ## be looked up by stan4bart, which has no object of that name
-    if (name == "k" && is.symbol(value)) {
-      stop(
-        "'k' is a bare name, which is not taken as a prior; write k = chi(1.25, Inf) directly in the call, ",
-        "or give dbartsPriors$chi(1.25, Inf) or the string \"chi(1.25, Inf)\" instead",
-        call. = FALSE
-      )
-    }
-    bartArgs[[name]] <- value
-  }
-  call[["bart_args"]] <- bartArgs
   call
 }
 
@@ -2186,31 +2149,21 @@ translateRetiredBartArguments <- function(call, binary) {
 
 ## Where bartc gathers what its fits report as unused, so that a call gives one
 ## warning: NULL outside bartc, else a character vector named by argument.
-argumentReports <- new.env(parent = emptyenv())
+argumentReports <- list2env(
+  list(gathered = NULL, used = NULL),
+  parent = emptyenv()
+)
 
 ## Reports 'governed', settings of the trees that a stan4bart fit's call has
-## beside a 'bart_args' that has them too. Inside bartc one is reported only where
-## no fit used it: 'used' are those this fit did, and bartc reads both when its
-## fits are done.
-reportSettings <- function(governed, used) {
-  if (is.null(argumentReports$gathered)) {
-    warnArgumentsNotUsed(governedByBartArgs(governed))
-    return(invisible(NULL))
-  }
-  argumentReports$governed <- union(argumentReports$governed, governed)
+## beside a 'bart_args' that has them too, and notes the ones 'used': bartc leaves
+## out the report of one that its other fit used.
+reportGoverned <- function(governed, used) {
   argumentReports$used <- union(argumentReports$used, used)
-  invisible(NULL)
-}
-
-governedByBartArgs <- function(names) {
-  structure(
-    if (length(names) > 0L) {
-      paste0("bart_args gives '", names, "', which governs")
-    } else {
-      character()
-    },
-    names = names
-  )
+  warnArgumentsNotUsed(vapply(
+    governed,
+    function(name) paste0("bart_args gives '", name, "', which governs"),
+    ""
+  ))
 }
 
 ## The reports gathered, each argument once for each reason. An argument no fit

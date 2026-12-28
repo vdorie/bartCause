@@ -496,8 +496,9 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
           \code{power}, \code{base}, \code{split.probs}, \code{n.cuts} and
           \code{keepTrees} are collected into \code{bart_args}.
           Arguments given in \code{stan4bart}'s own names override the
-          translation. So does a setting that is in \code{bart_args}, and a
-          warning names one that is in the call too and that no fit uses.
+          translation. So does a setting that is in \code{bart_args}: the same
+          setting outside it is not used for that model, and a warning says so
+          if neither model uses one given outside.
           The other settings of the trees, such as \code{monotone}, have to be
           in \code{bart_args}: in the call they are not used, with a warning.
           Those without a \code{bart} spelling, such as

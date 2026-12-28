@@ -1,30 +1,24 @@
-## Stops where there is no stan4bart that fits the models bartc has it for, those
-## with a parametric part or a varying intercept. One that is older than bartc
-## needs can fail to load beside the dbarts installed, so 'installed', its version
-## or NA, is read apart from 'usable'.
-requireStan4bart <- function(
-  usable = requireNamespace("stan4bart", quietly = TRUE) &&
-    exists("bart_args_from_predictors", asNamespace("stan4bart")),
-  installed = suppressWarnings(
-    utils::packageDescription("stan4bart", fields = "Version")
-  )
-) {
-  if (usable) {
+## Stops where there is no stan4bart that fits the models bartc has it for. One that
+## is older than bartc needs can fail to load beside the dbarts installed.
+requireStan4bart <- function() {
+  if (
+    requireNamespace("stan4bart", quietly = TRUE) &&
+      exists(
+        "bart_args_from_predictors",
+        asNamespace("stan4bart"),
+        inherits = FALSE
+      )
+  ) {
     return(invisible(NULL))
   }
-  needed <- "0.0-14"
+  installed <- suppressWarnings(
+    utils::packageDescription("stan4bart", fields = "Version")
+  )
   stop(
     "'parametric', and 'group.by' with use.ranef = TRUE, need the package 'stan4bart', version ",
-    needed,
-    " or later. ",
-    if (is.na(installed)) {
-      "It is not installed. Install it"
-    } else if (package_version(installed) < needed) {
-      paste0("Version ", installed, " is installed. Update it")
-    } else {
-      "The one installed cannot be used. Install it again"
-    },
-    ". For 'group.by', use.ranef = FALSE makes the group a predictor instead",
+    "0.0-14 or later; ",
+    if (is.na(installed)) "it is not" else paste("version", installed, "is"),
+    " installed",
     call. = FALSE
   )
 }
@@ -335,7 +329,7 @@ getStan4BartResponseFit <- function(
     callingEnv,
     ownFormals = responseMethodArguments()
   )
-  stan4bartCall <- withPredictorSettings(
+  stan4bartCall <- withTreeSettings(
     stan4bartCall,
     matchedCall,
     callingEnv,
