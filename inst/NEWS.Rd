@@ -281,7 +281,8 @@
             \code{k}, \code{power}, \code{base}, \code{split.probs},
             \code{n.cuts}) are translated to their
             \pkg{stan4bart} equivalents rather than left at
-            \pkg{stan4bart}'s defaults. \code{use.ranef = FALSE} is unchanged.
+            \pkg{stan4bart}'s defaults, as are the other settings of the trees
+            that \code{dbarts::bart} takes, such as \code{monotone}.
       \item With \code{weights}, \code{method.rsp = "tmle"} now uses the
             \pkg{tmle} package, version 2.0.0 or later, which is required for
             this; a built-in estimator was used in 1.0-10. Weighted TMLE
@@ -354,6 +355,10 @@
             take, which 1.0-10 dropped without a word. A call that nothing
             reaches gives one warning, where the response and propensity fits
             each gave one. No draw changes.
+      \item It names as well an argument that only another \code{method.rsp}
+            reads, such as \code{sd.moderate} without \code{method.rsp = "bcf"},
+            and one of these in \code{args.trt}, as \code{posteriorOfTMLE},
+            which the help said belonged there and nothing read.
       \item \code{bartc} and \code{bcf} take \code{na.action = na.omit}: a
             row with a missing value in any variable the analysis uses is
             left out once, before anything is fit, so both models and the

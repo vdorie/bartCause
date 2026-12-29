@@ -349,7 +349,13 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     single fit, and will override other values. Each is a named list, written
     out in the call or held in a variable or an expression that evaluates to
     one. See \code{\link{glm}} and
-    \code{\link[dbarts]{bart}} for reference. Semiparametric models are fit by
+    \code{\link[dbarts]{bart}} for reference. \code{monotone},
+    \code{split.probs} and \code{n.cuts} in the call can have values for the
+    treatment and the propensity score, which the propensity score model, having
+    neither column, leaves out. Any other setting that names them, as
+    \code{blocks} does, or that only the response model can take, as
+    \code{storage = "single"}, goes in \code{args.rsp}.
+    Semiparametric models are fit by
     \code{\link[stan4bart]{stan4bart}}, which names its sampling arguments
     differently; the \code{\link[dbarts]{bart}} spellings are translated for
     them, as described under \sQuote{Special Arguments}. \code{factors}, how
@@ -531,7 +537,9 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
           excludes - and \code{warmup}, \code{n.chains} becomes \code{chains},
           \code{n.thin} becomes \code{skip}, for both parts of the model, with
           \code{n.samples} divided by it, and \code{n.trees}, \code{k},
-          \code{power}, \code{base}, \code{split.probs}, \code{n.cuts} and
+          \code{power}, \code{base}, \code{split.probs}, \code{n.cuts},
+          \code{leaf.prior}, \code{monotone}, \code{interactions},
+          \code{blocks}, \code{useQuantiles}, \code{storage} and
           \code{keepTrees} are collected into \code{bart_args}.
           Arguments given in \code{stan4bart}'s own names override the
           translation. So does a setting that is in \code{bart_args}: the same
@@ -582,8 +590,8 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
           where \code{method.trt} is \code{"none"} or propensity scores. A
           \code{family} in the call is read by the response fit alone. A
           call gives one warning.
-    \item For \code{method.rsp == "tmle"}, a special \code{arg.trt} of
-          \code{posteriorOfTMLE} determines if the TMLE correction should be
+    \item For \code{method.rsp = "tmle"}, \code{posteriorOfTMLE}, in the call or
+          in \code{args.rsp}, determines if the TMLE correction should be
           applied to each posterior sample (\code{TRUE}), or just the posterior
           mean (\code{FALSE}).
   }

@@ -2078,22 +2078,6 @@ getResponseLiteralCall <- function(
   )
 }
 
-## The settings of the trees that stan4bart takes in 'bart_args' alone
-bartArgsSettings <- c(
-  "monotone",
-  "interactions",
-  "blocks",
-  "leaf.prior",
-  "proposal.probs",
-  "useQuantiles",
-  "storage",
-  "treeShift",
-  "rescaleTrees",
-  "n.perturb.cuts",
-  "predictParallelCutoff",
-  "freshLatentsAfterChange"
-)
-
 ## dbarts and stan4bart name their sampling controls differently, and stan4bart
 ## takes no '...', so an argument left untranslated here is dropped by the call
 ## builders and the fit quietly runs stan4bart's own defaults - on the bartCause
@@ -2122,7 +2106,7 @@ addStan4BartSamplingArguments <- function(
       "n.chains",
       "n.thin",
       "n.threads",
-      treeSettings,
+      treeSettings(),
       "combineChains",
       names(formals(stan4bart::stan4bart)),
       ownFormals
@@ -2138,7 +2122,7 @@ addStan4BartSamplingArguments <- function(
     }
     dropped <- setdiff(givenNames, c(accountedFor, resid))
     notUsed[dropped] <- "not an argument of stan4bart"
-    inBartArgs <- intersect(dropped, bartArgsSettings)
+    inBartArgs <- intersect(dropped, stan4bartSettings())
     notUsed[inBartArgs] <- "for a model fit by stan4bart, put it in bart_args"
     warnArgumentsNotUsed(notUsed)
   }
@@ -2612,6 +2596,58 @@ responseMethodArguments <- function() {
     ),
     function(fn) names(formals(fn))
   )))
+}
+
+## The arguments that a response method has of its own, which no BART fit reads
+ownMethodArguments <- function(method) {
+  fits <- switch(
+    method,
+    bcf = list(getBCFResponseFit, bcf),
+    tmle = list(getTMLEResponseFit),
+    p.weight = list(getPWeightResponseFit)
+  )
+  setdiff(
+    unlist(lapply(fits, function(fn) names(formals(fn)))),
+    c(
+      names(formals(getBartResponseFit)),
+      names(formals(dbarts::bart)),
+      names(formals(dbarts::dbartsControl))
+    )
+  )
+}
+
+## Why each of the arguments 'given' to the response model of 'method', or 'toTrt',
+## in args.trt, that is another method's own is not used, named by argument
+methodArgumentsUnused <- function(method, given, toTrt) {
+  own <- lapply(
+    c(bcf = "bcf", tmle = "tmle", p.weight = "p.weight"),
+    ownMethodArguments
+  )
+  isOther <- unique(given) %in% setdiff(unlist(own), own[[method]])
+  given <- unique(given)[isOther]
+  ofOthers <- vapply(
+    given,
+    function(name) {
+      readBy <- names(own)[vapply(own, function(names) name %in% names, NA)]
+      paste0(
+        "only method.rsp = ",
+        paste0("\"", readBy, "\"", collapse = " or "),
+        " reads it"
+      )
+    },
+    ""
+  )
+  toTrt <- intersect(toTrt, unlist(own))
+  c(
+    ofOthers,
+    structure(
+      rep.int(
+        "the propensity model does not read it; give it in the call or in args.rsp",
+        length(toTrt)
+      ),
+      names = toTrt
+    )
+  )
 }
 
 ## args.rsp and args.trt hand arguments to a fit. Written as a list() call, each

@@ -68,7 +68,7 @@ readBartArgs <- function(expr, env, x = matrix(0, 1L, 1L)) {
 readPrior <- function(expr, env, x) {
   vocabulary <- c(
     dbarts::dbartsPriors,
-    dbarts::dbartsForests["monotone"],
+    dbarts::dbartsForests[c("monotone", "interactions", "blocks")],
     dbartsInternal("splitProbsVocabulary")(ncol(x))
   )
   eval(expr, vocabulary, env)
@@ -146,25 +146,33 @@ splitProbsWithTreatment <- function(prob, given, x, treatment) {
   structure(values, names = columns)
 }
 
-## The settings of the trees that a call has and bartc puts in 'bart_args'
-treeSettings <- c(
-  "n.trees",
-  "k",
-  "power",
-  "base",
-  "keepTrees",
-  "split.probs",
-  "n.cuts"
-)
+## The settings that stan4bart reads in 'bart_args', by its own list, which it does
+## not export
+stan4bartSettings <- function() {
+  utils::getFromNamespace("bart_args_settings", "stan4bart")()
+}
+
+## Those that bartc puts there from a call: the ones that dbarts::bart takes as
+## arguments, as a fit without groups does
+treeSettings <- function() {
+  intersect(names(formals(dbarts::bart)), stan4bartSettings())
+}
 
 ## The value of 'name', one of treeSettings that 'args' has, read in 'env' for trees
-## that split on the columns of 'x'
+## that split on the columns of 'x'. What is written in dbarts' vocabulary is read
+## in it, where it was written, which a function's dots can have it from.
 readTreeSetting <- function(name, args, env, x = matrix(0, 1L, 1L)) {
   expr <- args[[name]]
   if (name == "split.probs") {
     return(readSplitProbs(expr, ncol(x), env))
   }
-  value <- if (name == "k" && isPriorCall(expr)) expr else eval(expr, env)
+  if (name %in% c("k", "leaf.prior", names(dbarts::dbartsForests))) {
+    written <- dbartsInternal("recoverForwardedArgument")(expr, env)
+    if (if (name == "k") isPriorCall(written$expr) else is.call(written$expr)) {
+      return(readPrior(written$expr, written$env, x))
+    }
+  }
+  value <- eval(expr, env)
   if (name %in% c("n.trees", "power", "base", "n.cuts")) {
     dbartsInternal("refuseNullArgument")(value, name)
   }
@@ -191,13 +199,12 @@ withTreeSettings <- function(
   treatment = NULL
 ) {
   bartArgs <- call[["bart_args"]]
-  ## a NULL for one of these leaves it out
+  ## a NULL leaves out one that is NULL without it
   isLeftOut <- function(name) {
-    name %in%
-      c("split.probs", "k", "keepTrees") &&
+    is.null(formals(dbarts::bart)[[name]]) &&
       isTRUE(readAhead(is.null(eval(args[[name]], env))))
   }
-  given <- Filter(Negate(isLeftOut), intersect(treeSettings, names(args)))
+  given <- Filter(Negate(isLeftOut), intersect(names(args), treeSettings()))
   own <- if (length(given) > 0L) readAhead(readBartArgs(bartArgs, env))
   ## one that both have alike is used as asked
   isUsed <- vapply(
@@ -268,6 +275,28 @@ splitProbsWithout <- function(split.probs, columns, num.vars) {
   given[names(given) %not_in% columns]
 }
 
+## The values that a setting has for columns: those of monotone() are within it
+valuesByColumn <- function(given) {
+  if (inherits(given, "dbartsMonotone")) {
+    given <- given$directions
+  }
+  if (is.atomic(given) || is.list(given)) given
+}
+
+## A setting without its values for 'columns', NULL where it has no other
+withoutColumns <- function(given, columns) {
+  values <- valuesByColumn(given)
+  values <- values[names(values) %not_in% columns]
+  if (length(values) == 0L) {
+    return(NULL)
+  }
+  if (inherits(given, "dbartsMonotone")) {
+    given$directions <- values
+    return(given)
+  }
+  values
+}
+
 ## The propensity model's 'call', read in 'env', whose arguments with values by the
 ## names of columns leave out the columns that the outcome model alone has: those
 ## that 'isTreatment' says, and the propensity score. 'shared' names the arguments
@@ -281,7 +310,7 @@ withoutOutcomeColumns <- function(
   shared
 ) {
   outcomeOwn <- function(given) {
-    named <- if (is.numeric(given)) names(given)
+    named <- names(valuesByColumn(given))
     named <- unique(named[isTreatment(named) | grepl("^(ps)+$", named)])
     if (length(named) == 0L) {
       return(named)
@@ -304,12 +333,11 @@ withoutOutcomeColumns <- function(
       ))
     }
   }
-  if ("n.cuts" %in% shared) {
-    given <- readAhead(eval(call[["n.cuts"]], env))
+  for (name in intersect(c("n.cuts", "monotone"), shared)) {
+    given <- readAhead(readTreeSetting(name, call, env))
     left <- outcomeOwn(given)
     if (length(left) > 0L) {
-      kept <- given[names(given) %not_in% left]
-      call[["n.cuts"]] <- if (length(kept) > 0L) kept
+      call[[name]] <- withoutColumns(given, left)
     }
   }
   if ("bart_args" %in% shared) {
@@ -318,7 +346,7 @@ withoutOutcomeColumns <- function(
     left <- Filter(
       length,
       lapply(
-        entries[names(entries) %in% c("split.probs", "n.cuts")],
+        entries[names(entries) %in% c("split.probs", "n.cuts", "monotone")],
         outcomeOwn
       )
     )
@@ -326,8 +354,7 @@ withoutOutcomeColumns <- function(
       call[["bart_args"]] <- bartArgsFrom(function(x) {
         entries <- readBartArgs(bartArgs, env, x)
         for (name in names(left)) {
-          kept <- names(entries[[name]]) %not_in% left[[name]]
-          entries[[name]] <- if (any(kept)) entries[[name]][kept]
+          entries[[name]] <- withoutColumns(entries[[name]], left[[name]])
         }
         entries
       })

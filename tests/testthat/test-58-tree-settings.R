@@ -477,10 +477,10 @@ test_that("a setting of the trees that only bart_args takes is said to go there"
       x1 + x2,
       data = treesData,
       group.by = g,
-      monotone = c(x1 = "increasing"),
-      useQuantiles = TRUE,
+      treeShift = TRUE,
+      proposal.probs = NULL,
       foo = 1
     )),
-    "'monotone', 'useQuantiles' \\(.*put it in bart_args\\).*'foo' \\(not an argument of stan4bart\\)"
+    "'treeShift', 'proposal.probs' \\(.*put it in bart_args\\).*'foo' \\(not an argument of stan4bart\\)"
   )
 })

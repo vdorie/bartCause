@@ -743,7 +743,12 @@ bartc <- function(
               names %in% c(names(treated$terms), names(treatmentVars))
           },
           setdiff(
-            c("split.probs", "n.cuts", if (stan4bartRoute) "bart_args"),
+            c(
+              "split.probs",
+              "n.cuts",
+              "monotone",
+              if (stan4bartRoute) "bart_args"
+            ),
             c(argsRspNames, responseBartArgs)
           )
         )
@@ -1004,6 +1009,14 @@ bartc <- function(
   }
   ## the propensity fit reads no family written in the call, only args.trt's
   trtReads <- setdiff(trtReads, "family")
+  overridden <- c(
+    overridden,
+    methodArgumentsUnused(
+      method.rsp,
+      c(setdiff(names(matchedCall), names(formals(bartc))), argsRspNames),
+      if (method.trt == "bart") argsTrtGiven()
+    )
+  )
   for (name in intersect(
     setdiff(names(matchedCall)[-1L], c("", names(formals(bartc)))),
     argsRspNames

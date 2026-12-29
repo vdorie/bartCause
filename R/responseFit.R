@@ -4,7 +4,7 @@ requireStan4bart <- function() {
   if (
     requireNamespace("stan4bart", quietly = TRUE) &&
       exists(
-        "bart_args_from_predictors",
+        "bart_args_settings",
         asNamespace("stan4bart"),
         inherits = FALSE
       )
@@ -253,7 +253,9 @@ getStan4BartResponseFit <- function(
       stan4bartCall[["weights"]] <- str2lang(weightsName)
     }
 
-    evalEnv <- sys.frame(sys.nframe())
+    ## stan4bart reads the caller's variables in 'bart_args' from here
+    evalEnv <- new.env(parent = callingEnv)
+    evalEnv[["df"]] <- df
   }
   asColumn <- treatmentAsColumn(stan4bartCall, evalEnv, treatmentName)
   if (!is.null(asColumn)) {
