@@ -94,17 +94,12 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     \code{parametric}: compute \code{mean(z)} before the call and write the
     number. A term that reads the treatment, as \code{I(z * x)} does, is worked
     out at both treatments, and reads a factor by its levels, as in
-    \code{I((arm == "drug") * x)}. If the treatment is computed from a column,
-    what a term computes from that column alone is worked out at both treatments
-    too, as long as it has one value for the treated and one for the untreated.
-    With \code{treatment = arm == "drug"}, that is so for \code{arm != "drug"},
-    however many arms there are. A column with several values, such as
-    \code{dose} with \code{treatment = dose > 5}, is a confounder like any other
-    and keeps the value each row has. If a term should keep it too, such as
-    \code{ifelse(arm != "drug", x.a, x.b)} for one \code{x} that was measured in
-    two ways, make the term a column of \code{data} before the call. Where some
-    rows would have no value at the other treatment, such a term keeps the value
-    each row has, with a warning.
+    \code{I((arm == "drug") * x)}. The treatment in a term is what
+    \code{treatment} says, written the same way, or a variable that says it by
+    itself, with one value for the treated and one for the untreated; everything
+    else keeps the value each row has. With \code{treatment = arm == "drug"} and
+    three arms, \code{ifelse(arm != "drug", 0, x)} is each row's own: for a term
+    that changes with the treatment write \code{ifelse(arm == "drug", x, 0)}.
   }
   \item{parametric}{
     The right-hand-side of a formula (e.g. \code{x1 + x2 + (1 | g) ...}) giving the
@@ -267,9 +262,9 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     row, or a matrix of one row or one column that holds them, and is evaluated in \code{data}, like \code{weights}. If
     \code{offset.rsp} is written with the treatment, as in
     \code{treatment = z, offset.rsp = 2 * z}, it is evaluated again at the other
-    treatment, and adds to the effect. With \code{treatment = arm == 2} it can be
-    written as \code{2 * (arm == 2)}, or with anything else that is computed from
-    \code{arm} and has one value for the treated and one for the untreated. Numbers
+    treatment, and adds to the effect. Write the treatment as the call has it:
+    with \code{treatment = arm == 2}, as \code{2 * (arm == 2)}. One in other
+    words, such as \code{2 * (arm != 1)}, can keep the value each row has. Numbers
     computed beforehand, or taken from elsewhere as in \code{2 * d$z}, are used
     as given under both treatments, so the effect leaves them out.
     One whose value in a row depends on the treatment of other rows, as in

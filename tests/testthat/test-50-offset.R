@@ -239,10 +239,16 @@ test_that("an offset that needs both treatments among the rows has them in newda
         keepTrees = TRUE
       )
     ))
-    ## the rows that were fit have the fit's own, one by itself and those of one
-    ## treatment as well
+    ## the rows that were fit have the fit's own, those of one treatment as well
     own <- unname(extract(fit, "icate"))
-    for (rows in list(1:10, 3L, which(offData$z == 1)[1:4])) {
+    if (!identical(offset, quote(0.5 * z))) {
+      expect_error(
+        predict(fit, offData[3L, ], type = "icate"),
+        "'offset.rsp' has no value for the rows of 'newdata': it reads all of the rows, and there is one; give newdata more rows, or give predict an 'offset'",
+        fixed = TRUE
+      )
+    }
+    for (rows in list(1:10, which(offData$z == 1)[1:4])) {
       expect_equal(
         unname(predict(fit, offData[rows, ], type = "icate")),
         own[, rows, drop = FALSE],

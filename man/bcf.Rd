@@ -78,9 +78,9 @@ bcf(formula, data, subset, weights, offset,
     estimated: one number or a vector with one value for each row, or a matrix
     of one row or one column that holds them, evaluated in \code{data}, like \code{weights}. If it is written with the treatment, as in
     \code{treatment = z, offset = 2 * z}, it is evaluated again at the other
-    treatment, and adds to the effect. With \code{treatment = arm == 2} it can be
-    written as \code{2 * (arm == 2)}, or with anything else that is computed from
-    \code{arm} and has one value for the treated and one for the untreated. Numbers
+    treatment, and adds to the effect. Write the treatment as the call has it:
+    with \code{treatment = arm == 2}, as \code{2 * (arm == 2)}. One in other
+    words, such as \code{2 * (arm != 1)}, can keep the value each row has. Numbers
     computed beforehand, or taken from elsewhere as in \code{2 * d$z}, are used
     as given under both treatments, so the effect leaves them out.
   }
