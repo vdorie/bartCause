@@ -2346,6 +2346,16 @@ test_that("a term that reads the treatment of other rows stops", {
   )))
 })
 
+test_that("a table with labels that are also the name of a column is looked up in", {
+  data <- transform(handData, g = factor(letters[g]), b = x2)
+  tab <- data.frame(value = c(0.1, 0.4, 2, 1), g = letters[1:4])
+  data$h <- tab$value[data$g]
+  expect_by_hand(
+    quote(bartc(y, z, x1 + tab$value[g], data = data)),
+    quote(bartc(y, z, x1 + h, data = data))
+  )
+})
+
 test_that("what reads a factor treatment has its labels, at both treatments", {
   data <- transform(handData, l = z == 1, yLost = y)
   data$yLost[c(5L, 18L)] <- NA

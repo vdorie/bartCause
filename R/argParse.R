@@ -580,7 +580,7 @@ readEquation <- function(expr, argument, call, data, env, given, others) {
     inFunctions <- unlist(lapply(terms, namesInFunctions))
     inFunctions <- intersect(c(roles$tables, roles$unread), inFunctions)
     beside <- union(roles$beside, inFunctions)
-    beside <- setdiff(beside, ofModel)
+    beside <- setdiff(beside, c(ofModel, names(given)))
     ## what is no column is the fits' own to read
     beside <- Filter(
       function(name) isColumnOf(get(name, env), nrow(given)),
