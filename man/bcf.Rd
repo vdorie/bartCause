@@ -58,7 +58,7 @@ bcf(formula, data, subset, weights, offset,
     the treatment, or the columns they are computed from. A term that is worked
     out from the treatment, as \code{I(z * x)} is, adds to the effect. Such a
     fit takes up to half as long again, and up to half as much memory again
-    while it runs. Numbers computed beforehand, as in a matrix, are used as
+    while it runs, and is a quarter larger. Numbers computed beforehand, as in a matrix, are used as
     given under both treatments.
   }
   \item{data}{
