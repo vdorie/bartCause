@@ -2063,6 +2063,19 @@ test_that("a confounder that calls a function of the user's is a column of what 
     quote(rowsData)
   )
   expect_error(rowsPredicted(fit, lacks), "'v'")
+  ## one that gives a value for each row that was fit says so on others
+  shift <- function(x, by) by + x[1L]
+  other <- v
+  fit <- rowsFit(
+    quote(bartc(y, z, x2 + shift(x1, other), keepTrees = TRUE)),
+    quote(rowsData)
+  )
+  for (type in c("mu", "p.score")) {
+    expect_error(
+      predict(fit, lacks[7:1, ], type = type),
+      "^'shift\\(x1, other\\)' gives 50 values for 7 rows$"
+    )
+  }
 })
 
 test_that("the effect of a confounder that has the treatment in a function of the user's is that worked out by hand", {
