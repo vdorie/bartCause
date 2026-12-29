@@ -91,12 +91,6 @@ bartc <- function(
   }
 
   refuseOffsetTerms(matchedCall, callingEnv, forwarded$written)
-  if ("tree.prior" %in% names(matchedCall)) {
-    refuseRetiredTreePrior(forwardedExpression(
-      matchedCall[["tree.prior"]],
-      writtenEnv
-    ))
-  }
 
   givenCall <- if (keepCall) matchedCall else NULL
   if (keepCall) {
@@ -423,9 +417,6 @@ bartc <- function(
   } else {
     character()
   }
-  ## tree.prior is refused wherever it is written, as dbarts::bart refuses it
-  refuseRetiredTreePriorInList(matchedCall[["args.rsp"]], args.rsp)
-  refuseRetiredTreePriorInList(matchedCall[["args.trt"]], args.trt)
   ## the argument names are read from the call as matched, so a prior written
   ## as k = chi(1.25, Inf) is never evaluated here
   if (method.rsp == "bcf") {

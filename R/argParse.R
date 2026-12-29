@@ -2295,75 +2295,6 @@ addStan4BartSamplingArguments <- function(
   call
 }
 
-## 'tree.prior' never shipped on bartc, which ran it in 1.0-10 as an argument
-## no fit read, and it has left dbarts' fitting functions; the refusal names
-## the plain arguments the value translates to, where it is written as cgm() or
-## dart(), and says to leave out a NULL, as dbarts::bart does
-refuseRetiredTreePrior <- function(expr) {
-  if (is.null(expr)) {
-    stop(
-      "'tree.prior' is not an argument of 'bartc': leave it out",
-      call. = FALSE
-    )
-  }
-  if (is.call(expr) && identical(expr[[1L]], quote(quote))) {
-    expr <- expr[[2L]]
-  }
-  shown <- NULL
-  head <- if (is.call(expr)) {
-    fn <- expr[[1L]]
-    if (is.call(fn)) {
-      fn <- fn[[length(fn)]]
-    }
-    if (is.symbol(fn)) as.character(fn)
-  }
-  if (!is.null(head) && head %in% c("cgm", "dart")) {
-    signature <- switch(
-      head,
-      cgm = function(power, base, split.probs) NULL,
-      dart = function(
-        power,
-        base,
-        a,
-        b,
-        rho,
-        alpha,
-        update.alpha,
-        update.delay
-      ) {
-        NULL
-      }
-    )
-    args <- as.list(match.call(signature, expr))[-1L]
-    shown <- vapply(
-      intersect(c("power", "base"), names(args)),
-      function(name) paste(name, "=", deparse1(args[[name]])),
-      ""
-    )
-    rest <- args[setdiff(names(args), c("power", "base"))]
-    split <- if (head == "dart") {
-      as.call(c(list(quote(dart)), rest))
-    } else {
-      rest$split.probs
-    }
-    if (!is.null(split)) {
-      shown <- c(shown, paste("split.probs =", deparse1(split)))
-    }
-  }
-  stop(
-    "'tree.prior' is not an argument of 'bartc': ",
-    if (length(shown) > 0L) {
-      paste0(
-        "write the tree prior as plain arguments, ",
-        paste(shown, collapse = ", ")
-      )
-    } else {
-      "write the tree prior as plain arguments, power, base and split.probs"
-    },
-    call. = FALSE
-  )
-}
-
 ## The expression written for an argument a wrapper forwarded through its
 ## dots, which the matched call holds as ..1, ..2, and so on
 forwardedExpression <- function(expr, env) {
@@ -2376,22 +2307,6 @@ forwardedExpression <- function(expr, env) {
   )
   index <- as.integer(substring(as.character(expr), 3L))
   if (is.null(given) || index > length(given)) expr else given[[index]]
-}
-
-## The same refusal for a tree.prior in args.rsp or args.trt, whose entry the
-## fits would otherwise report as an argument they do not use and fit the
-## default depth. 'argsExpr' and 'args' are as for addArgsList.
-refuseRetiredTreePriorInList <- function(argsExpr, args) {
-  if (
-    !hasArgsList(argsExpr, args) ||
-      "tree.prior" %not_in% argsListNames(argsExpr, args)
-  ) {
-    return(invisible(NULL))
-  }
-  written <- is.call(argsExpr) && identical(argsExpr[[1L]], quote(list))
-  refuseRetiredTreePrior(
-    if (written) argsExpr[["tree.prior"]] else args[["tree.prior"]]
-  )
 }
 
 ## A call to a function of dbarts' prior vocabulary, chi(1.25, Inf) or fixed(2)

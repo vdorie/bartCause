@@ -586,9 +586,7 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
           1.0-10, are still taken and are written for \pkg{dbarts} as the
           \code{family} and \code{seed} that replace them.
           Giving one with its replacement, in the call or in the same one of
-          \code{args.rsp} and \code{args.trt}, is an error. \code{tree.prior}
-          is not an argument of \code{bartc} and is refused, in the call
-          or in \code{args.rsp} or \code{args.trt}. Where
+          \code{args.rsp} and \code{args.trt}, is an error. Where
           \code{args.rsp} or \code{args.trt} gives one and the call the
           other, the list's entry governs, and \code{seed} governs
           \code{rngSeed}; the argument that does not govern is named in a

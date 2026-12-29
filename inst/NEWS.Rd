@@ -338,8 +338,8 @@
       \item \code{bartc} warns, once for the call, naming any
             argument that did not reach the sampler and why, where it used to
             drop the argument unseen: one that \pkg{dbarts} or
-            \pkg{stan4bart} has no argument for, \code{sigdf} and
-            \code{sigquant} for a binary response or a model fit by
+            \pkg{stan4bart} has no argument for, as \code{tree.prior},
+            \code{sigdf} and \code{sigquant} for a binary response or a model fit by
             \pkg{stan4bart}, which draws the residual standard deviation
             itself, and \code{rngKind} and \code{rngNormalKind}, which
             \pkg{dbarts} 1.0-0 no longer has, and \code{rngSeed} given with
@@ -349,13 +349,6 @@
             \code{rngSeed}, which are still taken; see \code{?bartc} for
             giving both. \code{power}, \code{base} and \code{split.probs}
             are \pkg{dbarts}' own arguments and are passed through.
-            \code{tree.prior} is not an argument of \code{bartc}, and is
-            refused, at the top level or in \code{args.rsp} or
-            \code{args.trt}, with the \code{power}, \code{base} and
-            \code{split.probs} it translates to, or with \dQuote{leave it
-            out} for \code{NULL}, as \code{dbarts::bart} says. In 1.0-10 a
-            \code{tree.prior} given to \code{bartc} was silently ignored, and
-            the fit used the default depth.
       \item The \dQuote{arguments not used} warning also names an argument
             written in the call that \code{args.rsp} takes the place of where
             no other fit reads it (\code{method.trt = "glm"}, \code{"none"} or

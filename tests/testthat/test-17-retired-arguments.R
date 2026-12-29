@@ -157,44 +157,19 @@ test_that("a retired name and its successor together are refused, naming both", 
   )
 })
 
-test_that("tree.prior is refused with the plain arguments it translates to", {
-  expect_error(
-    smallFit(method.trt = "none", tree.prior = quote(cgm(2, 0.9))),
-    "'tree.prior' is not an argument of 'bartc': write the tree prior as plain arguments, power = 2, base = 0.9",
-    fixed = TRUE
-  )
-  expect_error(
-    smallFit(
-      method.trt = "none",
-      tree.prior = quote(dbarts::dbartsPriors$dart(power = 3, a = 1))
-    ),
-    "write the tree prior as plain arguments, power = 3, split.probs = dart(a = 1)",
-    fixed = TRUE
-  )
-  expect_error(
-    smallFit(
-      method.trt = "none",
-      tree.prior = quote(cgm(power = 3)),
-      power = 1.5
-    ),
-    "'tree.prior' is not an argument of 'bartc'"
-  )
-  expect_error(
-    smallFit(method.trt = "none", tree.prior = quote(other)),
-    "write the tree prior as plain arguments, power, base and split.probs",
-    fixed = TRUE
-  )
-})
-
-test_that("tree.prior = NULL is told to be left out, as dbarts::bart tells it", {
-  expect_error(
-    smallFit(method.trt = "none", tree.prior = NULL),
-    "'tree.prior' is not an argument of 'bartc': leave it out",
-    fixed = TRUE
-  )
-})
-
-test_that("a tree.prior forwarded through a wrapper's dots is read as written", {
+test_that("tree.prior is named as not used, as any argument bartc never had is", {
+  warned <- "arguments not used: 'tree.prior' (not an argument of dbarts::bart or dbartsControl)"
+  prior <- quote(cgm(2, 0.9))
+  plain <- smallFit(method.trt = "none", seed = 1L)
+  given <- fitAndWarn(method.trt = "none", seed = 1L, tree.prior = prior)
+  expect_equal(given$warned, warned)
+  expect_equal(given$fit$mu.hat.obs, plain$mu.hat.obs)
+  expect_equal(fitAndWarn(tree.prior = NULL)$warned, warned)
+  for (list in c("args.rsp", "args.trt")) {
+    args <- list(bquote(list(tree.prior = .(prior))))
+    names(args) <- list
+    expect_equal(do.call(fitAndWarn, args, quote = TRUE)$warned, warned)
+  }
   wrapper <- function(...) {
     bartCause::bartc(
       y,
@@ -209,56 +184,7 @@ test_that("a tree.prior forwarded through a wrapper's dots is read as written", 
       ...
     )
   }
-  expect_error(
-    wrapper(tree.prior = NULL),
-    "'tree.prior' is not an argument of 'bartc': leave it out",
-    fixed = TRUE
-  )
-  expect_error(
-    wrapper(tree.prior = cgm(power = 3)),
-    "plain arguments, power = 3",
-    fixed = TRUE
-  )
-})
-
-test_that("a tree.prior in args.rsp or args.trt is refused as at the top level, whatever the route", {
-  for (list in c("args.rsp", "args.trt")) {
-    for (method.trt in c("bart", "glm")) {
-      args <- function(value) {
-        a <- list(bquote(list(tree.prior = .(value))))
-        names(a) <- list
-        c(list(method.trt = method.trt), a)
-      }
-      expect_error(
-        do.call(
-          smallFit,
-          args(quote(cgm(power = 3, base = 0.5))),
-          quote = TRUE
-        ),
-        "'tree.prior' is not an argument of 'bartc': write the tree prior as plain arguments, power = 3, base = 0.5",
-        fixed = TRUE,
-        info = paste(list, method.trt)
-      )
-      expect_error(
-        do.call(smallFit, args(NULL), quote = TRUE),
-        "'tree.prior' is not an argument of 'bartc': leave it out",
-        fixed = TRUE,
-        info = paste(list, method.trt)
-      )
-    }
-  }
-  ## a list held in a variable, and the bcf route
-  held <- list(tree.prior = quote(cgm(power = 3)))
-  expect_error(
-    smallFit(args.rsp = held),
-    "plain arguments, power = 3",
-    fixed = TRUE
-  )
-  expect_error(
-    smallFit(method.rsp = "bcf", args.rsp = quote(list(tree.prior = NULL))),
-    "leave it out",
-    fixed = TRUE
-  )
+  expect_warning(wrapper(tree.prior = cgm(2)), warned, fixed = TRUE)
 })
 
 test_that("a call's argument reaches no fit when a list takes its place, and is named once", {
