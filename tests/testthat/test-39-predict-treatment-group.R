@@ -64,18 +64,19 @@ test_that("predict sets a treatment written as an expression in the design, not 
 test_that("predict at a treatment fit as a logical gives it FALSE and TRUE on the stan4bart routes", {
   skip_if_not_installed("stan4bart", "0.0-14")
   for (route in list(list(parametric = quote(x2)), list(group.by = quote(g)))) {
+    groups <- if (!is.null(route$group.by)) ptNew$g
     for (treatment in c("zPositive", "z > 0")) {
       info <- paste(names(route), treatment)
       fit <- do.call(ptFit, c(list(str2lang(treatment)), route), quote = TRUE)
-      mu.0 <- predict(fit, ptNew, group.by = ptNew$g, type = "mu.0")
-      mu.1 <- predict(fit, ptNew, group.by = ptNew$g, type = "mu.1")
+      mu.0 <- predict(fit, ptNew, group.by = groups, type = "mu.0")
+      mu.1 <- predict(fit, ptNew, group.by = groups, type = "mu.1")
       expect_equal(
         mu.1 - mu.0,
-        predict(fit, ptNew, group.by = ptNew$g, type = "icate"),
+        predict(fit, ptNew, group.by = groups, type = "icate"),
         info = info
       )
       expect_equal(
-        dim(predict(fit, ptNew, group.by = ptNew$g, type = "ite")),
+        dim(predict(fit, ptNew, group.by = groups, type = "ite")),
         dim(mu.0),
         info = info
       )
@@ -83,7 +84,7 @@ test_that("predict at a treatment fit as a logical gives it FALSE and TRUE on th
       mu <- predict(
         fit,
         cbind(ptNew, zPositive = ptNew$z > 0),
-        group.by = ptNew$g,
+        group.by = groups,
         type = "mu"
       )
       expect_equal(
