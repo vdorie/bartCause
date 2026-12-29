@@ -2356,6 +2356,100 @@ test_that("a table with labels that are also the name of a column is looked up i
   )
 })
 
+test_that("a term has its values from before an 'na.action' leaves rows out, whichever these are", {
+  n <- 80L
+  data <- data.frame(visits = rep_len(0:4, n), x1 = rnorm(n))
+  data$site <- letters[data$visits + 1L]
+  data$z <- rbinom(n, 1L, 0.4)
+  data$y <- 3 * data$visits + 2 * data$z + rnorm(n, 0, 0.3)
+  ## those with no visits are the ones left out
+  data$dose <- ifelse(data$visits == 0, -1, 1 + abs(data$x1))
+  data$age <- ifelse(data$visits == 0, 10, 30)
+  data$h <- data$visits - min(data$visits)
+  data$s <- as.integer(factor(data$site))
+  kept <- data[data$dose > 0, ]
+  forms <- alist(
+    bartc(y, z, I(visits - min(visits)) + log(dose), data = data),
+    bartc(y, z, as.integer(factor(site)) + log(dose), data = data),
+    bartc(
+      y,
+      z,
+      log(dose) + I(visits - min(visits)),
+      data = data,
+      method.trt = "glm"
+    ),
+    bartc(
+      y,
+      z,
+      log(dose),
+      data = data,
+      args.rsp = list(confounders = I(visits - min(visits)) + log(dose))
+    )
+  )
+  hands <- alist(
+    bartc(y, z, h + log(dose), data = kept),
+    bartc(y, z, s + log(dose), data = kept),
+    bartc(y, z, log(dose) + h, data = kept, method.trt = "glm"),
+    bartc(
+      y,
+      z,
+      log(dose),
+      data = kept,
+      args.rsp = list(confounders = h + log(dose))
+    )
+  )
+  complete <- function(d) d[complete.cases(d), ]
+  for (i in seq_along(forms)) {
+    for (action in list(na.omit, na.exclude, complete)) {
+      expr <- forms[[i]]
+      expr$na.action <- action
+      expect_by_hand(expr, hands[[i]])
+    }
+  }
+  adults <- function(d) d[d$age >= 18, ]
+  expect_by_hand(
+    quote(bartc(
+      y,
+      z,
+      I(visits - min(visits)) + age,
+      data = data,
+      na.action = adults
+    )),
+    quote(bartc(y, z, h + age, data = data, subset = age >= 18))
+  )
+  expect_by_hand(
+    quote(bartc(
+      y,
+      z,
+      I(visits - min(visits)),
+      data = data,
+      subset = visits > 0,
+      na.action = na.pass
+    )),
+    quote(bartc(y, z, h, data = kept))
+  )
+  ## what stays the same on the rows left keeps its name in a glm
+  fit <- handFit(quote(bartc(
+    y,
+    z,
+    log(dose) + I(x1^2),
+    data = data,
+    method.trt = "glm",
+    na.action = na.omit
+  )))
+  expect_identical(names(coef(fit$fit.trt))[-1L], c("log(dose)", "I(x1^2)"))
+  ## and predict works the term out on its own rows, as without an 'na.action'
+  whole <- forms[[1L]]
+  whole[[4L]] <- quote(I(visits - min(visits)) + dose)
+  whole$keepTrees <- TRUE
+  omit <- whole
+  omit$na.action <- quote(na.omit)
+  expect_equal(
+    predict(handFit(omit), data, type = "mu.1"),
+    predict(handFit(whole), data, type = "mu.1")
+  )
+})
+
 test_that("what reads a factor treatment has its labels, at both treatments", {
   data <- transform(handData, l = z == 1, yLost = y)
   data$yLost[c(5L, 18L)] <- NA

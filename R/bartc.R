@@ -119,16 +119,19 @@ bartc <- function(
   }
   seed <- resolveSeedNA(seed, "bartc")
   ## a list( ) written in the call is read as its expressions, not evaluated
-  read <- withDataRead(
-    matchedCall,
-    callingEnv,
-    list(
-      args.rsp = if (!isListCall(matchedCall[["args.rsp"]])) args.rsp,
-      args.trt = if (!isListCall(matchedCall[["args.trt"]])) args.trt
-    ),
-    isTRUE(use.ranef),
-    seed
-  )
+  readData <- function(call) {
+    withDataRead(
+      call,
+      callingEnv,
+      list(
+        args.rsp = if (!isListCall(matchedCall[["args.rsp"]])) args.rsp,
+        args.trt = if (!isListCall(matchedCall[["args.trt"]])) args.trt
+      ),
+      isTRUE(use.ranef),
+      seed
+    )
+  }
+  read <- readData(matchedCall)
   ## how predict reads them, by the data as it was given
   newRows <- if (keepCall) {
     argumentsOnNewRows(
@@ -176,6 +179,7 @@ bartc <- function(
   )
   ## an 'na.action' is applied here, once, for every fit and average, before the
   ## treatment's levels in use are read
+  givenAction <- as.list(matchedCall)[names(matchedCall) %in% "na.action"]
   naAnswer <- withNaActionApplied(
     matchedCall,
     callingEnv,
@@ -187,6 +191,26 @@ bartc <- function(
   if (!is.null(naAnswer)) {
     matchedCall <- naAnswer$call
     callingEnv <- naAnswer$env
+  }
+  if (length(givenAction) > 0L) {
+    ## the terms are read again, now that the rows they are fit to are known;
+    ## what new rows need for them is known already
+    read <- readData(matchedCall[names(matchedCall) %not_in% "na.action"])
+    matchedCall <- read$call
+    if (is.null(naAnswer)) {
+      matchedCall["na.action"] <- givenAction
+    }
+    callingEnv <- read$env
+    data <- read$data
+    besideData$columns <- c(besideData$columns, read$columns)
+    for (name in names(read$beside)) {
+      if (length(read$beside[[name]]$read) > 0L) {
+        besideData$beside[[name]]$read <- c(
+          besideData$beside[[name]]$read,
+          read$beside[[name]]$read
+        )
+      }
+    }
   }
   ## the offsets are read in the treatment as it is written
   asWritten <- list(call = matchedCall, env = callingEnv)
