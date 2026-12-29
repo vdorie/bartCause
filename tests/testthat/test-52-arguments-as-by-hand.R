@@ -3228,5 +3228,9 @@ test_that("a confounder that the propensity model lacks with its term is named",
     messagesOf(~ I(z * x1)),
     "the propensity score model has no confounders"
   )
+  expect_error(
+    bartc(y, z, data = handData, verbose = FALSE),
+    "'confounders' variable must be specified"
+  )
   expect_length(messagesOf(~ I(z * x1), method.trt = "none"), 0L)
 })

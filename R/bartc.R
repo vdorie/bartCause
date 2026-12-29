@@ -749,8 +749,9 @@ bartc <- function(
       }
       treatmentCall <- withDot(treatmentCall, trtEnv, TRUE)
       lost <- NULL
+      isGiven <- !is.null(treatmentCall[["confounders"]])
       massign[treatmentCall, lost] <- withoutTreatment(treatmentCall, trtEnv)
-      if (is.null(treatmentCall[["confounders"]])) {
+      if (isGiven && is.null(treatmentCall[["confounders"]])) {
         stop(
           "the propensity score model has no confounders: it leaves out the terms that read the ",
           "treatment, and all of them do; add a confounder that does not, or use method.trt = \"none\"",
