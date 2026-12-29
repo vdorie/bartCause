@@ -327,7 +327,7 @@ offsetAtBoth <- function(
       do.call(cbind, lapply(parts, function(x) rep_len(rowValues(x, n), n)))
     }
     capture.output(suppressMessages(suppressWarnings({
-      isOfOthers <- readsOtherRows(treatment, onEach)
+      isOfOthers <- dbartsInternal("readsOtherRows")(treatment$arm, onEach)
       treatment$needsBoth <- needsBothArms(onEach, treatment$arm)
     })))
     if (isOfOthers) {
@@ -337,20 +337,10 @@ offsetAtBoth <- function(
   list(is = is, other = other, treatment = if (isRead) treatment)
 }
 
-## A value for each of 'n' rows given as an array: a matrix of one column, which
-## scale(x) is, or of one row of 'n' values, which t(b) %*% t(x) is, as its
-## vector, and one of the Matrix package as the ordinary one; anything else as it
-## is.
+## 'value' as the vector that it is where it is an array of one value for each of
+## 'n' rows, as scale(x) is
 rowValues <- function(value, n) {
-  if (isS4(value)) {
-    value <- ordinaryValue(value)
-  }
-  isRow <- length(dim(value)) == 2L && nrow(value) == 1L && ncol(value) == n
-  if (is.numeric(value) && (NCOL(value) == 1L || isRow)) {
-    as.vector(value)
-  } else {
-    value
-  }
+  dbartsInternal("rowValues")(ordinaryValue(value), n)
 }
 
 ## An offset's value with one number for each of the 'n' rows, or that of each

@@ -183,6 +183,29 @@ rightSide <- function(expr, argument) {
   expr[[2L]]
 }
 
+## bartc's 'call' and 'args', its lists of arguments that were given by value, with
+## what 'read' gives in the place of the arguments of the call and of those of each
+## model's list, written out in the call or given by value. It is given these, the
+## name of the list, "call" for the call, and the call as it is by then.
+withListsRead <- function(call, args, read) {
+  call <- read(call, "call", call)
+  for (name in names(args)) {
+    if (isListCall(call[[name]])) {
+      call[[name]] <- read(call[[name]], name, call)
+    } else if (is.list(args[[name]])) {
+      args[[name]] <- read(args[[name]], name, call)
+    }
+  }
+  list(call = call, args = args)
+}
+
+## The equations that a model reads: those in its list, 'own', each in the place of
+## the call's, 'ofCall'
+equationsOfModel <- function(own, ofCall) {
+  all <- c(own, ofCall)
+  all[!duplicated(names(all))]
+}
+
 ## The 'call' to bartc with its data and its equations each in the one form that
 ## the fits read, the 'env' to read it in and the lists of arguments, 'args',
 ## those of 'args.rsp' and 'args.trt', given by value. A list of data is its data
@@ -201,14 +224,12 @@ withDataRead <- function(call, env, args, use.ranef, seed) {
     set.seed(seed)
   }
   overLists <- function(read) {
-    call <<- read(call, "call")
-    for (argName in names(args)) {
-      if (isListCall(call[[argName]])) {
-        call[[argName]] <<- read(call[[argName]], argName)
-      } else if (is.list(args[[argName]])) {
-        args[[argName]] <<- read(args[[argName]], argName)
-      }
-    }
+    is <- withListsRead(call, args, function(arguments, label, now) {
+      call <<- now
+      read(arguments, label)
+    })
+    call <<- is$call
+    args <<- is$args
   }
   if (is.null(data)) {
     ## each equation is its value, of which x1 + x2 is a sum. It is evaluated once
@@ -357,9 +378,7 @@ withDataRead <- function(call, env, args, use.ranef, seed) {
   result$args <- args
 
   beside <- lapply(structure(names(args), names = names(args)), function(name) {
-    ## an equation in a model's list is read in the place of the call's
-    own <- c(read[[name]], read$call)
-    own <- unname(own[!duplicated(names(own))])
+    own <- unname(equationsOfModel(read[[name]], read$call))
     lapply(
       structure(besideParts, names = besideParts),
       function(part) unlist(lapply(own, `[[`, part), recursive = FALSE)
@@ -514,6 +533,10 @@ readEquation <- function(expr, argument, call, data, env, given, others) {
         ## withTreatedTerms works one that reads the treatment out on every row
         if (!isTreated || isGroup) left
       )
+      if (!is.null(of$value)) {
+        ## the column of the treatment has no part in it
+        refuseSameAtBoth(e, treatment, generated)
+      }
       isKept <- isGroup || !is.null(of$value) || isTRUE(of$isRandom)
       if (isTreated && !isKept) {
         refuseTreatmentOfOthers(e, treatment, given, from, written(e))
@@ -844,10 +867,7 @@ changesWithTreatment <- function(e, treatment, data, env) {
 }
 
 ## Stops for a term 'e', written as 'text', whose value in a row changes with the
-## treatment of other rows, as mean(z) does: with all of the rows at the other
-## treatment it is not what it is with a part of them there, half of an arm and a
-## third of the other, or with the rest. So each has both treatments still, and
-## mean(z) is another in one of them where the arms are of one size too.
+## treatment of other rows, as mean(z) does
 refuseTreatmentOfOthers <- function(e, treatment, data, from, text) {
   if (is.null(treatment)) {
     return(invisible(NULL))
@@ -856,28 +876,21 @@ refuseTreatmentOfOthers <- function(e, treatment, data, from, text) {
     valueIfAny(evalAtTreatment(e, treatment, arm, data, from))
   }
   e <- stats::makepredictcall(valueAt(treatment$arm), e)
-  if (readsOtherRows(treatment, valueAt)) {
+  if (dbartsInternal("readsOtherRows")(treatment$arm, valueAt)) {
     refuseOtherRows(text, treatment)
   }
 }
 
-## Whether 'valueAt', a function of the treatment of each row, 0 or 1, gives
-## another value on some rows with a part of them at the other 'treatment' than
-## with all of them there
-readsOtherRows <- function(treatment, valueAt) {
-  arm <- treatment$arm
-  at <- which(!is.na(arm))
-  every <- 2L + (arm[at] %in% arm[at][1L])
-  inArm <- stats::ave(at, arm[at], FUN = seq_along)
-  valueWith <- function(changed, part) {
-    arm[changed] <- 1L - arm[changed]
-    as.vector(rowsOfValue(valueAt(arm), length(arm), part))
-  }
-  any(vapply(
-    split(at, inArm %% every == 0L),
-    function(part) !sameOnRows(valueWith(at, part), valueWith(part, part)),
-    NA
-  ))
+## Stops for a term 'e' that has the same value at both treatments where the name
+## of the 'treatment' is in it as it was written, as in I(d$z * x)
+refuseSameAtBoth <- function(e, treatment, generated) {
+  written <- function(e) asWritten(e, generated)
+  names <- lapply(lapply(names(treatment$variables), as.name), written)
+  dbartsInternal("refuseSameAtBoth")(
+    written(e),
+    deparse1(written(e)),
+    vapply(names, deparse1, "")
+  )
 }
 
 ## Stops for an offset or a term, written as 'text', that reads the treatment of

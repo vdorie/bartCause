@@ -481,25 +481,21 @@ withTreatedTerms <- function(call, env, coded, stan4bartRoute, args, seed) {
     name
   }
 
-  ## the arguments of the call and those of each model's list
-  inCall <- Filter(function(name) isListCall(result$call[[name]]), names(args))
-  lists <- c(
-    list(call = result$call),
-    args[vapply(args, is.list, NA)],
-    as.list(result$call)[inCall]
-  )
-  equations <- lapply(lists, function(arguments) {
+  equations <- groups <- list()
+  read <- function(arguments, label, call) {
     given <- list(arguments[["confounders"]], arguments[["parametric"]])
     names(given) <- c("confounders", "parametric")
-    Filter(is.language, given)
-  })
+    equations[[label]] <<- Filter(is.language, given)
+    ## a group is one expression, of which z * g is a product
+    groups <<- c(groups, Filter(is.call, list(arguments[["group.by"]])))
+    arguments
+  }
+  withListsRead(result$call, args, read)
   termsIn <- function(equations, ...) {
     do.call(c, c(list(list()), lapply(unname(equations), termsOf, ...)))
   }
   isAmong <- function(e, terms) any(vapply(terms, identical, NA, e))
   all <- do.call(c, unname(equations))
-  ## a group is one expression, of which z * g is a product
-  groups <- Filter(is.call, lapply(unname(lists), `[[`, "group.by"))
   terms <- c(termsIn(all), groups)
   ofFixed <- termsIn(all, withGroups = FALSE)
   ofParametric <- termsIn(do.call(c, lapply(equations, `[`, "parametric")))
@@ -533,19 +529,18 @@ withTreatedTerms <- function(call, env, coded, stan4bartRoute, args, seed) {
       list(list(from = coded$given, to = coded$call[["treatment"]]))
     )
   }
-  for (label in names(lists)) {
+  observed <- c("response", "subset", "group.by", "weights", "weights.rsp")
+  withSwaps <- function(arguments, label, call) {
     for (argument in names(equations[[label]])) {
-      expr <- lists[[label]][[argument]]
-      lists[[label]][[argument]] <- swapTerms(expr, swaps)
+      arguments[[argument]] <- swapTerms(arguments[[argument]], swaps)
     }
     for (swap in swaps) {
-      if (identical(lists[[label]][["group.by"]], swap$from)) {
-        lists[[label]][["group.by"]] <- swap$to
+      if (identical(arguments[["group.by"]], swap$from)) {
+        arguments[["group.by"]] <- swap$to
       }
     }
-    observed <- c("response", "subset", "group.by", "weights", "weights.rsp")
     for (argument in if (is.symbol(coded$given)) observed) {
-      expr <- lists[[label]][[argument]]
+      expr <- arguments[[argument]]
       factorName <- as.character(coded$given)
       if (!is.call(expr) || factorName %not_in% namesAndStrings(expr)) {
         next
@@ -554,21 +549,15 @@ withTreatedTerms <- function(call, env, coded, stan4bartRoute, args, seed) {
       refuseFactorAsNumber(expr, written(expr), treatment, data, env)
       value <- eval(expr, data, env)
       if (NROW(value) == nrow(data)) {
-        newData[[name]] <- value
+        newData[[name]] <<- value
       } else {
-        result$env[[name]] <- value
+        assign(name, value, result$env)
       }
-      lists[[label]][[argument]] <- as.name(name)
+      arguments[[argument]] <- as.name(name)
     }
+    arguments
   }
-  result$call <- lists$call
-  for (name in setdiff(names(lists), "call")) {
-    if (name %in% inCall) {
-      result$call[[name]] <- lists[[name]]
-    } else {
-      result$args[[name]] <- lists[[name]]
-    }
-  }
+  result[c("call", "args")] <- withListsRead(result$call, args, withSwaps)
 
   if (length(names(newData)) == length(names(data)) && length(columns) == 0L) {
     return(result)
@@ -578,16 +567,8 @@ withTreatedTerms <- function(call, env, coded, stan4bartRoute, args, seed) {
   result$columns <- setdiff(names(newData), names(data))
   result$other <- lapply(columns, `[[`, "other")
   result$terms <- lapply(columns, `[[`, "term")
-  ## the columns that have other values at the other treatment, as one that reads
-  ## with(pop, z) and so names the treatment has not
-  isChanging <- function(column) is.call(column$term) && !column$isSame
-  result$changing <- names(Filter(isChanging, columns))
-  ## an equation in the response model's list is read in the place of the call's
-  ofResponse <- c(equations$args.rsp, equations$call)
-  ofResponse <- c(
-    termsIn(ofResponse[!duplicated(names(ofResponse))]),
-    groups
-  )
+  ofResponse <- equationsOfModel(equations$args.rsp, equations$call)
+  ofResponse <- c(termsIn(ofResponse), groups)
   isRead <- vapply(columns, function(of) isAmong(of$term, ofResponse), NA)
   result$read <- lapply(columns[isRead], `[[`, "read")
   result$treatment <- treatment[c("expr", "values", "variables")]
@@ -622,9 +603,8 @@ treatedColumn <- function(
     suppressWarnings(valueAt(1L - treatment$arm)),
     error = identity
   ))
-  read <- c(list(treatment$expr), lapply(names(treatment$variables), as.name))
-  isSame <- sameOnRows(as.vector(value), as.vector(other))
-  if (isSame && !any(vapply(read, readsTerm, NA, expr = e))) {
+  if (sameOnRows(as.vector(value), as.vector(other))) {
+    refuseSameAtBoth(e, treatment, get0("generated names", env))
     return(NULL)
   }
   refuseNoValue(
@@ -641,7 +621,6 @@ treatedColumn <- function(
     name = text,
     value = eval(e, data, env),
     other = other,
-    isSame = isSame,
     read = list(
       expr = kept,
       env = envReadBy(e, data, env),
@@ -1475,7 +1454,7 @@ withPropensityEquations <- function(call, env, treated, madeOf) {
     if (isAnswer) names(madeOf)
   )
   reads <- function(e) {
-    any(all.vars(e) %in% treated$changing) ||
+    any(all.vars(e) %in% names(treated$other)) ||
       any(readBy(e) %in% ofTreatment) ||
       is.call(treatment) && readsTerm(e, treatment)
   }

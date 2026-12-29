@@ -277,7 +277,7 @@ getStan4BartResponseFit <- function(
   if (!any(missingRows) && length(columns.other) == 0L) {
     stan4bartCall$treatment <- as.symbol(treatmentName)
   } else {
-    ## stan4bart sets the treatment's own column alone, and drops a row with a
+    ## stan4bart does not have the 'columns.other', and drops a row with a
     ## missing response from the fit, and with it the counterfactual its
     ## 'treatment' argument would give; as on the dbarts route, the test rows are
     ## every row modeled with the treatment flipped, then the rows with a missing

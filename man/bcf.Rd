@@ -60,8 +60,11 @@ bcf(formula, data, subset, weights, offset,
     fit takes up to half as long again, and up to half as much memory again
     while it runs, and is a quarter larger. A term whose value in a row depends
     on the treatment of other rows, as \code{I((z - mean(z)) * x)}, is refused:
-    compute \code{mean(z)} before the call and write the number. Numbers computed
-    beforehand, as in a matrix, are used as given under both treatments.
+    compute \code{mean(z)} before the call and write the number. Everything else
+    is used as given under both treatments, as are numbers computed beforehand
+    and a copy of the treatment under another name. A term that has the name of
+    the treatment in it but is the same at both, as \code{I(d$z * x)} is, stops
+    the call: write \code{I(z * x)}.
   }
   \item{data}{
     A data frame or list in which to look up the formula's variables, or, when

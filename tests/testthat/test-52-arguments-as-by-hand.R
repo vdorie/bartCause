@@ -2305,6 +2305,7 @@ test_that("a term that reads the treatment of other rows stops", {
   for (term in alist(
     factor(z),
     interaction(z, g),
+    I(z * x1 + rnorm(60)),
     I(z * x1 / max(z)),
     I(z * x1 / sd(x1))
   )) {
@@ -3204,6 +3205,117 @@ test_that("a term follows the treatment as 'treatment' has it, and is a row's ow
   }
 })
 
+test_that("a term with the treatment's name in it that is the same at both stops", {
+  data <- transform(handData, l = z == 1, f = factor(z))
+  refused <- function(expr, term, name = "z") {
+    expect_error(
+      handFit(expr),
+      paste0(
+        "'",
+        term,
+        "' has '",
+        name,
+        "' in it but is the same at both treatments; write '",
+        name,
+        "' by itself, as in I(",
+        name,
+        " * x)"
+      ),
+      fixed = TRUE
+    )
+  }
+  for (term in alist(
+    I(data$z * x1),
+    with(data, z * x1),
+    data$z,
+    cut(data$z * x1, 3)
+  )) {
+    refused(bquote(bartc(y, z, x1 + .(term), data = data)), deparse1(term))
+    refused(
+      bquote(bartc(y, z == 1, ~ x1 + .(term), data = data)),
+      deparse1(term)
+    )
+    refused(
+      bquote(bartc(
+        y,
+        z,
+        x1,
+        data = data,
+        args.rsp = list(confounders = x1 + .(term))
+      )),
+      deparse1(term)
+    )
+    formula <- eval(bquote(y ~ x1 + .(term)))
+    refused(bquote(bcf(.(formula), data, treatment = z)), deparse1(term))
+  }
+  refused(
+    quote(bartc(y, f, x1 + I((data$f == 1) * x1), data = data)),
+    "I((data$f == 1) * x1)",
+    "f"
+  )
+  for (term in alist(paste(data$z, g), with(data, z + g))) {
+    refused(
+      bquote(bartc(y, z, x1, data = data, group.by = .(term))),
+      deparse1(term)
+    )
+  }
+  ## the name of a function's own argument is not the treatment's
+  expect_by_hand(
+    quote(bartc(y, z, x1 + sapply(x2, function(z) z^2), data = data)),
+    quote(bartc(y, z, x1 + I(x2^2), data = data))
+  )
+  skip_if_not_installed("lme4")
+  skip_if_not_installed("stan4bart")
+  for (term in alist(I(data$z * x1), with(data, z * x1))) {
+    for (equation in alist(x1 + .(term), x1 + (1 + .(term) | g))) {
+      equation <- eval(bquote(bquote(.(equation))))
+      refused(
+        bquote(bartc(y, z, x2, parametric = .(equation), data = data)),
+        deparse1(term)
+      )
+    }
+  }
+})
+
+test_that("what goes with the treatment and is not it is a row's own, in the data or out of it", {
+  months <- ifelse(handData$z == 1, 12, 6)
+  logMonths <- log(months)
+  z0 <- handData$z
+  data <- transform(handData, m = log(months), own = z0 * x1)
+  for (term in alist(log(months), logMonths)) {
+    expect_by_hand(
+      bquote(bartc(y, z, x1 + .(term), data = handData)),
+      quote(bartc(y, z, x1 + m, data = data))
+    )
+    expect_by_hand(
+      bquote(bartc(y, z, x1, data = handData, offset.rsp = .(term))),
+      quote(bartc(y, z, x1, data = data, offset.rsp = m))
+    )
+  }
+  expect_by_hand(
+    quote(bartc(y, z, x1 + I(z0 * x1), data = handData)),
+    quote(bartc(y, z, x1 + own, data = data))
+  )
+  skip_if_not_installed("lme4")
+  skip_if_not_installed("stan4bart")
+  for (terms in list(
+    alist(log(months), m),
+    alist(logMonths, m),
+    alist(I(z0 * x1), own)
+  )) {
+    expect_by_hand(
+      bquote(bartc(
+        y,
+        z,
+        x2,
+        parametric = x1 + .(terms[[1L]]),
+        data = handData
+      )),
+      bquote(bartc(y, z, x2, parametric = x1 + .(terms[[2L]]), data = data))
+    )
+  }
+})
+
 test_that("a term without a value at the treatment that a row did not get stops", {
   data <- handData
   data$xt <- ifelse(data$z == 1, data$x1, NA)
@@ -3317,7 +3429,7 @@ test_that("the propensity model leaves out the confounders that read the treatme
   )
   X <- cbind(x1 = data$x1, x2 = data$x2, z = data$z)
   pop <- data.frame(z = c(0.4, 3, 1, 2))
-  data$ofPop <- data$ofPopTwo <- pop$z[data$g]
+  data$ofPop <- pop$z[data$g]
   data$f <- factor(data$arm)
   data$half <- ifelse(data$site == 1, data$z, 1 - data$z)
   cutoff <- 1
@@ -3397,8 +3509,8 @@ test_that("the propensity model leaves out the confounders that read the treatme
     ),
     ## nor is a column of another table with the name of the treatment
     list(
-      quote(bartc(y, z, x1 + pop$z[g] + with(pop, z)[g] + x2, data = data)),
-      quote(bartc(y, z, x1 + ofPop + ofPopTwo + x2, data = data)),
+      quote(bartc(y, z, x1 + pop[["z"]][g] + x2, data = data)),
+      quote(bartc(y, z, x1 + ofPop + x2, data = data)),
       c("glm", "bart")
     ),
     list(
@@ -3469,7 +3581,7 @@ test_that("the propensity model leaves out the confounders that read the treatme
       c("glm", "bart")
     )
   )
-  new <- data[1:9, c("x1", "x2", "g", "ofPop", "ofPopTwo")]
+  new <- data[1:9, c("x1", "x2", "g", "ofPop")]
   new$p <- new$ofPop
   new$x1 <- new$x1 + 0.1
   for (form in forms) {
@@ -3490,7 +3602,7 @@ test_that("the propensity model leaves out the confounders that read the treatme
   scoresWith <- function(term) {
     handFit(bquote(bartc(y, z, x1 + .(term) + x2, data = data)))$p.score
   }
-  for (term in alist(with(data, z), data[["z"]], data[, "z"])) {
+  for (term in alist(data[["z"]], data[, "z"])) {
     expect_equal(scoresWith(bquote(I(.(term) * x1))), scoresWith(quote(x1)))
   }
 

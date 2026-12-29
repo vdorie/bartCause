@@ -101,7 +101,11 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     with \code{treatment = dose > 5}. The treatment in a term is what
     \code{treatment} says, written the same way, or a variable in it that has
     one value for the treated and one for the untreated; everything else keeps
-    the value each row has, a copy of the treatment under another name as well.
+    the value each row has, a copy of the treatment under another name as well,
+    and what a term does with such a copy is no part of the effect. So make the
+    treatment a column of \code{data} and write terms with its name, in any
+    wording. A term that has the name in it but is the same at both treatments,
+    as \code{I(d$z * x)} is, stops the call: write \code{I(z * x)}.
     With \code{treatment = arm == "drug"} and three arms,
     \code{ifelse(arm != "drug", 0, x)} is each row's own: for a term that changes
     with the treatment write \code{ifelse(arm == "drug", x, 0)}.
@@ -110,8 +114,8 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     The right-hand-side of a formula (e.g. \code{x1 + x2 + (1 | g) ...}) giving the
     equation of a parametric form to be used for estimating the mean structure.
     A formula with no left side is read as its right side, and an
-    \code{offset()} term is refused, as in \code{confounders}.
-    See the details section below.
+    \code{offset()} term is refused, as in \code{confounders}. A term reads the
+    treatment by its name, as described there. See the details section below.
   }
   \item{data}{
     An optional data frame or named list containing the \code{response},

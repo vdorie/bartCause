@@ -69,8 +69,7 @@ readPrior <- function(expr, env, x) {
   vocabulary <- c(
     dbarts::dbartsPriors,
     dbarts::dbartsForests["monotone"],
-    num.vars = ncol(x),
-    numvars = ncol(x)
+    dbartsInternal("splitProbsVocabulary")(ncol(x))
   )
   eval(expr, vocabulary, env)
 }
@@ -166,13 +165,8 @@ readTreeSetting <- function(name, args, env, x = matrix(0, 1L, 1L)) {
     return(readSplitProbs(expr, ncol(x), env))
   }
   value <- if (name == "k" && isPriorCall(expr)) expr else eval(expr, env)
-  if (is.null(value) && name %in% c("n.trees", "power", "base", "n.cuts")) {
-    stop(
-      "'",
-      name,
-      "' cannot be NULL; leave it out for the default",
-      call. = FALSE
-    )
+  if (name %in% c("n.trees", "power", "base", "n.cuts")) {
+    dbartsInternal("refuseNullArgument")(value, name)
   }
   if (name == "k" && is.symbol(value)) {
     stop(
