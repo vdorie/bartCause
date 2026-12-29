@@ -131,8 +131,9 @@ jobs:
       # when the releases are on CRAN.
       # CRAN does not carry the stan4bart that Suggests asks for either
       # (>= 0.0-14). A leg without stan4bart solves the hard dependencies only,
-      # and names the other Suggests the tests use; one Ubuntu leg takes
-      # stan4bart from its main branch too, and solves every dependency.
+      # and names the other Suggests the tests use, but for codetools, Matrix
+      # and survival, which come with R; one Ubuntu leg takes stan4bart from
+      # its main branch too, and solves every dependency.
       - uses: r-lib/actions/setup-r-dependencies@v2
         timeout-minutes: 30
         with:
