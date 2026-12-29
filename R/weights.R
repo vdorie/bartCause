@@ -1310,13 +1310,16 @@ variablesReadBy <- function(e, data, env, n, variables = list()) {
         return(NULL)
       }
       value <- valueOf(e)
-      ## a variable's value can be coded since
-      if (is.atomic(value) && NROW(value) == n) {
-        if (is.symbol(e) || !isOther(value, name)) {
-          found[[name]] <<- value
-        }
+      ## a variable of the data can be coded since the values were taken
+      isRead <- if (is.symbol(e)) {
+        is.atomic(value) && NROW(value) == n
+      } else {
+        !isOther(value, name)
       }
-      NULL
+      if (isRead) {
+        found[[name]] <<- value
+        e
+      }
     },
     hidden = setdiff(namesAssigned(e), namesReadFirst(e)),
     namesOf = function(e) {
@@ -1440,7 +1443,7 @@ withPropensityEquations <- function(call, env, treated, madeOf) {
     },
     NA
   )
-  asWritten <- lapply(names(treated$terms)[isSame], function(name) {
+  same <- lapply(names(treated$terms)[isSame], function(name) {
     list(from = as.name(name), to = treated$terms[[name]])
   })
   ofTerms <- treated$terms[!isSame]
@@ -1461,7 +1464,7 @@ withPropensityEquations <- function(call, env, treated, madeOf) {
   equations <- lapply(call[arguments[arguments %in% names(call)]], function(e) {
     parametricEquation(e, data, env)
   })
-  given <- lapply(equations, swapTerms, asWritten)
+  given <- lapply(equations, swapTerms, same)
   read <- unlist(lapply(given, readByEquation))
   isAnswer <- length(madeOf) > 0L && all(names(madeOf) %in% read)
   ofTreatment <- c(
