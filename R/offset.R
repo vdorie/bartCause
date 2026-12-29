@@ -607,9 +607,10 @@ readOnNewRows <- function(expr, data, env) {
 
 ## The treatment and the groups of a 'call' to bartc on 'data' as predict reads
 ## them on new rows, each as readOnNewRows has it, and the groups that a model has
-## of its own from its list of arguments, with the expression as given in 'own'. A
-## treatment that is a variable is a column of the new rows.
-argumentsOnNewRows <- function(call, env, data) {
+## of its own from its list of arguments, written out in the call or one of 'args',
+## with the expression as given in 'own', NULL for values. A treatment that is a
+## variable is a column of the new rows.
+argumentsOnNewRows <- function(call, env, data, args) {
   if (!is.data.frame(data)) {
     z <- tryCatch(evalAhead(call[["treatment"]], data, env), error = identity)
     data <- as.data.frame(matrix(0, NROW(z), 0L))
@@ -622,9 +623,15 @@ argumentsOnNewRows <- function(call, env, data) {
   ownGroups <- lapply(
     c(group.by.rsp = "args.rsp", group.by.trt = "args.trt"),
     function(argument) {
-      own <- if (isListCall(call[[argument]])) call[[argument]][["group.by"]]
+      isWritten <- isListCall(call[[argument]])
+      own <- as.list(if (isWritten) call[[argument]] else args[[argument]])
+      own <- own[["group.by"]]
       ## one that cannot be read there is not taken for the call's
-      if (is.language(own)) c(onNewRows(own), list(own = own))
+      if (is.language(own)) {
+        c(onNewRows(own), list(own = own))
+      } else if (!is.null(own)) {
+        list(own = NULL)
+      }
     }
   )
   c(lapply(given[isRead], onNewRows), Filter(length, ownGroups))

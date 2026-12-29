@@ -408,6 +408,35 @@ test_that("each model reads numbers as groups by its own 'group.by' and 'use.ran
   }
 })
 
+test_that("predict does not take the call's groups for those of a list held by name", {
+  data <- transform(setData, u = 5 - g)
+  fit <- function(list) {
+    setFit(bquote(bartc(
+      y,
+      z,
+      x1 + x2,
+      data = data,
+      group.by = g,
+      use.ranef = FALSE,
+      args.trt = .(list),
+      keepTrees = TRUE
+    )))
+  }
+  held <- list(group.by = data$u)
+  byName <- list(group.by = quote(u))
+  written <- fit(quote(list(group.by = u)))
+  expect_equal(fitted(fit(held), "p.score"), fitted(written, "p.score"))
+  expect_error(
+    predict(fit(held), data, type = "p.score"),
+    "args.trt gave the model its groups as values",
+    fixed = TRUE
+  )
+  expect_equal(
+    predict(fit(byName), data[7:1, ], type = "p.score"),
+    predict(written, data[7:1, ], type = "p.score")
+  )
+})
+
 test_that("numbers that are groups keep the name of their column", {
   data <- transform(setData, h = factor(g))
   same <- function(numbers, factors) {

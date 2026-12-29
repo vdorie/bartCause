@@ -121,16 +121,14 @@ bartc <- function(
   }
   seed <- resolveSeedNA(seed, "bartc")
   ## a list( ) written in the call is read as its expressions, not evaluated
-  readData <- function(call) {
-    withDataRead(
-      call,
-      callingEnv,
-      list(
-        args.rsp = if (!isListCall(matchedCall[["args.rsp"]])) args.rsp,
-        args.trt = if (!isListCall(matchedCall[["args.trt"]])) args.trt
-      ),
-      seed
+  listsGiven <- function() {
+    list(
+      args.rsp = if (!isListCall(matchedCall[["args.rsp"]])) args.rsp,
+      args.trt = if (!isListCall(matchedCall[["args.trt"]])) args.trt
     )
+  }
+  readData <- function(call) {
+    withDataRead(call, callingEnv, listsGiven(), seed)
   }
   read <- readData(matchedCall)
   ## how predict reads them, by the data as it was given
@@ -138,7 +136,8 @@ bartc <- function(
     argumentsOnNewRows(
       matchedCall,
       callingEnv,
-      read$data[setdiff(names(read$data), read$columns)]
+      read$data[setdiff(names(read$data), read$columns)],
+      listsGiven()
     )
   }
   matchedCall <- read$call

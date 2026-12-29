@@ -430,9 +430,7 @@ predict.bartcFit <-
       group.by <- valueOnNewRows(object[["newRows"]]$group.by, x.given)
       if (length(group.by) != nrow(x.new)) {
         stop(
-          if (!is.null(object$call) && is.null(groupExpr)) {
-            "the groups that args.rsp or args.trt gave the model are values, which newdata does not hold; pass the new rows' groups as group.by"
-          } else if (is.null(groupExpr)) {
+          if (is.null(groupExpr)) {
             "the fit keeps no call (keepCall = FALSE) to read the new rows' groups from newdata by; pass them as group.by"
           } else {
             paste0(
@@ -478,9 +476,15 @@ predict.bartcFit <-
       if (length(groups) != nrow(x.new)) {
         stop(
           if (model == "trt") "args.trt" else "args.rsp",
-          " gave the model group.by = ",
-          deparse1(read$own),
-          ", which newdata does not hold; add it to newdata",
+          if (is.null(read$own)) {
+            " gave the model its groups as values, which newdata does not hold; refit with them as a column of 'data' that is named in the call, as in args.trt = list(group.by = clinic)"
+          } else {
+            paste0(
+              " gave the model group.by = ",
+              deparse1(read$own),
+              ", which newdata does not hold; add it to newdata"
+            )
+          },
           call. = FALSE
         )
       }
