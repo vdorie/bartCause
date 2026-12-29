@@ -810,6 +810,25 @@ test_that("a confounder that draws random numbers has one value for each row", {
   }
 })
 
+test_that("a term that draws random numbers has the values of its first run", {
+  drawn <- quote(kmeans(cbind(x1, x2), 3)$cluster)
+  set.seed(3L)
+  value <- eval(drawn, handData)
+  x <- handFit(bquote(bartc(y, z, x1 + .(drawn), data = handData)))$data.rsp@x
+  expect_equal(as.vector(x[, 2L]), value)
+  for (use.ranef in c(TRUE, FALSE)) {
+    fit <- handFit(bquote(bartc(
+      y,
+      z,
+      x1,
+      data = handData,
+      group.by = .(drawn),
+      use.ranef = .(use.ranef)
+    )))
+    expect_equal(as.character(fit$group.by), as.character(value))
+  }
+})
+
 test_that("a formula without data has the terms that it has with it", {
   whole <- handWhole
   whole$total <- whole$x1 + whole$x2
@@ -2386,6 +2405,7 @@ test_that("a term whose value in a row depends on the other rows stops at the fi
     log(paid + min(paid[paid > 0])),
     I(score > median(score)),
     I(score >= median(score)),
+    resid(lm(x1 ~ s)),
     cut(four, quantile(four, 0:2 / 2), include.lowest = TRUE),
     ifelse(is.na(m), mean(m, na.rm = TRUE), m),
     v[order(x2)],

@@ -724,7 +724,9 @@ readEquation <- function(
     ))
     terms <- if (isGroup) list(expr) else termsOf(expr)
     treated <- all.vars(call[["treatment"]])
-    roles <- rolesOfTerms(terms, result$data, env, treated)
+    ## a group draws its random numbers after this
+    kept <- if (isGroup) withSeedKept else identity
+    roles <- kept(rolesOfTerms(terms, result$data, env, treated))
     beside <- setdiff(roles$beside, c(ofModel, names(given)))
     ## what is no column is the fits' own to read
     beside <- Filter(
@@ -827,7 +829,7 @@ namesWritten <- function(expr, generated, writer) {
 ## variables that new rows need for it, and 'env' is where 'kept' is evaluated on
 ## them. Stops for one whose value in a row depends on the other rows.
 columnOfTerm <- function(e, text, given, from, ofModel, isLast) {
-  roles <- variableRoles(e, given, from)
+  roles <- withSeedKept(variableRoles(e, given, from))
   before <- .GlobalEnv[[".Random.seed"]]
   read <- function() eval(e, given, from)
   value <- tryCatch(
@@ -879,7 +881,7 @@ refuseGroupOfAllRows <- function(expr, data, env) {
   }
   if (is.atomic(value) && NROW(value) == NROW(data) && NROW(value) > 1L) {
     text <- deparse1(asWritten(expr, get0("generated names", env)))
-    roles <- variableRoles(expr, data, env)
+    roles <- withSeedKept(variableRoles(expr, data, env))
     refuseTermOfAllRows(expr, value, text, data, env, roles)
   }
 }
@@ -901,7 +903,8 @@ readsByString <- function(e, data, env) {
 ## that it reads, by these and their positions, with what the term keeps of the
 ## fit, as scale(x) does its center. What draws random numbers has other values
 ## each time, and one that stops on some rows, as factor(x, labels = ) does without
-## a level, has none that are others. One that has a value for each row of the data
+## a level, has none that are others. Where it stops on both sets of someRows(), as
+## lm() does with one level of a factor, two rows of every three are read. One that has a value for each row of the data
 ## whatever the rows are, or that 'isHeld' (variableRoles), which is worked out for
 ## a term with other values alone, is stopped by predict. 'instead' is what the
 ## message says to add to the data.
@@ -922,12 +925,18 @@ refuseOfAllRows <- function(
       isRandom <- !identical(before, .GlobalEnv[[".Random.seed"]])
       alone
     })
+    if (is.null(alone)) {
+      return(NA)
+    }
     !isRandom &&
-      !is.null(alone) &&
       NROW(alone) != n &&
       !sameOnRows(as.vector(alone), as.vector(rowsOfValue(value, n, at)))
   }
-  if (any(vapply(someRows(columns, n), isOtherOn, NA)) && !isHeld) {
+  isOther <- vapply(someRows(columns, n), isOtherOn, NA)
+  if (all(is.na(isOther))) {
+    isOther <- isOtherOn(which(seq_len(n) %% 3L > 0L))
+  }
+  if (any(isOther, na.rm = TRUE) && !isHeld) {
     text <- paste0("'", text, "' can't be used with new rows; add ", instead)
     stop(text, " to 'data' as a column instead", call. = FALSE)
   }
