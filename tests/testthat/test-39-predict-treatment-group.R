@@ -627,7 +627,7 @@ test_that("a factor treatment's levels with no modeled row are dropped, and the 
   ptData$zf[1L] <- "treated"
   expect_error(
     ptFit(quote(zf), subset = quote(z == 1)),
-    "or a factor of two levels$"
+    "the treatment is 'treated' in every row that is fit"
   )
 })
 

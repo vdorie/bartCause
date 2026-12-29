@@ -262,6 +262,11 @@ predict.bartcFit <-
       }
     }
 
+    ## a list of columns is read as a list given as 'data' is
+    if (isListOfColumns(newdata)) {
+      rows <- vapply(newdata, NROW, 0L)
+      newdata <- listAsDataFrame(newdata, max(rows))$data
+    }
     x.new <- as.data.frame(
       if (is.null(dim(newdata)) && length(newdata) > 0L) {
         matrix(newdata, ncol = length(newdata))
@@ -438,11 +443,34 @@ predict.bartcFit <-
       if (is.null(column)) {
         return(rows)
       }
+      groups <- groupsOf(model)
       if (!use.ranef) {
-        checkFixedGroups(fit, column, group.by)
+        checkFixedGroups(fit, column, groups)
+        if (is.numeric(groups)) {
+          groups <- factor(groups)
+        }
       }
-      rows[[column]] <- group.by
+      rows[[column]] <- groups
       rows
+    }
+    ## the new rows' groups for a model: its own, where args.rsp or args.trt gave
+    ## it some, or the fit's
+    groupsOf <- function(model) {
+      read <- object[["newRows"]][[paste0("group.by.", model)]]
+      if (is.null(read)) {
+        return(group.by)
+      }
+      groups <- valueOnNewRows(read, x.given)
+      if (length(groups) != nrow(x.new)) {
+        stop(
+          if (model == "trt") "args.trt" else "args.rsp",
+          " gave the model group.by = ",
+          deparse1(read$own),
+          ", which newdata does not hold; add it to newdata",
+          call. = FALSE
+        )
+      }
+      groups
     }
     ## the response model's predictions laid out as bartc's draws
     responseDraws <- function(mu) {
@@ -525,11 +553,12 @@ predict.bartcFit <-
       if (object$method.trt == "glm") {
         if (!is.null(groupNames$trt)) {
           # uses lmer where the groups have an intercept each, else lm
-          if (use.ranef && anyNA(group.by)) {
+          groups <- groupsOf("trt")
+          if (use.ranef && anyNA(groups)) {
             stop(
               "method.trt = \"glm\" cannot use a row with a missing group, and group.by is missing in ",
-              sum(is.na(group.by)),
-              if (sum(is.na(group.by)) == 1L) " row" else " rows",
+              sum(is.na(groups)),
+              if (sum(is.na(groups)) == 1L) " row" else " rows",
               " of newdata; leave such rows out, or fit with method.trt = \"bart\"",
               call. = FALSE
             )

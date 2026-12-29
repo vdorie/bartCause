@@ -2872,7 +2872,7 @@ test_that("what reads a factor treatment has its labels, at both treatments", {
       l,
       x1,
       data = data,
-      group.by = ifelse(l, g, 1),
+      group.by = ifelse(l, 1 + (x2 > 0), 1),
       use.ranef = FALSE
     ),
     bartc(y, l, x1, data = data, offset.rsp = 2 * l * x1)

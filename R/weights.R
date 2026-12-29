@@ -1027,8 +1027,20 @@ refuseScoresMissing <- function(scores, method.rsp) {
 ## treatmentOnRowsKept does.
 stopIfTreatmentNotBinary <- function(matchedCall, env, written) {
   z <- treatmentOnRowsKept(matchedCall, env)
-  if (!is.null(z) && !treatmentIsBinary(z)) {
-    stop(treatmentMessage(z, written), call. = FALSE)
+  if (!is.null(z)) {
+    ## one level of a factor is told from a factor that has no more
+    values <- unique(as.vector(z))
+    if (length(values) == 1L && !is.na(values)) {
+      stop(
+        "the treatment is ",
+        if (is.character(values)) paste0("'", values, "'") else values,
+        " in every row that is fit, and an effect needs both treatments",
+        call. = FALSE
+      )
+    }
+    if (!treatmentIsBinary(z)) {
+      stop(treatmentMessage(z, written), call. = FALSE)
+    }
   }
   invisible(z)
 }
@@ -1634,6 +1646,26 @@ treatmentBeforeFit <- function(matchedCall, env, n, rows) {
       }
     },
     error = function(e) NULL
+  )
+}
+
+## tmle estimates from both arms, which each group of a grouped fit has to have.
+## 'z' is the treatment, 0/1, a logical or a factor, on the rows of 'group.by'.
+refuseGroupsOfOneArm <- function(group.by, z) {
+  counts <- table(group.by, z)
+  isOne <- rowSums(counts > 0) == 1L
+  if (!any(isOne)) {
+    return(invisible(NULL))
+  }
+  stop(
+    "method.rsp = \"tmle\" with group.effects = TRUE needs both treatments in every group, and ",
+    if (all(isOne)) {
+      "every group has one"
+    } else {
+      paste0("group '", rownames(counts)[isOne][1L], "' has one")
+    },
+    "; use other groups, or method.rsp = \"bart\"",
+    call. = FALSE
   )
 }
 

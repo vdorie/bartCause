@@ -219,3 +219,150 @@ test_that("an argument that another response method reads is said to be unused",
     fixed = TRUE
   )
 })
+
+test_that("rows of one treatment alone stop, whatever the treatment is", {
+  said <- "in every row that is fit, and an effect needs both treatments"
+  for (method in c("bart", "none")) {
+    ofFactor <- bquote(bartc(
+      y,
+      arm,
+      x1,
+      data = setData,
+      subset = arm == "a",
+      method.trt = .(method)
+    ))
+    ofNumbers <- ofFactor
+    ofNumbers[[3L]] <- quote(z)
+    expect_error(setFit(ofFactor), paste("the treatment is 'a'", said))
+    expect_error(setFit(ofNumbers), paste("the treatment is 0", said))
+  }
+})
+
+test_that("tmle's groups each need both treatments", {
+  said <- "needs both treatments in every group, and "
+  call <- quote(bartc(
+    y,
+    z,
+    x1 + x2,
+    data = setData,
+    method.rsp = "tmle",
+    group.effects = TRUE,
+    use.ranef = FALSE,
+    group.by = paste(z, g)
+  ))
+  expect_error(setFit(call), paste0(said, "every group has one"))
+  call$group.by <- quote(ifelse(g == 2 & z == 1, "t", g))
+  expect_error(setFit(call), paste0(said, "group '2' has one"))
+  ## the rows that are fit are the ones that count
+  inUse <- call
+  inUse$subset <- quote(g != 2 | z == 1)
+  inUse$group.by <- quote(ifelse(g == 2, 1, g))
+  expect_error(setFit(inUse), NA)
+  inUse$group.by <- quote(g)
+  expect_error(setFit(inUse), paste0(said, "group '2' has one"))
+  call$method.rsp <- "bart"
+  expect_length(summary(setFit(call))$estimates$estimate, 6L)
+})
+
+test_that("groups given as numbers are groups without a varying intercept", {
+  for (method in c("bart", "glm")) {
+    call <- bquote(bartc(
+      y,
+      z,
+      x1 + x2,
+      data = setData,
+      method.trt = .(method),
+      use.ranef = FALSE,
+      group.effects = TRUE,
+      keepTrees = TRUE
+    ))
+    numbers <- factors <- call
+    numbers$group.by <- quote(g)
+    factors$group.by <- quote(factor(g))
+    numbers <- setFit(numbers)
+    factors <- setFit(factors)
+    expect_equal(setDraws(numbers), setDraws(factors))
+    expect_equal(summary(numbers)$estimates, summary(factors)$estimates)
+    new <- setData[7:1, ]
+    expected <- predict(factors, new, type = "icate")
+    expect_equal(predict(numbers, new, type = "icate"), expected)
+    expect_equal(
+      predict(numbers, new, group.by = new$g, type = "icate"),
+      expected
+    )
+  }
+  ## and without data
+  x <- as.matrix(setData[c("x1", "x2")])
+  g <- setData$g
+  expect_equal(
+    setDraws(setFit(quote(
+      bartc(setData$y, setData$z, x, group.by = g, use.ranef = FALSE)
+    ))),
+    setDraws(setFit(quote(
+      bartc(setData$y, setData$z, x, group.by = factor(g), use.ranef = FALSE)
+    )))
+  )
+})
+
+test_that("predict reads the groups that args.trt gave the propensity model", {
+  for (use.ranef in c(TRUE, FALSE)) {
+    if (use.ranef && !requireNamespace("stan4bart", quietly = TRUE)) {
+      next
+    }
+    fit <- setFit(bquote(bartc(
+      y,
+      z,
+      x1 + x2,
+      data = setData,
+      group.by = factor(g),
+      use.ranef = .(use.ranef),
+      args.trt = list(group.by = h),
+      keepTrees = TRUE
+    )))
+    expect_equal(
+      unname(colMeans(predict(fit, setData, type = "p.score"))),
+      unname(fit$p.score)
+    )
+    expect_error(
+      predict(fit, setData[names(setData) != "h"], type = "p.score"),
+      "args.trt gave the model group.by = h, which newdata does not hold",
+      fixed = TRUE
+    )
+  }
+})
+
+test_that("a matrix of confounders can have columns without a name", {
+  y <- setData$y
+  z <- setData$z
+  x1 <- setData$x1
+  x2 <- setData$x2
+  g <- setData$g == 2
+  for (pair in list(
+    alist(cbind(x1, x1^2), cbind(x1, V2 = x1^2)),
+    alist(cbind(x1^2, x1), cbind(V1 = x1^2, x1)),
+    alist(cbind(x1, z * g), cbind(x1, V2 = z * g)),
+    alist(cbind(V2 = x1, x2^2), cbind(V2 = x1, V2_ = x2^2))
+  )) {
+    fits <- lapply(pair, function(confounders) {
+      setFit(bquote(bartc(y, z, .(confounders), keepTrees = TRUE)))
+    })
+    expect_equal(setDraws(fits[[1L]]), setDraws(fits[[2L]]))
+    expect_equal(names(fits[[1L]]$data.rsp), names(fits[[2L]]$data.rsp))
+  }
+})
+
+test_that("predict takes a list of columns, as 'data' is one", {
+  fit <- setFit(quote(bartc(y, z, x1 + x2, data = setData, keepTrees = TRUE)))
+  new <- setData[7:1, ]
+  row.names(new) <- NULL
+  for (type in c("mu", "icate", "p.score")) {
+    expect_equal(
+      predict(fit, as.list(new), type = type),
+      predict(fit, new, type = type)
+    )
+  }
+  expect_equal(
+    predict(fit, list(x1 = new$x1, x2 = 0), type = "icate"),
+    predict(fit, transform(new, x2 = 0), type = "icate")
+  )
+})

@@ -1729,6 +1729,24 @@ getResponseDataCall <- function(
   )
 }
 
+## The names of the columns of 'x', a vector or a matrix given without data: V1, V2
+## and so on for those without one, as as.data.frame has them. cbind(x1, x1^2) names
+## only the first of its two.
+columnLabels <- function(x, suffix = "") {
+  labels <- colnames(x)
+  if (is.null(labels)) {
+    labels <- character(NCOL(x))
+  }
+  for (i in which(is.na(labels) | !nzchar(labels))) {
+    label <- paste0("V", i, suffix)
+    while (label %in% labels) {
+      label <- paste0(label, "_")
+    }
+    labels[i] <- label
+  }
+  labels
+}
+
 # treat args as literals
 getTreatmentLiteralCall <- function(
   fn,
@@ -1751,11 +1769,7 @@ getTreatmentLiteralCall <- function(
   treatmentName <- "z"
 
   if (is.null(matchedCall[["parametric"]])) {
-    confounderNames <- colnames(confounders)
-
-    if (is.null(confounderNames)) {
-      confounderNames <- paste0("V", seq_len(NCOL(confounders)))
-    }
+    confounderNames <- columnLabels(confounders)
 
     while (treatmentName %in% confounderNames) {
       treatmentName <- paste0(treatmentName, "z")
@@ -1783,15 +1797,8 @@ getTreatmentLiteralCall <- function(
       formula[[3L]][[2L]] <- sumOf(lapply(confounderNames, as.name))
     }
   } else {
-    confounderNames <- colnames(confounders)
-    parametricNames <- colnames(parametric)
-
-    if (is.null(confounderNames)) {
-      confounderNames <- paste0("V", seq_len(NCOL(confounders)), "_bart")
-    }
-    if (is.null(parametricNames)) {
-      parametricNames <- paste0("V", seq_len(NCOL(parametric)))
-    }
+    confounderNames <- columnLabels(confounders, "_bart")
+    parametricNames <- columnLabels(parametric)
 
     nameCollidedConfoundersExpression <- evalx(
       confounderNames,
@@ -1917,11 +1924,7 @@ getResponseLiteralCall <- function(
     treatmentCall <- matchedCall$treatment
   }
   if (is.null(matchedCall[["parametric"]])) {
-    confounderNames <- colnames(confounders)
-
-    if (is.null(confounderNames)) {
-      confounderNames <- paste0("V", seq_len(NCOL(confounders)))
-    }
+    confounderNames <- columnLabels(confounders)
 
     while (responseName %in% confounderNames) {
       responseName <- paste0(responseName, "y")
@@ -1968,15 +1971,8 @@ getResponseLiteralCall <- function(
       formula[[3L]][[2L]] <- sumOf(lapply(modelNames, as.name))
     }
   } else {
-    confounderNames <- colnames(confounders)
-    parametricNames <- colnames(parametric)
-
-    if (is.null(confounderNames)) {
-      confounderNames <- paste0("V", seq_len(NCOL(confounders)), "_bart")
-    }
-    if (is.null(parametricNames)) {
-      parametricNames <- paste0("V", seq_len(NCOL(parametric)))
-    }
+    confounderNames <- columnLabels(confounders, "_bart")
+    parametricNames <- columnLabels(parametric)
 
     nameCollidedConfoundersExpression <- evalx(
       confounderNames,

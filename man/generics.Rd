@@ -68,7 +68,7 @@ refit(object, newresp, \dots)
     Not presently used, but provided for compatibility with other definitions of the \code{refit} generic.
   }
   \item{newdata}{
-    Data corresponding to the confounders in a \code{\link{bartc}} fit, and for \code{type = "mu"} or
+    Data, a data frame or a list of columns, corresponding to the confounders in a \code{\link{bartc}} fit, and for \code{type = "mu"} or
     \code{"y"} the treatment; a treatment written as an expression of the columns, such as \code{z > 0}, is
     evaluated in \code{newdata}. A confounder that the fit found outside its \code{data} has to be a column of
     \code{newdata}, under the name it has in the call. One that it only looks values up in, as \code{pop} in
@@ -90,6 +90,7 @@ refit(object, newresp, \dots)
     the groups in each posterior draw, the same draw at both treatments. Where \code{group.by} looks groups up,
     as in \code{region[state]}, leave a column \code{region} out of \code{newdata}, or give the groups here:
     such a column is read in place of the fit's \code{region}, and a group not found in it is missing.
+    A \code{group.by} in \code{args.trt} or \code{args.rsp} is read in \code{newdata} for its own model.
   }
   \item{offset}{
     The response model's offset for the rows of \code{newdata}, one number or one for each row, used at both

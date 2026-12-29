@@ -301,6 +301,11 @@ test_that("group.by written as a term of an equation is one column with it", {
   )) {
     name <- deparse1(written)
     groups <- eval(written, fgData)[3:10]
+    ## numbers are a predictor in the equation and groups in group.by
+    if (is.numeric(groups)) {
+      name <- deparse1(call("factor", written))
+      groups <- factor(groups)
+    }
     placements <- list(
       list(confounders = call("+", quote(x), written)),
       list(confounders = quote(x), parametric = written),

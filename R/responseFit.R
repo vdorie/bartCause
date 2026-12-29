@@ -1819,6 +1819,10 @@ getTMLEResponseFit <-
         envir = callingEnv
       )
 
+      ## the common support rule and the missing responses leave rows out
+      isFit <- commonSup.sub & !is.na(y.all)
+      refuseGroupsOfOneArm(group.by[isFit], trt[isFit])
+
       est <- lapply(levels(group.by), function(level) {
         levelRows <- group.by %in% level & commonSup.sub
 

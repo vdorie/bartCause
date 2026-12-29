@@ -120,6 +120,18 @@ bartc <- function(
     matchedCall[["treatment"]] <- matchedCall[["treatment"]][[2L]]
   }
   seed <- resolveSeedNA(seed, "bartc")
+  ## clinics given as numbers are groups on every route: a varying intercept reads
+  ## them so, and a predictor of the trees is a factor for it
+  if (!isTRUE(use.ranef)) {
+    given <- if (!is.null(matchedCall[["data"]])) data
+    groups <- tryCatch(
+      evalAhead(matchedCall[["group.by"]], given, callingEnv),
+      error = function(e) NULL
+    )
+    if (is.numeric(groups) && is.null(dim(groups))) {
+      matchedCall[["group.by"]] <- call("factor", matchedCall[["group.by"]])
+    }
+  }
   ## a list( ) written in the call is read as its expressions, not evaluated
   readData <- function(call) {
     withDataRead(
@@ -600,6 +612,9 @@ bartc <- function(
     callingEnv,
     forwarded$written[["treatment"]]
   )
+  if (method.rsp == "tmle" && isTRUE(group.effects) && !is.null(z)) {
+    refuseGroupsOfOneArm(group.by, z)
+  }
   ## bcf refuses a parametric equation itself
   if (method.rsp != "bcf") {
     stopIfParametricMissing(

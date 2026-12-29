@@ -283,6 +283,11 @@
             \pkg{stan4bart} equivalents rather than left at
             \pkg{stan4bart}'s defaults, as are the other settings of the trees
             that \code{dbarts::bart} takes, such as \code{monotone}.
+      \item With \code{use.ranef = FALSE} a \code{group.by} of numbers, such as
+            the ids of clinics, is read as groups, as \code{factor(clinic)} is.
+            1.0-10 used the numbers as one number, unless
+            \code{group.effects = TRUE}, where it stopped with \dQuote{unique()
+            applies only to vectors}. The estimates of such calls change.
       \item With \code{weights}, \code{method.rsp = "tmle"} now uses the
             \pkg{tmle} package, version 2.0.0 or later, which is required for
             this; a built-in estimator was used in 1.0-10. Weighted TMLE
@@ -763,6 +768,10 @@
             \code{data} has a column \code{v} or \code{k}. An equation held in
             a variable, or made by an expression, is still read where
             \code{data} has no column of a name in it.
+      \item Without \code{data}, a matrix of confounders can have columns
+            without a name, as the second of \code{cbind(x1, x1^2)}. They are
+            named \code{V2} and so on. It stopped.
+      \item \code{predict} takes a list of columns as \code{newdata}.
       \item \code{subset = NULL} keeps every row, as in \code{lm}. It
             stopped with \dQuote{subscript out of bounds}.
       \item \code{subset} written as an expression of the columns of

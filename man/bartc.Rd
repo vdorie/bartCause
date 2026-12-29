@@ -94,7 +94,8 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     \code{parametric}: compute \code{mean(z)} before the call and write the
     number. A term that reads the treatment, as \code{I(z * x)} does, is worked
     out at both treatments, and reads a factor by its levels, as in
-    \code{I((arm == "drug") * x)}. The propensity score model, which predicts
+    \code{I((arm == "drug") * x)}. A term can call a function of your own, as in
+    \code{\link{lm}}. The propensity score model, which predicts
     the treatment, leaves such a term out: write \code{x + I(z * x)} for the
     scores to adjust for \code{x}. It leaves out the columns that the treatment
     is computed from as well, where all of them are confounders, as \code{dose}
@@ -172,8 +173,10 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     so it must have a population weight of 0; \code{bartc} refuses it before
     fitting when no \code{family} is given and the response is not 0/1, or
     when \code{family} plainly says gaussian (the string, a family object, or
-    a call of \code{gaussian}), and after the fits for any other family. Can
-    refer to \code{data} if provided.
+    a call of \code{gaussian}), and after the fits for any other family. Weights
+    that read the treatment, as \code{ifelse(z == 1, 2, 1)} does, are those of
+    the treatment that a row got: its outcome at the other treatment is drawn
+    with the same weight. Can refer to \code{data} if provided.
   }
   \item{method.rsp}{
     A character string specifying which method to use when fitting the response
@@ -221,7 +224,8 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     its bare name, as in \code{group.by = country}, or an expression of the
     columns and of variables in the calling frame, such as
     \code{as.factor(country)} or \code{dat[[name]]}, that has one value for each
-    row; a string naming a column is refused. A name is looked up in
+    row; a string naming a column is refused. Numbers, as the ids of clinics
+    are, name groups too. A name is looked up in
     \code{data} first and then where the call was written, so a column hides a
     variable of the same name.
 
@@ -275,7 +279,8 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     Logical specifying if effects should be calculated within groups if the
     \code{group.by} variable is provided. Response methods of \code{"tmle"} and
     \code{"p.weight"} are such that if group effects are calculated, then the
-    population effect is not provided.
+    population effect is not provided. With \code{"tmle"} every group needs rows
+    of both treatments.
   }
   \item{offset.rsp, offset.trt}{
     A known part of the model's linear predictor, which is added to it and not
@@ -545,7 +550,8 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
           translation. So does a setting that is in \code{bart_args}: the same
           setting outside it is not used for that model, and a warning says so
           if neither model uses one given outside.
-          The other settings of the trees, such as \code{monotone}, have to be
+          The settings of the trees that are not arguments of
+          \code{\link[dbarts]{bart}}, such as \code{proposal.probs}, have to be
           in \code{bart_args}: in the call they are not used, with a warning.
           Those without a \code{bart} spelling, such as
           \code{adapt_delta} and \code{max_energy_error}, are passed on as they

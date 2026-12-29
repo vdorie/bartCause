@@ -19,10 +19,19 @@ fit <- bartc(
   verbose = FALSE
 )
 
-p.score <- fitted(glm(z ~ x + g, family = stats::binomial, data = testData))
+p.score <- fitted(glm(
+  z ~ x + factor(g),
+  family = stats::binomial,
+  data = testData
+))
 
 set.seed(22)
-x.train <- cbind(z = testData$z, testData$x, p.score, testData$g)
+x.train <- data.frame(
+  z = testData$z,
+  testData$x,
+  p.score,
+  g = factor(testData$g)
+)
 x.test <- x.train
 x.test[, "z"] <- 1 - x.test[, "z"]
 bartFit <- dbarts::bart(
