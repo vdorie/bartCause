@@ -735,8 +735,13 @@ withChangedVariables <- function(
   ofParts <- swaps[isRead]
   for (variable in computed) {
     now <- swapTerms(variable$expr, ofParts)
-    if (!identical(from, seq_len(n))) {
-      refuseRowsBeside(now, variable$label, newData, env, n, anyNA(from))
+    if (anyNA(from)) {
+      ## a variable that the 'na.action' was not shown is on the rows of the data
+      others <- setdiff(all.vars(now), c(names(newData), names(env), tables))
+      rows <- rapply(lapply(others, get0, env), NROW, how = "unlist")
+      if (n %in% rows) {
+        stopRowsUnknown()
+      }
     }
     if (!is.null(variable$path)) {
       call[[variable$path]] <- now
@@ -773,61 +778,6 @@ withChangedVariables <- function(
   }
   result$isChanged <- TRUE
   result
-}
-
-## Stops where 'expr', called 'label', which is computed on the rows an 'na.action'
-## returned, reads a variable of the caller's with a value for each of the 'n'
-## rows of the data that could not be put on them: neither in 'data' nor in 'env'
-## itself, as one that only a function called in it reads, or, where the rows are
-## 'unknown', any that the 'na.action' was not shown.
-refuseRowsBeside <- function(expr, label, data, env, n, unknown) {
-  hasRows <- function(value) {
-    if (is.list(value) && !is.data.frame(value)) {
-      any(vapply(value, hasRows, NA))
-    } else {
-      (is.data.frame(value) || is.atomic(value) || isOpaque(value)) &&
-        NROW(value) == n
-    }
-  }
-  look <- function(expr, env, known) {
-    mapTerms(
-      expr,
-      function(e, hidden, mode) {
-        name <- if (is.symbol(e)) as.character(e) else ""
-        if (name %in% c("", known, hidden)) {
-          return(NULL)
-        }
-        value <- get0(name, env, mode = mode)
-        if (is.function(value)) {
-          of <- environment(value)
-          isOfPackage <- is.primitive(value) ||
-            isNamespace(of) ||
-            !identical(of, emptyenv()) && isNamespace(parent.env(of))
-          if (!isOfPackage) {
-            look(body(value), of, c(known, name, names(formals(value))))
-          }
-        } else if (hasRows(value)) {
-          if (unknown) {
-            stopRowsUnknown()
-          }
-          stop(
-            label,
-            " uses '",
-            name,
-            "', which cannot be put on the rows that 'na.action' returned; ",
-            "write ",
-            label,
-            " with columns of the data alone",
-            call. = FALSE
-          )
-        }
-        NULL
-      },
-      namesOf = function(e) names(withSeedKept(eval(e, as.list(data), env)))
-    )
-  }
-  look(expr, env, c(names(data), ls(env, all.names = TRUE)))
-  invisible(NULL)
 }
 
 ## 'e' with each expression in it that 'swaps' has, a list of an expression

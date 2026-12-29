@@ -1434,13 +1434,13 @@ test_that("an offset that uses the treatment is of the rows na.action returns", 
     ),
     fitOf(quote(bartc(y, z, x, data = on)), opposite(whole), subset = isKept)
   )
-  ## a function that a row's values are read in by itself is not on the rows
-  ## returned, and the call stops where that matters
+  ## a function of the user's is run on the rows returned and believed, one that
+  ## reads as many values elsewhere as the data has rows too
   whole <- na.omit(data)
   row.names(whole) <- seq_len(nrow(whole))
   held <- whole$w
   ofHeld <- function(z) 3 * z * held
-  unheld <- function(z) 3 * z
+  ofMean <- function(z) 3 * z * mean(held)
   switched <- function(d) {
     d$z[4] <- 1 - d$z[4]
     d
@@ -1459,24 +1459,18 @@ test_that("an offset that uses the treatment is of the rows na.action returns", 
     fitOf(reads, whole, na.action = switched),
     fitOf(routes$alone, switched(whole))
   )
-  for (action in list(
-    function(d) sorted(switched(d)),
-    function(d) sorted(switched(d))[1:20, ]
-  )) {
-    expect_error(
+  few <- function(d) sorted(switched(d))[1:20, ]
+  expect_error(
+    suppressWarnings(fitOf(reads, whole, na.action = few)),
+    "'offset.rsp' must be one number or have one value for each row \\(20\\)"
+  )
+  reads$offset.rsp <- quote(ofMean(z))
+  for (action in list(few, function(d) nameless(sorted(d)))) {
+    expect_equal(
       fitOf(reads, whole, na.action = action),
-      "'offset.rsp' uses 'held', which cannot be put on the rows that 'na.act"
+      fitOf(reads, action(whole))
     )
   }
-  expect_error(
-    fitOf(reads, whole, na.action = function(d) nameless(sorted(d))),
-    "cannot tell which rows 'na.action' returned; it should keep the row names"
-  )
-  reads$offset.rsp <- quote(unheld(z))
-  expect_equal(
-    fitOf(reads, whole, na.action = function(d) nameless(sorted(d))),
-    fitOf(reads, nameless(sorted(whole)))
-  )
   ## a variable of the caller's is shown, and goes with the rows
   reads$offset.rsp <- quote(3 * z * held)
   expect_equal(
