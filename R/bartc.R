@@ -1186,8 +1186,12 @@ bartc <- function(
   }
   if (!is.null(matchedCall[["group.by"]])) {
     result[["group.by"]] <- group.by
-    ## the column that predict puts new rows' groups in, for each model
-    result[["groupNames"]] <- c(rsp = groupName, trt = groupName.trt)
+    ## the column that predict puts new rows' groups in, for each model but where
+    ## it works them out at both treatments
+    result[["groupNames"]] <- c(
+      rsp = if (!any(groupName %in% names(treated$read))) groupName,
+      trt = groupName.trt
+    )
     if (use.ranef) {
       result[["use.ranef"]] <- use.ranef
     }

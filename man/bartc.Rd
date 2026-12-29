@@ -98,8 +98,7 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     the treatment, leaves such a term out: write \code{x + I(z * x)} for the
     scores to adjust for \code{x}. It leaves out the columns that the treatment
     is computed from as well, where all of them are confounders, as \code{dose}
-    with \code{treatment = dose > 5}. A \code{group.by} that reads the
-    treatment stays in it, and gives the scores the treatment. The treatment in a term is what
+    with \code{treatment = dose > 5}. The treatment in a term is what
     \code{treatment} says, written the same way, or a variable in it that has
     one value for the treated and one for the untreated; everything else keeps
     the value each row has, a copy of the treatment under another name as well.
@@ -221,6 +220,16 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     row; a string naming a column is refused. A name is looked up in
     \code{data} first and then where the call was written, so a column hides a
     variable of the same name.
+
+    A \code{group.by} that reads the treatment, as \code{paste(z, g)} does, is
+    worked out at both treatments, as a term of the confounders is, and is left
+    out of the propensity score model; the effects are reported for the groups
+    that the rows are in. Where the treatment was given to whole clusters, a
+    cluster is the same at both treatments. If the clusters are numbered from 1
+    in each arm, give them names of their own over the whole trial in a column
+    made before the call, as in \code{data$clinic.id <- paste(data$z, data$clinic)},
+    and write \code{group.by = clinic.id}: with \code{group.by = paste(z, clinic)}
+    the intervals are too short.
   }
   \item{commonSup.rule}{
     Rule for exclusion of observations lacking in common support. Options are

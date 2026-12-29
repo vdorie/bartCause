@@ -523,6 +523,10 @@
             treatment, such as \code{I(z * x1)}. 1.0-10 gave the treatment's
             model that term, which has the treatment in it, so a BART model's
             scores came out near 0 and 1.
+      \item A \code{group.by} that reads the treatment, such as
+            \code{paste(z, g)}, is treated as such a term is: worked out at both
+            treatments, and left out of the propensity score model. 1.0-10 did
+            neither, and its effects could come out much too small.
       \item A \code{parametric} equation with missing responses fit, and
             \code{summary} then stopped with \dQuote{non-conformable
             arrays}; the rows are predicted at both treatments, as without a

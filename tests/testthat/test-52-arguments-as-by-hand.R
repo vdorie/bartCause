@@ -2317,19 +2317,6 @@ test_that("a term that reads the treatment of other rows stops", {
     )))
     expect_s3_class(fit, "bartcFit")
   }
-  ## a group keeps the value that it had
-  data$h <- ave(data$z, data$x1 > 0)
-  expect_by_hand(
-    quote(bartc(
-      y,
-      z,
-      x2,
-      data = data,
-      group.by = ave(z, x1 > 0),
-      use.ranef = FALSE
-    )),
-    quote(bartc(y, z, x2, data = data, group.by = h, use.ranef = FALSE))
-  )
   expect_by_hand(
     quote(bartc(y, z, x1 + scale(z, scale = FALSE), data = data)),
     bquote(bartc(y, z, x1 + I(z - .(mean(data$z))), data = data))
@@ -2448,6 +2435,159 @@ test_that("a term has its values from before an 'na.action' leaves rows out, whi
     predict(handFit(omit), data, type = "mu.1"),
     predict(handFit(whole), data, type = "mu.1")
   )
+})
+
+## groups that are in both arms, and 'h', what paste(z, g) has
+handGrouped <- transform(
+  handData,
+  g = rep(1:4, each = 2, length.out = handN),
+  arm = factor(c("none", "drug")[z + 1], c("none", "drug"))
+)
+handGrouped$h <- paste(handGrouped$z, handGrouped$g)
+
+test_that("a group.by that reads the treatment is what the same term of an equation is", {
+  skip_if_not_installed("lme4")
+  skip_if_not_installed("stan4bart")
+  data <- handGrouped
+  data$x2[c(4L, 9L)] <- NA
+  data$arm <- handGrouped$arm
+  forward <- function(...) bartc(...)
+  for (group in alist(paste(z, g), interaction(z, g), paste(arm, g))) {
+    for (use.ranef in c(TRUE, FALSE)) {
+      term <- if (use.ranef) bquote((1 | .(group))) else group
+      forms <- alist(
+        bartc(y, z, x1, data = handGrouped),
+        forward(y, z, x1, data = handGrouped, method.trt = "glm"),
+        bartc(y, z, x1, data = handGrouped, subset = x2 > -1),
+        bartc(y, z, x1 + x2, data = data, na.action = na.omit)
+      )
+      for (expr in forms) {
+        if ("arm" %in% all.vars(group)) {
+          expr[[3L]] <- quote(arm)
+        }
+        as <- expr
+        expr$parametric <- quote(x3)
+        expr$group.by <- group
+        expr$use.ranef <- use.ranef
+        as$parametric <- bquote(x3 + .(term))
+        expr$data <- bquote(transform(.(expr$data), x3 = x1^2))
+        as$data <- expr$data
+        expect_by_hand(expr, as)
+      }
+    }
+  }
+})
+
+test_that("a group.by that reads the treatment is at both in every response model, and not in the scores", {
+  data <- handGrouped
+  others <- transform(data, z = 1 - z, h = paste(1 - z, g))
+  for (method.rsp in c("bart", "p.weight", "bcf")) {
+    fit <- handFit(bquote(bartc(
+      y,
+      z,
+      x1,
+      data = data,
+      method.trt = "glm",
+      method.rsp = .(method.rsp),
+      group.by = paste(z, g),
+      use.ranef = FALSE,
+      group.effects = TRUE
+    )))
+    scores <- glm(z ~ x1, family = binomial, data = data)
+    expect_equal(unname(fit$p.score), unname(fitted(scores)))
+    expect_identical(levels(fit$group.by), sort(unique(data$h)))
+    ## the same trees, fit with the groups in a column
+    column <- handFit(bquote(bartc(
+      y,
+      z,
+      x1,
+      data = data,
+      method.trt = fit$p.score,
+      method.rsp = .(method.rsp),
+      group.by = h,
+      use.ranef = FALSE,
+      keepTrees = TRUE
+    )))
+    expect_equal(handDraws(fit)[[1L]], handDraws(column)[[1L]])
+    if (method.rsp != "bcf") {
+      new <- others
+      new[[column$name.p.score]] <- fit$p.score
+      expect_equal(
+        handDraws(fit)[[2L]],
+        as.vector(predict(column$fit.rsp, new))
+      )
+    }
+  }
+  expect_message(
+    handLoud(quote(bartc(
+      y,
+      z,
+      x1,
+      data = data,
+      group.by = paste(z, g),
+      use.ranef = FALSE
+    ))),
+    "does not have 'g'",
+    fixed = TRUE
+  )
+})
+
+test_that("without data a group.by that reads the treatment is at both", {
+  x1 <- handGrouped$x1
+  y <- handGrouped$y
+  z <- handGrouped$z
+  g <- handGrouped$g
+  expect_by_hand(
+    quote(bartc(y, z, x1, group.by = paste(z, g), use.ranef = FALSE)),
+    quote(bartc(
+      y,
+      z,
+      x1,
+      data = handGrouped,
+      group.by = paste(z, g),
+      use.ranef = FALSE
+    ))
+  )
+})
+
+test_that("predict works a group.by that reads the treatment out at both", {
+  routes <- if (
+    requireNamespace("lme4", quietly = TRUE) &&
+      requireNamespace("stan4bart", quietly = TRUE)
+  ) {
+    c(FALSE, TRUE)
+  } else {
+    FALSE
+  }
+  for (use.ranef in routes) {
+    for (method.trt in c("bart", "glm")) {
+      info <- paste(use.ranef, method.trt)
+      fit <- handFit(bquote(bartc(
+        y,
+        z,
+        x1,
+        data = handGrouped,
+        method.trt = .(method.trt),
+        group.by = paste(z, g),
+        use.ranef = .(use.ranef),
+        keepTrees = TRUE
+      )))
+      ## the treatment of the new rows is not read
+      new <- handGrouped[c("x1", "g")]
+      for (type in c("mu.0", "mu.1", "icate")) {
+        expect_equal(
+          as.vector(predict(fit, new, type = type)),
+          as.vector(extract(fit, type, "all")),
+          info = paste(info, type)
+        )
+      }
+      scores <- predict(fit, new, type = "p.score")
+      if (is.matrix(scores)) {
+        scores <- colMeans(scores)
+      }
+      expect_equal(unname(scores), unname(fit$p.score), info = info)
+    }
+  }
 })
 
 test_that("what reads a factor treatment has its labels, at both treatments", {

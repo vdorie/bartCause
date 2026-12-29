@@ -250,7 +250,14 @@ withDataRead <- function(call, env, args, use.ranef, seed) {
       }
       arguments
     })
-    hasFormula <- any(vapply(values, inherits, NA, "formula"))
+    noColumns <- function() {
+      n <- NROW(evalAhead(call[["treatment"]], NULL, env))
+      as.data.frame(matrix(0, n, 0L))
+    }
+    ## a group that reads the treatment needs columns too, for withTreatedTerms
+    hasFormula <- any(vapply(values, inherits, NA, "formula")) ||
+      is.call(call[["group.by"]]) &&
+        isTreatedGroup(call[["group.by"]], call, noColumns(), env)
     generated <- get0("generated names", env)
     overLists(function(arguments, label) {
       for (argument in c("confounders", "parametric")) {
@@ -271,8 +278,7 @@ withDataRead <- function(call, env, args, use.ranef, seed) {
     })
     env[["generated names"]] <- generated
     if (hasFormula) {
-      n <- NROW(evalAhead(call[["treatment"]], NULL, env))
-      data <- as.data.frame(matrix(0, n, 0L))
+      data <- noColumns()
     }
   }
   if (isListOfColumns(data) && !isMatrixOfList(call, data, env)) {
@@ -298,8 +304,14 @@ withDataRead <- function(call, env, args, use.ranef, seed) {
     read[[label]] <<- list()
     for (argument in c("confounders", "parametric", "group.by")) {
       expr <- arguments[[argument]]
-      ## a group with an intercept of its own is resolveGroupColumn's
-      if (is.null(expr) || argument == "group.by" && use.ranef) {
+      if (is.null(expr)) {
+        next
+      }
+      ## a group with an intercept of its own is resolveGroupColumn's, and one that
+      ## reads the treatment withTreatedTerms's
+      isOther <- argument == "group.by" &&
+        (use.ranef || isTreatedGroup(expr, call, data, env))
+      if (isOther) {
         next
       }
       equation <- readEquation(
@@ -813,6 +825,12 @@ treatmentOfCall <- function(call, data, env) {
   if (!is.null(read) && length(read$z) == nrow(data)) {
     treatmentToSet(call[["treatment"]], read$z, read$rows, data, env)
   }
+}
+
+## Whether the 'group' of 'call' has another value at the other treatment
+isTreatedGroup <- function(group, call, data, env) {
+  is.data.frame(data) &&
+    changesWithTreatment(group, treatmentOfCall(call, data, env), data, env)
 }
 
 ## Whether 'e' has another value with each row at the 'treatment' it did not get,

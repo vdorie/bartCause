@@ -402,7 +402,8 @@ predict.bartcFit <-
 
     ## the new rows' groups are read as bartc reads them, from newdata
     groupExpr <- if (!is.null(object$call)) object$call$group.by
-    if (!is.null(object[["group.by"]]) && missing(group.by)) {
+    groupNames <- as.list(object[["groupNames"]])
+    if (length(groupNames) > 0L && missing(group.by)) {
       group.by <- valueOnNewRows(object[["newRows"]]$group.by, x.given)
       if (length(group.by) != nrow(x.new)) {
         stop(
@@ -420,9 +421,13 @@ predict.bartcFit <-
         )
       }
     }
-    ## the new rows with their groups in the column that a model's fit has them in
+    ## the new rows with their groups in the column that a model's fit has them in,
+    ## where it has them and withTreatedColumns does not
     withGroups <- function(rows, fit, model) {
-      column <- object[["groupNames"]][[model]]
+      column <- groupNames[[model]]
+      if (is.null(column)) {
+        return(rows)
+      }
       if (!use.ranef) {
         checkFixedGroups(fit, column, group.by)
       }
@@ -508,7 +513,7 @@ predict.bartcFit <-
       }
 
       if (object$method.trt == "glm") {
-        if (!is.null(object[["group.by"]])) {
+        if (!is.null(groupNames$trt)) {
           # uses lmer where the groups have an intercept each, else lm
           if (use.ranef && anyNA(group.by)) {
             stop(

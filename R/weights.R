@@ -442,14 +442,14 @@ treatmentCodedInData <- function(matchedCall, env) {
   result
 }
 
-## The 'call' of bartc, read in 'env', with each term of its equations that is
-## worked out from the treatment, as I(z * x) is, a column of the data under its
-## own text. The fits have the treatment as 0 and 1, while a term is of the
-## caller's own variables, with their types and their levels. 'coded' is what
-## treatmentCodedInData has of the call, and what else reads a factor that is
-## coded in its place, as a group can, is worked out before that. 'args' are the
-## lists of arguments that were given by value. A fit of the 'stan4bartRoute' has
-## no coefficient for a label that no row of it has.
+## The 'call' of bartc, read in 'env', with each term of its equations and each
+## group.by that is worked out from the treatment, as I(z * x) and paste(z, g)
+## are, a column of the data under its own text. The fits have the treatment as 0
+## and 1, while a term is of the caller's own variables, with their types and their
+## levels. 'coded' is what treatmentCodedInData has of the call, and what else reads
+## a factor that is coded in its place, as a group can, is worked out before that.
+## 'args' are the lists of arguments that were given by value. A fit of the
+## 'stan4bartRoute' has no coefficient for a label that no row of it has.
 ##
 ## 'other' has the columns with each row at the treatment it did not get, 'columns'
 ## the names that the data gained, and 'read', by the name of each model's list,
@@ -498,7 +498,9 @@ withTreatedTerms <- function(call, env, coded, stan4bartRoute, args, seed) {
   }
   isAmong <- function(e, terms) any(vapply(terms, identical, NA, e))
   all <- do.call(c, unname(equations))
-  terms <- termsIn(all)
+  ## a group is one expression, of which z * g is a product
+  groups <- Filter(is.call, lapply(unname(lists), `[[`, "group.by"))
+  terms <- c(termsIn(all), groups)
   ofFixed <- termsIn(all, withGroups = FALSE)
   ofParametric <- termsIn(do.call(c, lapply(equations, `[`, "parametric")))
   columns <- lapply(terms[!duplicated(terms)], function(e) {
@@ -535,6 +537,11 @@ withTreatedTerms <- function(call, env, coded, stan4bartRoute, args, seed) {
     for (argument in names(equations[[label]])) {
       expr <- lists[[label]][[argument]]
       lists[[label]][[argument]] <- swapTerms(expr, swaps)
+    }
+    for (swap in swaps) {
+      if (identical(lists[[label]][["group.by"]], swap$from)) {
+        lists[[label]][["group.by"]] <- swap$to
+      }
     }
     observed <- c("response", "subset", "group.by", "weights", "weights.rsp")
     for (argument in if (is.symbol(coded$given)) observed) {
@@ -577,7 +584,10 @@ withTreatedTerms <- function(call, env, coded, stan4bartRoute, args, seed) {
   result$changing <- names(Filter(isChanging, columns))
   ## an equation in the response model's list is read in the place of the call's
   ofResponse <- c(equations$args.rsp, equations$call)
-  ofResponse <- termsIn(ofResponse[!duplicated(names(ofResponse))])
+  ofResponse <- c(
+    termsIn(ofResponse[!duplicated(names(ofResponse))]),
+    groups
+  )
   isRead <- vapply(columns, function(of) isAmong(of$term, ofResponse), NA)
   result$read <- lapply(columns[isRead], `[[`, "read")
   result$treatment <- treatment[c("expr", "values", "variables")]
@@ -1427,12 +1437,12 @@ withoutTreatmentTerms <- function(expr, reads, terms = list()) {
   if (length(kept) == 0L) NULL else sumOf(kept)
 }
 
-## The propensity model's 'call' with its equations without the terms that read
-## the treatment, that model's response. 'treated' is what withTreatedTerms has of
-## the treatment, and 'madeOf' the variables it is computed from: with all of them
-## among its predictors the model has its answer there, and with some it does not.
-## 'lost' and 'madeOf' name the variables that no equation has any longer, the
-## latter those of 'madeOf'.
+## The propensity model's 'call' without the terms of its equations that read the
+## treatment, that model's response, and without a group.by that does. 'treated' is
+## what withTreatedTerms has of the treatment, and 'madeOf' the variables it is
+## computed from: with all of them among its predictors the model has its answer
+## there, and with some it does not. 'lost' and 'madeOf' name the variables that no
+## equation has any longer, the latter those of 'madeOf'.
 withPropensityEquations <- function(call, env, treated, madeOf) {
   data <- eval(call[["data"]], env)
   treatment <- call[["treatment"]]
@@ -1456,7 +1466,8 @@ withPropensityEquations <- function(call, env, treated, madeOf) {
   given <- lapply(call[arguments[arguments %in% names(call)]], function(e) {
     parametricEquation(e, data, env)
   })
-  read <- unlist(lapply(given, readByEquation))
+  group <- call[["group.by"]]
+  read <- c(unlist(lapply(given, readByEquation)), readBy(group))
   isAnswer <- length(madeOf) > 0L && all(names(madeOf) %in% read)
   ofTreatment <- c(
     if (is.symbol(treatment)) as.character(treatment),
@@ -1477,7 +1488,10 @@ withPropensityEquations <- function(call, env, treated, madeOf) {
       call[[argument]] <- if (hasTerms) without
     }
   }
-  has <- c(unlist(lapply(kept, readByEquation)), readBy(call[["group.by"]]))
+  if (!is.null(group) && reads(group)) {
+    call[["group.by"]] <- group <- NULL
+  }
+  has <- c(unlist(lapply(kept, readByEquation)), readBy(group))
   list(
     call = call,
     lost = setdiff(read, c(ofTreatment, has)),
