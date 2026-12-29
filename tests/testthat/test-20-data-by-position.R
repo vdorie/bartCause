@@ -43,3 +43,39 @@ test_that("data given by position is refused with the name to pass it by", {
   )
   expect_false(grepl("fourth argument", message, fixed = TRUE))
 })
+
+test_that("a data frame in the fourth place is 'parametric' beside vectors of any type", {
+  skip_if_not_installed("stan4bart")
+
+  y <- formData$y
+  z <- formData$z
+  w <- data.frame(w = formData$x2)
+  labels <- rep_len(c("a", "b", "c"), length(y))
+  fitOf <- function(confounders, ...) {
+    fit <- bartc(
+      y,
+      z,
+      confounders,
+      ...,
+      n.samples = 5L,
+      n.burn = 5L,
+      n.chains = 1L,
+      n.threads = 1L,
+      n.trees = 5L,
+      seed = 1L,
+      verbose = FALSE
+    )
+    extract(fit, "icate")
+  }
+  for (confounders in list(factor(labels), labels, labels == "a")) {
+    expect_equal(fitOf(confounders, w), fitOf(confounders, parametric = w))
+  }
+  ## what names columns of the data is no vector
+  for (confounders in alist(~ x1 + x2, "x1 + x2")) {
+    expect_error(
+      eval(bquote(bartc(y, z, .(confounders), formData))),
+      "'data' must be passed by name, data = formData",
+      fixed = TRUE
+    )
+  }
+})

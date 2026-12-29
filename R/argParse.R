@@ -2764,7 +2764,9 @@ dropOverriddenSpellings <- function(call, listNames, argName = "the list") {
 ## frame is a legitimate 'parametric' only for the vector form of the call,
 ## where the confounders are values too, so the call is refused when data is
 ## missing, the fourth argument evaluates to a data frame and the confounders
-## are not values the caller can see. Each is evaluated in the caller's frame
+## are not values the caller can see, of any type: a formula and a string of one
+## are none, nor is the function that a column's name can be. Each is evaluated in
+## the caller's frame
 ## where an error or a warning means "not a value there", and nothing else is
 ## forced.
 refuseDataGivenByPosition <- function(matchedCall, env) {
@@ -2783,7 +2785,11 @@ refuseDataGivenByPosition <- function(matchedCall, env) {
     return(invisible(NULL))
   }
   confounders <- valueOf(matchedCall[["confounders"]])
-  if (is.numeric(confounders) || is.data.frame(confounders)) {
+  if (
+    is.atomic(confounders) &&
+      length(confounders) > 1L ||
+      !is.null(dim(confounders))
+  ) {
     return(invisible(NULL))
   }
 
