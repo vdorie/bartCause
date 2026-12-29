@@ -2309,8 +2309,9 @@ test_that("the rows an na.action returned are told by dbarts' rule", {
   gone <- naRows(data, names(data))
   kept <- setdiff(seq_len(n), gone)
   wrong <- seq_along(gone) + 20L
-  ## The names say which, unless they are a new count of the rows. Then it is the
-  ## rows whose values were kept, and where neither says, they are not told.
+  ## The names say which. A new count of the rows names none of these data's; then
+  ## it is the rows whose values were kept, and where neither says, they are not
+  ## told.
   ## dbarts and stan4bart test the same functions.
   placed <- list(
     "complete" = list(complete, kept),
@@ -2384,7 +2385,7 @@ test_that("the rows an na.action returned are told by dbarts' rule", {
   }
 })
 
-test_that("na.omit in the function tells rows left out at the end of the data", {
+test_that("rows left out at the end of the data are told by their names", {
   data <- na.omit(naData()[c("y", "z", "x")])
   row.names(data) <- NULL
   n <- nrow(data)
@@ -2405,14 +2406,11 @@ test_that("na.omit in the function tells rows left out at the end of the data", 
     d$x <- 2 * d$x
     d
   }
-  ## it kept the names, but 1 to n - 3 can be a new count
-  expect_error(
-    fitOf(function(d) double(d[complete.cases(d), ])),
-    "leave rows out with na.omit(), and not repeat rows",
-    fixed = TRUE
-  )
-  fit <- fitOf(function(d) double(na.omit(d)))
-  expect_equal(as.vector(fit$p.score), scores[seq_len(n - 3L)])
+  ## the names kept run from 1, as a new count of the rows would
+  for (drops in list(function(d) d[complete.cases(d), ], na.omit)) {
+    fit <- fitOf(function(d) double(drops(d)))
+    expect_equal(as.vector(fit$p.score), scores[seq_len(n - 3L)])
+  }
 })
 
 test_that("a confounder is sparse again where that takes less memory", {
