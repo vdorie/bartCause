@@ -92,7 +92,14 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     \code{offset.trt}. A term whose value in a row depends on the treatment of
     other rows, as in \code{I((z - mean(z)) * x)}, is refused here and in
     \code{parametric}: compute \code{mean(z)} before the call and write the
-    number. A term that reads the treatment, as \code{I(z * x)} does, is worked
+    number. Terms such as \code{I(x - mean(x))}, \code{rank(x)} and
+    \code{cut(x, 4)}, whose value in a row depends on the other rows, stop the
+    call too, here, in \code{parametric} and in \code{group.by}, since
+    \code{predict} would give new rows other values: add such a term to
+    \code{data} as a column instead.
+    \code{cut(x, c(0, 5, 10))}, \code{scale(x)} and \code{poly(x, 2)} are used
+    as they are, as the last two keep the center and the scale that the fit had.
+    A term that reads the treatment, as \code{I(z * x)} does, is worked
     out at both treatments, and reads a factor by its levels, as in
     \code{I((arm == "drug") * x)}. A term can call a function of your own, as in
     \code{\link{lm}}. The propensity score model, which predicts
@@ -127,7 +134,7 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   }
   \item{subset}{
     An optional vector using to subset the data. Can refer to \code{data} if
-    provided. A term such as \code{I(x - mean(x))} is computed on all rows of
+    provided. A term such as \code{scale(x)} is computed on all rows of
     \code{data} first, as in \code{\link{lm}}. The same goes for rows that
     \code{na.action} leaves out.
   }
@@ -224,7 +231,8 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     its bare name, as in \code{group.by = country}, or an expression of the
     columns and of variables in the calling frame, such as
     \code{as.factor(country)} or \code{dat[[name]]}, that has one value for each
-    row; a string naming a column is refused. Numbers, as the ids of clinics
+    row; a string naming a column is refused, and so is a group that depends on
+    the other rows, as \code{cut(x, 4)} does. Numbers, as the ids of clinics
     are, name groups too. With \code{use.ranef = FALSE} the groups are a
     predictor under the name that they are written with, by which
     \code{split.probs} and the like can name it, or, for numbers that are among

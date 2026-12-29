@@ -240,9 +240,13 @@ bartc <- function(
   )
   matchedCall <- treated$call
   callingEnv <- treated$env
-  ## d[["z"]] beside data = d is a column by that name
-  held <- besideData$beside$args.trt$held
-  treated$terms[held] <- lapply(held, str2lang)
+  ## what each column of a term was written as, by its name
+  ofTerms <- besideData$beside$args.trt
+  treated$written <- c(
+    treated$terms,
+    lapply(ofTerms$read, `[[`, 2L),
+    lapply(stats::setNames(nm = ofTerms$held), str2lang)
+  )
   if (!isListCall(matchedCall[["args.rsp"]])) {
     args.rsp <- treated$args$args.rsp
   }
@@ -1106,6 +1110,14 @@ bartc <- function(
   combineChains <- combineChainsRecord(mu.hat.obs, samples.p.score)
   fit <- restoreGeneratedNames(fit, forwarded$generated)
   fit.trt <- restoreGeneratedNames(fit.trt, forwarded$generated)
+  if (inherits(fit.trt, "glm")) {
+    ## a coefficient has the name of its term, as in a glm of the term itself
+    for (name in besideData$columns) {
+      quoted <- deparse1(as.name(name), backtick = TRUE)
+      names <- names(fit.trt$coefficients)
+      names(fit.trt$coefficients) <- sub(quoted, name, names, fixed = TRUE)
+    }
+  }
   result <- namedList(
     fit.rsp = fit,
     data.rsp = data,

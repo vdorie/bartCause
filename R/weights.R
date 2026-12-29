@@ -518,7 +518,8 @@ withTreatedTerms <- function(call, env, coded, stan4bartRoute, args, seed) {
   }
   isAmong <- function(e, terms) any(vapply(terms, identical, NA, e))
   all <- do.call(c, unname(equations))
-  terms <- c(termsIn(all), groups)
+  ofEquations <- termsIn(all)
+  terms <- c(ofEquations, groups)
   ofFixed <- termsIn(all, withGroups = FALSE)
   ofParametric <- termsIn(do.call(c, lapply(equations, `[`, "parametric")))
   columns <- lapply(terms[!duplicated(terms)], function(e) {
@@ -528,6 +529,7 @@ withTreatedTerms <- function(call, env, coded, stan4bartRoute, args, seed) {
       treatment,
       data,
       env,
+      isGroup = !isAmong(e, ofEquations),
       isParametric = isAmong(e, ofParametric),
       needsRow = stan4bartRoute && isAmong(e, ofFixed)
     )
@@ -600,13 +602,16 @@ withTreatedTerms <- function(call, env, coded, stan4bartRoute, args, seed) {
 ## The column that is read in the place of 'e', a term of an equation written as
 ## 'text', NULL where it does not read the 'treatment' and stays: its 'value' at
 ## the treatment that each row got and the one at the 'other', and what predict
-## needs to 'read' it on new rows. What it draws is a row's at both.
+## needs to 'read' it on new rows. What it draws is a row's at both. It stops where
+## its value in a row depends on other rows, and on their treatment if it is of an
+## equation and not a group.
 treatedColumn <- function(
   e,
   text,
   treatment,
   data,
   env,
+  isGroup,
   isParametric,
   needsRow
 ) {
@@ -625,14 +630,16 @@ treatedColumn <- function(
   if (!is.atomic(value) || NROW(value) != nrow(data)) {
     return(NULL)
   }
-  kept <- stats::makepredictcall(value, e)
+  kept <- keptCall(value, e)
   valueAt <- function(arm) evalAtTreatment(kept, treatment, arm, data, env)
   other <- withSeedKept(tryCatch(
     suppressWarnings(valueAt(1L - treatment$arm)),
     error = identity
   ))
-  if (sameOnRows(as.vector(value), as.vector(other))) {
+  if (!isGroup) {
     refuseTreatmentOfOthers(e, treatment, data, env, text)
+  }
+  if (sameOnRows(as.vector(value), as.vector(other))) {
     refuseSameAtBoth(e, treatment, get0("generated names", env), value)
     return(NULL)
   }
@@ -645,6 +652,24 @@ treatedColumn <- function(
     needsRow
   )
   needsBoth <- needsBothArms(valueAt, treatment$arm)
+  ## as predict works it out on rows of either treatment
+  has <- which(!is.na(treatment$arm))
+  valueOn <- function(rows, at) {
+    onRows <- function(arm, rows) {
+      evalAtTreatment(kept, treatment, arm, rows, env)
+    }
+    onNewRows(onRows, treatment$arm[has][at], rows, needsBoth)
+  }
+  columns <- columnsOfTerm(e, data, env)
+  columns <- columns[names(columns) %not_in% names(treatment$variables)]
+  refuseOfAllRows(
+    rowsOfValue(value, nrow(data), has),
+    valueOn,
+    rowsOfValue(columns, nrow(data), has),
+    text,
+    variableRoles(e, data, env)$isHeld,
+    "its part without the treatment"
+  )
   restoreSeed(after)
   list(
     term = e,
@@ -1460,7 +1485,8 @@ withoutTreatmentTerms <- function(expr, reads, terms = list()) {
 
 ## The propensity model's 'call' without the terms of its equations that read the
 ## treatment, that model's response, and without a group.by that does. 'treated' is
-## what withTreatedTerms has of the treatment, and 'madeOf' the variables it is
+## what withTreatedTerms has of the treatment, with what each column of a term was
+## 'written' as, by its name, and 'madeOf' the variables it is
 ## computed from: with all of them among its predictors the model has its answer
 ## there, and with some it does not. 'lost' and 'madeOf' name the variables that no
 ## equation has any longer, the latter those of 'madeOf'.
@@ -1470,9 +1496,9 @@ withPropensityEquations <- function(call, env, treated, madeOf) {
   n <- NROW(valueIfAny(eval(treatment, data, env)))
   ## a column of a term is what the term was written as
   asWritten <- lapply(
-    stats::setNames(nm = names(treated$terms)),
+    stats::setNames(nm = names(treated$written)),
     function(name) {
-      list(from = as.name(name), to = treated$terms[[name]])
+      list(from = as.name(name), to = treated$written[[name]])
     }
   )
   readBy <- function(e) {
@@ -1500,7 +1526,7 @@ withPropensityEquations <- function(call, env, treated, madeOf) {
       any(readBy(e) %in% ofTreatment) ||
       is.call(treatment) && readsTerm(e, treatment)
   }
-  kept <- lapply(given, withoutTreatmentTerms, reads, treated$terms)
+  kept <- lapply(given, withoutTreatmentTerms, reads, treated$written)
   for (argument in names(given)) {
     without <- swapTerms(kept[[argument]], asWritten[names(treated$other)])
     if (!identical(without, given[[argument]])) {

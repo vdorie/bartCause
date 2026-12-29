@@ -83,7 +83,7 @@ test_that("a bar inside a function in a confounder is a logical or", {
     seed = 4L,
     verbose = FALSE
   )))
-  expect_true("`as.numeric(u | v)`" %in% names(coef(fit$fit.trt)))
+  expect_true("as.numeric(u | v)" %in% names(coef(fit$fit.trt)))
 
   ## with a varying intercept the propensity model is glmer's, which reads a bar
   ## anywhere in its formula

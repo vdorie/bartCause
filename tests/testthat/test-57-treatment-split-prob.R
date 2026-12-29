@@ -466,7 +466,7 @@ test_that("the treatment is its own column, by its name", {
   )
 })
 
-test_that("a confounder computed from all of the rows is not the treatment", {
+test_that("a confounder that is computed is not the treatment", {
   probs <- function(...) {
     splitProbsOf(
       splitFit(..., data = splitData, treatment.split.prob = 0.4)$fit.rsp
@@ -484,12 +484,9 @@ test_that("a confounder computed from all of the rows is not the treatment", {
     ),
     polynomial * c(2 / 3, 4 / 3, 4 / 3, 2 / 3, 1)
   )
-  centered <- c(`I(x1 - mean(x1))` = 0.2, x2 = 0.2, ps = 0.2, z = 0.4)
-  expect_equal(probs(y.na, z, I(x1 - mean(x1)) + x2), centered)
-  expect_equal(
-    probs(y, z, I(x1 - mean(x1)) + x2, subset = x2 > -0.5),
-    centered
-  )
+  squared <- c(`I(x1^2)` = 0.2, x2 = 0.2, ps = 0.2, z = 0.4)
+  expect_equal(probs(y.na, z, I(x1^2) + x2), squared)
+  expect_equal(probs(y, z, I(x1^2) + x2, subset = x2 > -0.5), squared)
 })
 
 test_that("a shortened name is not used, as the warning says", {

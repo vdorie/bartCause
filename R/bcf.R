@@ -1096,11 +1096,6 @@ withTreatedTermsOfBCF <- function(confounders, call, written, z, data, env) {
     withTreatedTerms(call, env, NULL, FALSE, NULL, NULL)
   )
   if (length(treated$other) > 0L) {
-    treatment <- treatmentOfCall(call, call$data, env)
-    for (text in names(treated$terms)) {
-      term <- treated$terms[[text]]
-      refuseTreatmentOfOthers(term, treatment, call$data, env, text)
-    }
     list(
       confounders = treated$call[["confounders"]],
       data = eval(treated$call[["data"]], treated$env),
