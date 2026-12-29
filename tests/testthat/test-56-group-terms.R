@@ -157,7 +157,7 @@ test_that("a bar inside a function is a logical or", {
         if (length(groups) > 0L) "g"
       )
       expect_equal(
-        dim(predict(fit, gtData[1:3, ], group.by = gtData$g[1:3]))[2L],
+        dim(predict(fit, gtData[1:3, ]))[2L],
         3L
       )
     }
