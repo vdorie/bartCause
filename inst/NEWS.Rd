@@ -287,12 +287,11 @@
             the ids of clinics, is read as groups, as \code{factor(clinic)} is.
             1.0-10 used the numbers as one number. The estimates of such calls
             change, and \code{predict} stops at a clinic that the fit did not
-            have, where 1.0-10 took any number.
+            have, where 1.0-10 took any number given as its \code{group.by}.
       \item With \code{group.effects = TRUE} a level of \code{group.by} that
             no row of the fit has is left out, and the other groups are
-            reported. 1.0-10 then gave one row, named \code{FALSE}, for all of
-            them with \code{use.ranef = FALSE}, and stopped with
-            \code{use.ranef = TRUE}.
+            reported. 1.0-10 gave that level a row of \code{NaN}, and stopped
+            with \code{method.rsp = "tmle"}.
       \item With \code{weights}, \code{method.rsp = "tmle"} now uses the
             \pkg{tmle} package, version 2.0.0 or later, which is required for
             this; a built-in estimator was used in 1.0-10. Weighted TMLE
@@ -773,9 +772,9 @@
             \code{data} has a column \code{v} or \code{k}. An equation held in
             a variable, or made by an expression, is still read where
             \code{data} has no column of a name in it.
-      \item Without \code{data}, a matrix of confounders can have columns
-            without a name, as the second of \code{cbind(x1, x1^2)}. They are
-            named \code{V2} and so on. It stopped.
+      \item Without \code{data}, a matrix of confounders can have some columns
+            without a name, as the second of \code{cbind(x1, x1^2)}, which is
+            then \code{V2}. It stopped.
       \item \code{predict} takes a list of columns as \code{newdata}.
       \item \code{subset = NULL} keeps every row, as in \code{lm}. It
             stopped with \dQuote{subscript out of bounds}.
