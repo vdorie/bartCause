@@ -514,13 +514,11 @@ withTreatedTerms <- function(call, env, coded, stan4bartRoute, args, seed) {
   })
   columns <- Filter(Negate(is.null), columns)
   for (i in seq_along(columns)) {
-    column <- columns[[i]]
     ## a variable keeps its name, and is what the caller has
-    if (!is.symbol(column$term)) {
-      column$name <- freeName(column$name)
+    if (!is.symbol(columns[[i]]$term)) {
+      columns[[i]]$name <- freeName(columns[[i]]$name)
     }
-    newData[[column$name]] <- column$value
-    columns[[i]] <- column
+    newData[[columns[[i]]$name]] <- columns[[i]]$value
   }
   names(columns) <- vapply(columns, `[[`, "", "name")
 
@@ -712,9 +710,8 @@ envReadBy <- function(e, data, env) {
 ## each row at the treatment 'arm', 0 or 1
 withTreatedColumns <- function(x, treated, model, arm) {
   given <- x
-  reads <- treated$read[[model]]
-  for (name in names(reads)) {
-    of <- reads[[name]]
+  for (name in names(treated$read[[model]])) {
+    of <- treated$read[[model]][[name]]
     lacking <- setdiff(of$columns, names(given))
     if (length(lacking) > 0L) {
       stop(
@@ -756,21 +753,24 @@ refuseFactorAsNumber <- function(e, text, treatment, data, env) {
   if (length(name) == 0L) {
     return(invisible(NULL))
   }
-  ## R warns of 2 * f, and ifelse(f, x, 0) is missing in every row
-  value <- withSeedKept(tryCatch(
+  treated <- as.character(treatment$variables[[name[1L]]][2L])
+  ## R warns of 2 * f, and ifelse(f, x, 0) has a value if f is 0 and 1 alone
+  isNumber <- FALSE
+  value <- valueIfAny(withCallingHandlers(
     eval(e, data, env),
-    warning = conditionCall,
-    error = function(e) NULL
+    warning = function(w) {
+      from <- deparse1(as.list(conditionCall(w))[1L][[1L]])
+      isNumber <<- isNumber || from %in% c("Ops.factor", "Ops.ordered")
+    }
   ))
-  isNumber <- if (is.call(value)) {
-    deparse1(value[[1L]]) %in% c("Ops.factor", "Ops.ordered")
-  } else {
-    !is.null(value) && all(is.na(value))
+  if (!isNumber && all(is.na(value))) {
+    treatment$variables[name] <- list(0:1)
+    value <- valueIfAny(evalAtTreatment(e, treatment, treatment$arm, data, env))
+    isNumber <- !all(is.na(value))
   }
   if (!isNumber) {
     return(invisible(NULL))
   }
-  treated <- as.character(treatment$variables[[name[1L]]][2L])
   name <- asWritten(as.name(name[1L]), get0("generated names", env))
   stop(
     "'",
