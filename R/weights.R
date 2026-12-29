@@ -1325,6 +1325,7 @@ variablesReadBy <- function(e, data, env, n, variables = list()) {
         e
       }
     },
+    hidden = setdiff(namesAssigned(e), namesReadFirst(e)),
     namesOf = function(e) {
       value <- as.list(valueOf(e))
       names(value)[as.logical(mapply(isOther, value, names(value)))]
