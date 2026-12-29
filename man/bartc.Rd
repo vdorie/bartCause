@@ -532,7 +532,9 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
           your own predictors, in order. The treatment and the propensity score,
           which \code{bartc} adds to them, are not counted and get the default
           of 100. With \code{use.ranef = FALSE} the group is a predictor and
-          comes last. Values can also be given by name, as in
+          comes last. The model of the propensity score leaves out confounders
+          that read the treatment. Where there are any, give its own counts in
+          \code{args.trt}. Values can also be given by name, as in
           \code{n.cuts = c(x1 = 10, .default = 50)}, which sets those of the
           treatment and the score too. In the call, a value for either of them
           by name is of the response model alone. An \code{n.cuts} inside

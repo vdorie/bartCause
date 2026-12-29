@@ -193,23 +193,18 @@ bartc <- function(
   ## a two-level factor treatment is fit as 0/1, its second level treated, so
   ## every route and sampler reads the same numbers; its levels are kept for
   ## predict to code newdata by
+  codedTreatment <- treatmentCodedInData(matchedCall, callingEnv)
   ## the variables that the treatment is computed from: one that has a single
   ## value, as the cutoff of dose > cutoff can, is none
-  treatmentVars <- if (is.null(data)) {
-    variablesReadBy(
-      matchedCall[["treatment"]],
-      NULL,
-      callingEnv,
-      NROW(valueIfAny(eval(matchedCall[["treatment"]], callingEnv)))
-    )
-  } else {
-    as.list(eval(matchedCall[["data"]], callingEnv))[madeOf$treatment]
-  }
   treatmentVars <- Filter(
     function(value) length(unique(value)) != 1L,
-    treatmentVars
+    variablesReadBy(
+      matchedCall[["treatment"]],
+      eval(matchedCall[["data"]], callingEnv),
+      callingEnv,
+      NROW(z)
+    )
   )
-  codedTreatment <- treatmentCodedInData(matchedCall, callingEnv)
   ## stan4bart fits a parametric part or a varying intercept
   stan4bartRoute <- method.rsp[1L] %not_in%
     "bcf" &&
@@ -792,7 +787,6 @@ bartc <- function(
         cat("fitting treatment model via method '", method.trt, "'\n", sep = "")
       }
 
-      evaluated <- if (without$isLeftOut) withCutsOfModelNamed else identity
       massign[
         fit.trt,
         p.score,
@@ -800,7 +794,7 @@ bartc <- function(
         groupColumns.trt,
         groupName.trt
       ] <-
-        withBartcCall(evaluated(eval(treatmentCall, envir = trtEnv)), sysCall)
+        withBartcCall(eval(treatmentCall, envir = trtEnv), sysCall)
     }
   } else {
     stop(

@@ -3043,7 +3043,7 @@ test_that("the propensity model leaves out the confounders that read the treatme
     limit = 1
   )
   pop <- data.frame(z = c(0.4, 3, 1, 2))
-  data$ofPop <- data$ofPopTwo <- pop$z[data$g]
+  data$ofPop <- pop$z[data$g]
   data$f <- factor(data$arm)
   data$half <- ifelse(data$site == 1, data$z, 1 - data$z)
   cutoff <- 1
@@ -3107,8 +3107,8 @@ test_that("the propensity model leaves out the confounders that read the treatme
     ),
     ## nor is a column of another table with the name of the treatment
     list(
-      quote(bartc(y, z, x1 + pop$z[g] + with(pop, z)[g] + x2, data = data)),
-      quote(bartc(y, z, x1 + ofPop + ofPopTwo + x2, data = data)),
+      quote(bartc(y, z, x1 + pop$z[g] + x2, data = data)),
+      quote(bartc(y, z, x1 + ofPop + x2, data = data)),
       c("glm", "bart")
     ),
     list(
@@ -3179,7 +3179,7 @@ test_that("the propensity model leaves out the confounders that read the treatme
       c("glm", "bart")
     )
   )
-  new <- data[1:9, c("x1", "x2", "g", "ofPop", "ofPopTwo")]
+  new <- data[1:9, c("x1", "x2", "g", "ofPop")]
   new$p <- new$ofPop
   new$x1 <- new$x1 + 0.1
   for (form in forms) {
@@ -3195,6 +3195,11 @@ test_that("the propensity model leaves out the confounders that read the treatme
       expect_equal(scores[[1L]], scores[[2L]], info = info)
     }
   }
+
+  fits <- lapply(list(quote(with(pop, z)[g]), quote(ofPop)), function(term) {
+    handFit(bquote(bartc(y, z, x1 + .(term) + x2, data = data)))
+  })
+  expect_equal(fits[[1L]]$p.score, fits[[2L]]$p.score)
 
   ## a function's own argument has the name of one of several variables that the
   ## treatment is computed from
@@ -3290,57 +3295,4 @@ test_that("a confounder that the propensity model lacks with its term is named",
   expect_length(said, 1L)
   expect_match(said, "leaves out 'a', 'b', since the treatment is computed")
   expect_length(messagesOf(~ I(z * x1), method.trt = "none"), 0L)
-})
-
-test_that("counts of cuts go with the confounders that the propensity model leaves out", {
-  expect_by_hand(
-    quote(bartc(
-      y,
-      z,
-      x1 + I(z * x1) + x2,
-      data = handData,
-      n.cuts = c(5, 7, 9)
-    )),
-    quote(bartc(
-      y,
-      z,
-      x1 + I(z * x1) + x2,
-      data = handData,
-      n.cuts = c(5, 7, 9),
-      args.trt = list(confounders = x1 + x2, n.cuts = c(5, 9))
-    ))
-  )
-  ## the group is the last
-  expect_by_hand(
-    quote(bartc(
-      y,
-      z,
-      I(z * x1) + x1 + x2,
-      data = handData,
-      group.by = g,
-      use.ranef = FALSE,
-      n.cuts = c(5, 7, 9, 3)
-    )),
-    quote(bartc(
-      y,
-      z,
-      I(z * x1) + x1 + x2,
-      data = handData,
-      group.by = g,
-      use.ranef = FALSE,
-      n.cuts = c(5, 7, 9, 3),
-      args.trt = list(confounders = x1 + x2, n.cuts = c(7, 9, 3))
-    ))
-  )
-  ## a term of several columns
-  expect_error(
-    handFit(quote(bartc(
-      y,
-      z,
-      cbind(x1, z * x1) + x2,
-      data = handData,
-      n.cuts = c(5, 7, 9)
-    ))),
-    "of the propensity score model is 2;.*args.trt = list\\(n.cuts = \\)"
-  )
 })
