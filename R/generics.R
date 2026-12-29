@@ -270,17 +270,13 @@ predict.bartcFit <-
         newdata
       }
     )
-    ## numbers given for a factor treatment are its labels, where they all are, or
-    ## else 0 and 1
+    ## numbers given for a factor treatment are its labels where they all are
     given <- x.new[[object$name.trt]]
+    labels <- object$levels.trt
     if (
-      !is.null(object$levels.trt) && (is.numeric(given) || is.logical(given))
+      is.numeric(given) && !is.null(labels) && all(given %in% c(labels, NA))
     ) {
-      if (all(as.character(given) %in% c(object$levels.trt, NA))) {
-        x.new[[object$name.trt]] <- factor(given, object$levels.trt)
-      } else if (all(given %in% c(0, 1, NA))) {
-        x.new[[object$name.trt]] <- factor(+given, 0:1, object$levels.trt)
-      }
+      x.new[[object$name.trt]] <- as.character(given)
     }
     ## what each model that is asked read beside the data
     beside <- object[["besideData"]]
@@ -379,10 +375,9 @@ predict.bartcFit <-
       }
       x.new <- withTreatedColumns(
         x.new,
-        object[["treated"]],
+        asRowsHaveIt(object[["treated"]], x.new),
         "args.trt",
-        as.numeric(z),
-        isOwn = TRUE
+        as.numeric(z)
       )
     }
 
@@ -467,13 +462,12 @@ predict.bartcFit <-
     }
     ## the arguments of predict with the response model's offset on the new rows,
     ## each at its treatment in 'z', or all at the one that 'z' is
-    withNewOffset <- function(predictArgs, z, isOwn = FALSE) {
+    withNewOffset <- function(predictArgs, z) {
       predictArgs[["offset"]] <- offsetOnNewRows(
         object$offsets$rsp,
         predictArgs[[2L]],
         z,
-        offset,
-        isOwn
+        offset
       )
       predictArgs
     }
@@ -481,10 +475,10 @@ predict.bartcFit <-
     ## columns. A row missing its group is at a new group of its own, whose effects
     ## stan4bart draws from the fitted distribution of the groups, as bartc draws
     ## those of a row it models that is missing its group and its response.
-    atTreatment <- function(x, z, isOwn = FALSE) {
+    atTreatment <- function(x, z) {
       ## FALSE or TRUE where the treatment was fit as a logical
       x[[object$name.trt]] <- if (is.logical(object$trt)) as.logical(z) else z
-      x <- withTreatedColumns(x, object[["treated"]], "args.rsp", z, isOwn)
+      x <- withTreatedColumns(x, object[["treated"]], "args.rsp", z)
       if (!inherits(object$fit.rsp, "stan4bartFit")) {
         return(x)
       }
@@ -684,8 +678,10 @@ predict.bartcFit <-
       }
 
       z <- as.numeric(x.new[[object$name.trt]])
-      predictArgs <- withNewOffset(predictArgs, z, isOwn = TRUE)
-      predictArgs[[2L]] <- atTreatment(predictArgs[[2L]], z, isOwn = TRUE)
+      object$offsets$rsp <- asRowsHaveIt(object$offsets$rsp, x.new)
+      object$treated <- asRowsHaveIt(object[["treated"]], x.new)
+      predictArgs <- withNewOffset(predictArgs, z)
+      predictArgs[[2L]] <- atTreatment(predictArgs[[2L]], z)
       mu <- responseDraws(do.call("predict", predictArgs))
 
       if (type == "y") {

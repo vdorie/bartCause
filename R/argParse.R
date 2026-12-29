@@ -416,17 +416,6 @@ asWritten <- function(e, generated) {
   do.call(substitute, list(e, lapply(generated, `[[`, "expr")))
 }
 
-## 'e', an equation, without its groups' terms
-withoutGroups <- function(e) {
-  if (isBar(e) || !is.null(barWithin(e))) {
-    return(1)
-  }
-  for (i in if (isFormulaOperator(e)) seq_along(e)[-1L]) {
-    e[[i]] <- withoutGroups(e[[i]])
-  }
-  e
-}
-
 ## Whether 'e', an equation, has a group's term
 hasBarTerm <- function(e) {
   isBar(e) ||
@@ -505,16 +494,8 @@ readEquation <- function(expr, argument, call, data, env, given, others) {
     treatment <- treatmentOfCall(call, given, env)
     ## what the fits read in place of 'e', NULL where it stays as it is written
     asColumn <- function(e, isPart = FALSE) {
-      isTreated <- any(all.vars(e) %in% ofTreatment)
-      if (
-        !isTreated &&
-          !isGroup &&
-          changesWithTreatment(e, treatment, given, from)
-      ) {
-        ## as get("z") does
-        refuseTreatmentOfOthers(e, treatment, given, from, written(e))
-        return(NULL)
-      }
+      isTreated <- any(all.vars(e) %in% ofTreatment) ||
+        !isGroup && changesWithTreatment(e, treatment, given, from)
       of <- columnOfTerm(
         e,
         given,
@@ -866,9 +847,7 @@ rowsOfFits <- function(call, data, env, ofCall, argument) {
     Filter(function(at) !identical(at, all), c(left, list(rows)))
   }
   list(
-    fits = withSeedKept(
-      tryCatch(suppressWarnings(read()), error = function(e) NULL)
-    ),
+    fits = valueIfAny(read()),
     predict = list(c(all, all))
   )
 }
@@ -882,15 +861,14 @@ treatmentOfCall <- function(call, data, env) {
   }
 }
 
-## Whether 'e' has another value with each row at the 'treatment' it did not get
+## Whether 'e' has another value with each row at the 'treatment' it did not get,
+## as get("z") does
 changesWithTreatment <- function(e, treatment, data, env) {
-  if (is.null(treatment)) {
-    return(FALSE)
-  }
-  value <- lapply(list(treatment$arm, 1L - treatment$arm), function(arm) {
+  valueAt <- function(arm) {
     valueIfAny(evalAtTreatment(e, treatment, arm, data, env))
-  })
-  !sameOnRows(value[[1L]], value[[2L]])
+  }
+  !is.null(treatment) &&
+    !sameOnRows(valueAt(treatment$arm), valueAt(1L - treatment$arm))
 }
 
 ## Stops for a term 'e', written as 'text', whose value in a row changes with the
@@ -906,17 +884,8 @@ refuseTreatmentOfOthers <- function(e, treatment, data, from, text) {
     valueIfAny(evalAtTreatment(e, treatment, arm, data, from))
   }
   e <- stats::makepredictcall(valueAt(treatment$arm), e)
-  set <- withPartsSet(e, treatment, data, from)
-  e <- set$expr
-  treatment <- set$treatment
   if (readsOtherRows(treatment, valueAt)) {
-    centered <- treatmentAsNumber(treatment)
-    advice <- paste0(
-      "For a center, use scale(",
-      deparse1(centered),
-      ", scale = FALSE) as a term by itself, or work"
-    )
-    refuseOtherRows(text, centered, advice)
+    refuseOtherRows(text, treatment)
   }
 }
 
@@ -939,16 +908,14 @@ readsOtherRows <- function(treatment, valueAt) {
   ))
 }
 
-## The treatment as an expression with a center: that of a factor is of whether
-## a row is treated
-treatmentAsNumber <- function(treatment) {
-  if (!is.factor(treatment$z)) {
-    return(treatment$expr)
+## Stops for an offset or a term, written as 'text', that reads the treatment of
+## other rows. The treatment has a center as a number: that of a factor is of
+## whether a row is treated.
+refuseOtherRows <- function(text, treatment) {
+  centered <- treatment$expr
+  if (is.factor(treatment$z)) {
+    centered <- call("==", centered, as.character(treatment$values[2L]))
   }
-  call("==", treatment$expr, as.character(treatment$values[2L]))
-}
-
-refuseOtherRows <- function(text, centered, advice = "Work") {
   minus <- if (is.call(centered)) call("(", centered) else centered
   stop(
     "'",
@@ -956,9 +923,7 @@ refuseOtherRows <- function(text, centered, advice = "Work") {
     "' cannot be worked out at the other treatment: its value in a row ",
     "depends on the treatment of other rows, as mean(",
     deparse1(centered),
-    ") does. ",
-    advice,
-    " the center out before the fit and write ",
+    ") does. Work the center out before the fit and write ",
     deparse1(call("-", minus, quote(m))),
     call. = FALSE
   )
@@ -1157,14 +1122,18 @@ withNames <- function(expr, names) {
   })
 }
 
-## The terms of an equation, its variables as a model frame has them
-termsOf <- function(expr) {
+## The terms of an equation, its variables as a model frame has them, with those
+## that name a group or without
+termsOf <- function(expr, withGroups = TRUE) {
   if ("." %in% all.vars(expr)) {
     expr <- dotWrittenOut(expr, character(), character())
   }
+  if (withGroups) {
+    expr <- withoutBars(expr)
+  }
   tryCatch(
     as.list(attr(
-      stats::terms(eval(call("~", withoutBars(expr)), baseenv())),
+      stats::terms(eval(call("~", expr), baseenv())),
       "variables"
     ))[-1L],
     error = function(e) NULL
