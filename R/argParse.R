@@ -914,41 +914,44 @@ refuseOfAllRows <- function(
   instead = "it"
 ) {
   n <- NROW(value)
-  at <- someRows(columns, n)
-  isRandom <- FALSE
-  alone <- valueIfAny({
-    before <- .GlobalEnv[[".Random.seed"]]
-    alone <- valueOn(rowsOfValue(columns, n, at), at)
-    isRandom <- !identical(before, .GlobalEnv[[".Random.seed"]])
-    alone
-  })
-  ofAll <- rowsOfValue(value, n, at)
-  if (
+  isOtherOn <- function(at) {
+    isRandom <- FALSE
+    alone <- valueIfAny({
+      before <- .GlobalEnv[[".Random.seed"]]
+      alone <- valueOn(rowsOfValue(columns, n, at), at)
+      isRandom <- !identical(before, .GlobalEnv[[".Random.seed"]])
+      alone
+    })
     !isRandom &&
       !is.null(alone) &&
       NROW(alone) != n &&
-      !sameOnRows(as.vector(alone), as.vector(ofAll)) &&
-      !isHeld
-  ) {
+      !sameOnRows(as.vector(alone), as.vector(rowsOfValue(value, n, at)))
+  }
+  if (any(vapply(someRows(columns, n), isOtherOn, NA)) && !isHeld) {
     text <- paste0("'", text, "' can't be used with new rows; add ", instead)
     stop(text, " to 'data' as a column instead", call. = FALSE)
   }
 }
 
-## Some of 'n' rows, as positions, on which what a term takes from all of the values
-## of one of 'columns' is another: not those of its largest, its smallest or its
-## higher values, by which its median and mean are lower, nor the one row of its
-## smallest above 0, last to first. Of its highest value that is there twice one row
-## is left out, by which the size of that group is another. A column of two values
-## has the rows of the higher one, so that the codes of factor(x) change. A column
-## that would leave no two rows is not gone by.
+## Two sets of some of 'n' rows, as positions, on which what a term takes from all of
+## the values of one of 'columns' is another. The first is without those of its
+## largest, its smallest and its higher values, by which its median and mean are
+## lower, without the one row of its smallest above 0, and without one row of its
+## highest value that is still there twice, by which the size of that group is
+## another. The second is of the higher half of its values, by which its median is
+## higher: with few values one of the two can have the median of all. A column of two
+## values has the rows of the higher one in both, so that the codes of factor(x)
+## change. A column that would leave no two rows is not gone by. Last to first.
 someRows <- function(columns, n) {
   columns <- Filter(function(x) is.atomic(x) && NROW(x) == n, columns)
   columns <- lapply(columns, function(x) {
     x <- x[seq_len(n)]
     as.numeric(if (is.character(x)) factor(x) else x)
   })
-  isLeft <- rep_len(TRUE, n)
+  lower <- higher <- rep_len(TRUE, n)
+  without <- function(isLeft, is) {
+    if (sum(isLeft & is) > 1L) isLeft & is else isLeft
+  }
   for (x in columns[!vapply(columns, function(x) all(is.na(x)), NA)]) {
     ends <- range(x, na.rm = TRUE)
     inside <- which(x > ends[1L] & x < ends[2L])
@@ -960,18 +963,19 @@ someRows <- function(columns, n) {
     middle <- max(1, ceiling(0.6 * length(inside)))
     middle <- c(x[inside], ends[2L])[middle]
     is <- is.na(x) | x == middle | seq_len(n) %in% inside & x < middle
-    if (sum(isLeft & is) > 1L) {
-      isLeft <- isLeft & is
-    }
+    lower <- without(lower, is)
+    half <- sort(x)[ceiling(sum(!is.na(x)) / 2)]
+    is <- is.na(x) | x >= half & x > ends[1L]
+    higher <- without(higher, is)
   }
-  rows <- which(isLeft)
+  lower <- which(lower)
   for (x in columns) {
-    again <- rows[duplicated(x[rows])]
-    if (length(again) > 0L && length(rows) > 2L) {
-      rows <- setdiff(rows, again[max(1L, which.max(x[again]))])
+    again <- lower[duplicated(x[lower])]
+    if (length(again) > 0L && length(lower) > 2L) {
+      lower <- setdiff(lower, again[max(1L, which.max(x[again]))])
     }
   }
-  rev(rows)
+  list(rev(lower), rev(which(higher)))
 }
 
 ## The treatment of 'call' as what is written with it reads it (treatmentToSet),

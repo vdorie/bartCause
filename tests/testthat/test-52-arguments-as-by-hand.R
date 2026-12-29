@@ -2329,6 +2329,7 @@ test_that("a term whose value in a row depends on the other rows stops at the fi
   data <- transform(handData, x3 = x2, s = s, m = x1, id = seq_len(handN))
   data$paid <- pmax(0, data$x1)
   data$score <- rep_len(1:5, handN)
+  data$four <- rep_len(1:4, handN)
   data$x3[c(4L, 9L, 34L)] <- NA
   data$m[c(5L, 8L)] <- NA
   says <- function(text, instead = "it") {
@@ -2384,6 +2385,8 @@ test_that("a term whose value in a row depends on the other rows stops at the fi
     as.vector(table(s)[s]),
     log(paid + min(paid[paid > 0])),
     I(score > median(score)),
+    I(score >= median(score)),
+    cut(four, quantile(four, 0:2 / 2), include.lowest = TRUE),
     ifelse(is.na(m), mean(m, na.rm = TRUE), m),
     v[order(x2)],
     centered(x1)
@@ -2418,14 +2421,14 @@ test_that("a term whose value in a row depends on the other rows stops at the fi
   }
 })
 
-test_that("a term that is right on new rows is a column, computed twice at the fit", {
+test_that("a term that is right on new rows is a column, computed three times at the fit", {
   runs <- 0L
   counted <- function(x) {
     runs <<- runs + 1L
     x^2
   }
   handFit(quote(bartc(y, z, x2 + counted(x1), data = handData)))
-  expect_lte(runs, 2L)
+  expect_lte(runs, 3L)
 
   data <- transform(handData, s = rep_len(c("F", "M"), handN), m = x1)
   data$m[c(5L, 8L)] <- NA
