@@ -1113,7 +1113,7 @@ variableRoles <- function(expr, data, env, isArgument = FALSE) {
   isOne <- is.symbol(expr) &&
     (length(found) > 0L ||
       as.character(expr) %in% names(data) ||
-      length(get0(as.character(expr), env)) != n)
+      !any(lengths(asParts(get0(as.character(expr), env))) == n))
   if (n < 2L || isOne) {
     ofData <- intersect(all.vars(expr), names(data))
     return(list(
