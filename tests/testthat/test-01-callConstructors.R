@@ -1,6 +1,8 @@
 context("bartc input")
 
 source(system.file("common", "groupedData.R", package = "bartCause"))
+## numbers would be made a column of a copy of the data where they are a predictor
+testData$g <- factor(testData$g)
 
 test_that("treatment call with data as list argument returns valid output", {
   res <- bartCause:::getTreatmentDataCall(stats::glm, z, x, data = testData)

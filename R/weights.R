@@ -471,6 +471,28 @@ withTreatedTerms <- function(call, env, coded, stan4bartRoute, args, seed) {
     on.exit(restoreSeed(around))
     set.seed(seed)
   }
+  ## numbers name groups where they are a predictor, at both treatments
+  withGroupsRead <- function(arguments, label, call) {
+    expr <- arguments[["group.by"]]
+    if (is.null(expr)) {
+      expr <- call[["group.by"]]
+    }
+    if (
+      is.language(expr) &&
+        groupIsFixed(arguments, call, env) &&
+        is.numeric(evalAhead(expr, data, env)) &&
+        changesWithTreatment(expr, treatment, data, env)
+    ) {
+      arguments[["group.by"]] <- call("factor", expr)
+    }
+    arguments
+  }
+  result[c("call", "args")] <- withListsRead(
+    result$call,
+    args,
+    withGroupsRead
+  )
+  args <- result$args
   newData <- eval(result$call[["data"]], result$env)
   generated <- get0("generated names", env)
   written <- function(e) deparse1(asWritten(e, generated))
@@ -1658,11 +1680,11 @@ refuseGroupsOfOneArm <- function(group.by, z) {
     return(invisible(NULL))
   }
   stop(
-    "method.rsp = \"tmle\" with group.effects = TRUE needs both treatments in every group, and ",
+    "method.rsp = \"tmle\" with group.effects = TRUE needs both treatments in every group, but ",
     if (all(isOne)) {
-      "every group has one"
+      "no group has both"
     } else {
-      paste0("group '", rownames(counts)[isOne][1L], "' has one")
+      paste0("group '", rownames(counts)[isOne][1L], "' has only one")
     },
     "; use other groups, or method.rsp = \"bart\"",
     call. = FALSE

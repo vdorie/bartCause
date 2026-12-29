@@ -285,9 +285,9 @@
             that \code{dbarts::bart} takes, such as \code{monotone}.
       \item With \code{use.ranef = FALSE} a \code{group.by} of numbers, such as
             the ids of clinics, is read as groups, as \code{factor(clinic)} is.
-            1.0-10 used the numbers as one number, unless
-            \code{group.effects = TRUE}, where it stopped with \dQuote{unique()
-            applies only to vectors}. The estimates of such calls change.
+            1.0-10 used the numbers as one number. The estimates of such calls
+            change, and \code{predict} stops at a clinic that the fit did not
+            have, where 1.0-10 took any number.
       \item With \code{weights}, \code{method.rsp = "tmle"} now uses the
             \pkg{tmle} package, version 2.0.0 or later, which is required for
             this; a built-in estimator was used in 1.0-10. Weighted TMLE

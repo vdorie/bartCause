@@ -20,7 +20,7 @@ addGroupTerm <- function(formula, group.by, use.ranef) {
 ## a column or a function of columns, then where the call was written for
 ## whatever the expression needs that is not a column. A grouping factor is one value
 ## per row of data, so the value is checked against it before any subset is
-## applied.
+## applied, and a group that the subset leaves out is none.
 getGroupBy <- function(data, subset, group.by) {
   dataAreMissing <- missing(data)
   subsetIsMissing <- missing(subset)
@@ -54,7 +54,79 @@ getGroupBy <- function(data, subset, group.by) {
     group.by <- group.by[subset]
   }
 
-  as.factor(group.by)
+  factor(group.by)
+}
+
+## Whether 'group.by' is a predictor of the model that 'arguments' are given to,
+## those of 'call' or of one of its lists, and not a varying intercept
+groupIsFixed <- function(arguments, call, env) {
+  if ("use.ranef" %not_in% names(arguments)) {
+    arguments <- call
+  }
+  use.ranef <- eval(arguments[["use.ranef"]], env)
+  !is.null(use.ranef) && !isTRUE(use.ranef)
+}
+
+## Groups that are a predictor as the fits read them: numbers, as the ids of clinics
+## are, name groups, and are a factor
+asGroups <- function(groups) {
+  if (is.numeric(groups) && is.null(dim(groups))) factor(groups) else groups
+}
+
+## The 'call' of a model that has 'group.by' as a predictor, with its groups a
+## column of a copy of 'data' where they are numbers or an expression. The column has
+## the name that group.by was written with, by which the settings of the trees know it,
+## or that in factor( ) where the model reads the numbers too. What says which rows
+## are fit and at what weight reads them under another name.
+withFixedGroups <- function(call, data, env) {
+  result <- list(call = call, data = data, env = env)
+  expr <- call[["group.by"]]
+  ## as addArgsList has the column of one from a list given by value
+  if (is.call(expr) && identical(expr[[1L]], quote(quote))) {
+    call[["group.by"]] <- expr <- expr[[2L]]
+    result$call <- call
+  }
+  given <- evalAhead(expr, data, env)
+  groups <- asGroups(given)
+  if (is.symbol(expr) && identical(groups, given)) {
+    return(result)
+  }
+  ## values given as they are have no writing to be named by
+  term <- if (is.language(expr)) expr else quote(g)
+  name <- if (is.symbol(term)) as.character(term) else deparse1(term)
+  equations <- c("response", "treatment", "confounders", "parametric")
+  if (!identical(groups, given)) {
+    ## a term, or an operand of one, as the column's name writes it, or a variable
+    written <- tryCatch(str2lang(name), error = function(e) term)
+    group <- list(of = unparen(written), name = name)
+    isTerm <- vapply(
+      as.list(call)[c("confounders", "parametric")],
+      function(e) {
+        !identical(withGroupColumn(e, group, get0("generated names", env)), e)
+      },
+      NA
+    )
+    read <- namesRead(call, env, setdiff(names(call), c("", equations)))
+    if (any(isTerm) || name %in% read) {
+      name <- deparse1(call("factor", written))
+    }
+  }
+  while (name %in% names(data) && !identical(as.name(name), expr)) {
+    name <- paste0(name, ".")
+  }
+  for (argument in c("subset", "weights")) {
+    if (name %in% all.vars(call[[argument]])) {
+      numbers <- uniqueName(name, call, env, data)
+      data[[numbers]] <- evalAhead(as.name(name), data, env)
+      swap <- list(from = as.name(name), to = as.name(numbers))
+      call[[argument]] <- swapTerms(call[[argument]], list(swap))
+    }
+  }
+  data[[name]] <- groups
+  call[["group.by"]] <- as.name(name)
+  result[c("call", "env")] <- withValueBound(call, env, "data", data)
+  result$data <- data
+  result
 }
 
 ## The equation that 'expr', an argument as written, gives: its 'value' in 'env'
@@ -227,7 +299,7 @@ equationsOfModel <- function(own, ofCall) {
 ## model, what predict has to know of the columns that this added to the data,
 ## and 'columns' are their names. What draws random numbers does so from 'seed',
 ## where one is given, as the fits do.
-withDataRead <- function(call, env, args, use.ranef, seed) {
+withDataRead <- function(call, env, args, seed) {
   result <- list(call = call, env = env, args = args)
   data <- if (!is.null(call[["data"]])) eval(call[["data"]], env)
   given <- data
@@ -345,7 +417,8 @@ withDataRead <- function(call, env, args, use.ranef, seed) {
       ## a group with an intercept of its own is resolveGroupColumn's, and one that
       ## reads the treatment withTreatedTerms's
       isOther <- argument == "group.by" &&
-        (use.ranef || isTreatedGroup(expr, call, data, env))
+        (!groupIsFixed(arguments, call, env) ||
+          isTreatedGroup(expr, call, data, env))
       if (isOther) {
         next
       }
@@ -360,7 +433,11 @@ withDataRead <- function(call, env, args, use.ranef, seed) {
       )
       data <<- equation$data
       env <<- equation$env
-      if (!is.null(equation$group)) {
+      ## a term that is numbers stays one: as a group they are a factor
+      if (
+        !is.null(equation$group) &&
+          !is.numeric(equation$data[[equation$group$name]])
+      ) {
         group <<- equation$group
       }
       read[[label]][[argument]] <<- equation[besideParts]
@@ -1499,7 +1576,13 @@ getTreatmentDataCall <- function(
     parent.frame(1L)
   )
 
+  env <- parent.frame(1L)
   groupIsPresent <- !is.null(matchedCall[["group.by"]])
+  if (groupIsPresent && !use.ranef) {
+    grouped <- withFixedGroups(matchedCall, data, env)
+    matchedCall <- grouped$call
+    env <- grouped$env
+  }
 
   if (is.null(matchedCall[["parametric"]])) {
     if (!groupIsPresent || !use.ranef || use.lmer) {
@@ -1533,14 +1616,14 @@ getTreatmentDataCall <- function(
     use.ranef
   )
 
-  environment(formula) <- parent.frame(1L)
+  environment(formula) <- env
 
   fn <- matchedCall$fn
   matchedCall$fn <- NULL
   result <- redirectCall(matchedCall, fn)
   result <- addCallArgument(result, 1L, formula)
 
-  list(call = result, env = parent.frame(1L))
+  list(call = result, env = env)
 }
 
 getResponseDataCall <- function(
@@ -1564,9 +1647,16 @@ getResponseDataCall <- function(
     environment(),
     parent.frame(1L)
   )
+  callingEnv <- parent.frame(1L)
+  if (groupIsPresent && !use.ranef) {
+    grouped <- withFixedGroups(matchedCall, data, callingEnv)
+    matchedCall <- grouped$call
+    data <- grouped$data
+    callingEnv <- grouped$env
+  }
 
   if (is.null(matchedCall$p.score)) {
-    evalEnv <- parent.frame(1L)
+    evalEnv <- callingEnv
 
     if (is.null(matchedCall[["parametric"]])) {
       if (!groupIsPresent || !use.ranef) {
@@ -1597,7 +1687,7 @@ getResponseDataCall <- function(
     # if the p.score is present it was likely estimated (or just given) and thus not
     # present in 'data' or data's environment
 
-    evalEnv <- parent.frame(1L)
+    evalEnv <- callingEnv
     # check to see if p.score is in the calling environment
     p.scoreEval <- tryCatch(p.score, error = function(e) e)
     if (!inherits(p.scoreEval, "error")) {
@@ -1629,7 +1719,7 @@ getResponseDataCall <- function(
         data[[pScoreName]] <- p.scoreEval
       }
 
-      evalEnv <- new.env(parent = parent.frame(1L))
+      evalEnv <- new.env(parent = callingEnv)
       ## the call reads the copy, by a name of nothing else it reads
       dataName <- "data"
       while (dataName %in% taken) {
@@ -1784,7 +1874,7 @@ getTreatmentLiteralCall <- function(
       while (group.byName %in% colnames(df)) {
         group.byName <- paste0(group.byName, "g")
       }
-      df[[group.byName]] <- group.by
+      df[[group.byName]] <- if (use.ranef) group.by else asGroups(group.by)
     }
 
     if (is.null(group.by) || !use.ranef || use.lmer) {
@@ -1825,7 +1915,7 @@ getTreatmentLiteralCall <- function(
       while (group.byName %in% colnames(df)) {
         group.byName <- paste0(group.byName, "g")
       }
-      df[[group.byName]] <- group.by
+      df[[group.byName]] <- if (use.ranef) group.by else asGroups(group.by)
     }
 
     if (!use.lmer) {
@@ -1954,7 +2044,7 @@ getResponseLiteralCall <- function(
       while (group.byName %in% colnames(df)) {
         group.byName <- paste0(group.byName, "g")
       }
-      df[[group.byName]] <- group.by
+      df[[group.byName]] <- if (use.ranef) group.by else asGroups(group.by)
     }
 
     modelNames <- setdiff(
@@ -2012,7 +2102,7 @@ getResponseLiteralCall <- function(
       while (group.byName %in% colnames(df)) {
         group.byName <- paste0(group.byName, "g")
       }
-      df[[group.byName]] <- group.by
+      df[[group.byName]] <- if (use.ranef) group.by else asGroups(group.by)
     }
 
     if (!is.null(matchedCall$p.score)) {

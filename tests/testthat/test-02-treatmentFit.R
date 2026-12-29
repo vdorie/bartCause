@@ -21,7 +21,7 @@ test_that("glm with fixef fit matches manual call", {
   )
   expect_equal(
     res$p.score,
-    fitted(stats::glm(z ~ x + g, testData, family = stats::binomial))
+    fitted(stats::glm(z ~ x + factor(g), testData, family = stats::binomial))
   )
 })
 
@@ -116,7 +116,7 @@ test_that("bart fit with fixef matches manual call", {
     apply(
       pnorm(
         dbarts::bart(
-          z ~ x + g,
+          z ~ x + factor(g),
           testData,
           n.chains = 1L,
           n.threads = 1L,

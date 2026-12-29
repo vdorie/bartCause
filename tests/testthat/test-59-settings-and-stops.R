@@ -239,7 +239,7 @@ test_that("rows of one treatment alone stop, whatever the treatment is", {
 })
 
 test_that("tmle's groups each need both treatments", {
-  said <- "needs both treatments in every group, and "
+  said <- "needs both treatments in every group, but "
   call <- quote(bartc(
     y,
     z,
@@ -250,16 +250,16 @@ test_that("tmle's groups each need both treatments", {
     use.ranef = FALSE,
     group.by = paste(z, g)
   ))
-  expect_error(setFit(call), paste0(said, "every group has one"))
+  expect_error(setFit(call), paste0(said, "no group has both"))
   call$group.by <- quote(ifelse(g == 2 & z == 1, "t", g))
-  expect_error(setFit(call), paste0(said, "group '2' has one"))
+  expect_error(setFit(call), paste0(said, "group '2' has only one"))
   ## the rows that are fit are the ones that count
   inUse <- call
   inUse$subset <- quote(g != 2 | z == 1)
   inUse$group.by <- quote(ifelse(g == 2, 1, g))
   expect_error(setFit(inUse), NA)
   inUse$group.by <- quote(g)
-  expect_error(setFit(inUse), paste0(said, "group '2' has one"))
+  expect_error(setFit(inUse), paste0(said, "group '2' has only one"))
   call$method.rsp <- "bart"
   expect_length(summary(setFit(call))$estimates$estimate, 6L)
 })
@@ -301,6 +301,217 @@ test_that("groups given as numbers are groups without a varying intercept", {
     setDraws(setFit(quote(
       bartc(setData$y, setData$z, x, group.by = factor(g), use.ranef = FALSE)
     )))
+  )
+})
+
+test_that("groups that no row of the fit has are none", {
+  data <- transform(setData, f = factor(g), missing = replace(x1, g == 2, NA))
+  for (group in expression(g, f, factor(g))) {
+    for (method in c("bart", "p.weight", "tmle", "bcf")) {
+      call <- bquote(bartc(
+        y,
+        z,
+        x1 + x2,
+        data = data,
+        subset = g > 1,
+        group.by = .(group),
+        use.ranef = FALSE,
+        group.effects = TRUE,
+        method.rsp = .(method)
+      ))
+      if (method == "tmle") {
+        skip_if_not_installed("tmle", "2.0.0")
+      }
+      estimates <- summary(setFit(call))$estimates
+      expect_false(anyNA(estimates), info = method)
+      expect_equal(
+        setdiff(rownames(estimates), "total"),
+        c("2", "3", "4"),
+        info = method
+      )
+    }
+    call <- bquote(bartc(
+      y,
+      z,
+      missing + x2,
+      data = data,
+      na.action = na.omit,
+      group.by = .(group),
+      use.ranef = FALSE,
+      group.effects = TRUE
+    ))
+    expect_equal(levels(setFit(call)$group.by), c("1", "3", "4"))
+  }
+})
+
+test_that("each model reads numbers as groups by its own 'group.by' and 'use.ranef'", {
+  data <- transform(setData, u = 3 * (g > 2) + 5, f = factor(g))
+  data$v <- factor(data$u)
+  ownGroups <- function(name) call("list", group.by = name, use.ranef = FALSE)
+  pairs <- list(
+    list(
+      list(args.trt = ownGroups(quote(u))),
+      list(args.trt = ownGroups(quote(v)))
+    ),
+    list(
+      list(args.rsp = ownGroups(quote(u))),
+      list(args.rsp = ownGroups(quote(v)))
+    ),
+    list(
+      alist(group.by = g, use.ranef = FALSE, args.trt = list(group.by = g)),
+      alist(group.by = f, use.ranef = FALSE)
+    ),
+    list(
+      alist(group.by = g, args.trt = list(use.ranef = FALSE)),
+      alist(group.by = f, args.trt = list(use.ranef = FALSE))
+    ),
+    list(
+      alist(group.by = g, args.rsp = list(use.ranef = FALSE)),
+      alist(group.by = f, args.rsp = list(use.ranef = FALSE))
+    )
+  )
+  for (i in seq_along(pairs)) {
+    if (i > 3L) {
+      skip_if_not_installed("stan4bart")
+    }
+    for (method in c("bart", "glm")) {
+      if (i > 3L && method == "glm") {
+        skip_if_not_installed("lme4")
+      }
+      fits <- lapply(pairs[[i]], function(arguments) {
+        call <- bquote(bartc(
+          y,
+          z,
+          x1 + x2,
+          data = data,
+          method.trt = .(method)
+        ))
+        call[names(arguments)] <- arguments
+        call$keepTrees <- TRUE
+        setFit(call)
+      })
+      info <- paste(i, method)
+      expect_equal(setDraws(fits[[1L]]), setDraws(fits[[2L]]), info = info)
+      for (type in c("icate", "p.score")) {
+        expect_equal(
+          predict(fits[[1L]], data[7:1, ], type = type),
+          predict(fits[[2L]], data[7:1, ], type = type),
+          info = info
+        )
+      }
+      expect_equal(
+        unname(as.vector(predict(fits[[1L]], data, type = "mu.1"))),
+        unname(as.vector(extract(fits[[1L]], "mu.1"))),
+        info = info
+      )
+    }
+  }
+})
+
+test_that("numbers that are groups keep the name of their column", {
+  data <- transform(setData, h = factor(g))
+  same <- function(numbers, factors) {
+    fits <- lapply(list(numbers, factors), function(call) {
+      call$data <- quote(data)
+      call$use.ranef <- FALSE
+      call$keepTrees <- TRUE
+      setFit(call)
+    })
+    expect_equal(setDraws(fits[[1L]]), setDraws(fits[[2L]]))
+    expect_equal(
+      predict(fits[[1L]], data[7:1, ], type = "mu"),
+      predict(fits[[2L]], data[7:1, ], type = "mu")
+    )
+    colnames(fits[[1L]]$data.rsp@x)
+  }
+  expect_true(
+    "g" %in%
+      same(
+        quote(bartc(
+          y,
+          z,
+          x1 + x2,
+          group.by = g,
+          split.probs = c(g = 3, .default = 1)
+        )),
+        quote(bartc(
+          y,
+          z,
+          x1 + x2,
+          group.by = h,
+          split.probs = c(h = 3, .default = 1)
+        ))
+      )
+  )
+  same(
+    quote(bartc(
+      y,
+      z,
+      x1 + x2,
+      group.by = g,
+      interactions = interactions(forbid = list(c("x1", "g")))
+    )),
+    quote(bartc(
+      y,
+      z,
+      x1 + x2,
+      group.by = h,
+      interactions = interactions(forbid = list(c("x1", "h")))
+    ))
+  )
+  ## what else reads the numbers has them
+  same(
+    quote(bartc(
+      y,
+      z,
+      x1 + x2,
+      group.by = g,
+      subset = g > 1,
+      weights = g,
+      offset.rsp = g / 4,
+      offset.trt = g / 8
+    )),
+    quote(bartc(
+      y,
+      z,
+      x1 + x2,
+      group.by = h,
+      subset = g > 1,
+      weights = g,
+      offset.rsp = g / 4,
+      offset.trt = g / 8
+    ))
+  )
+  ## and a confounder is a number, beside the groups
+  columns <- same(
+    quote(bartc(
+      y,
+      z,
+      x1 + g,
+      group.by = g,
+      split.probs = c(g = 3, .default = 1)
+    )),
+    quote(bartc(
+      y,
+      z,
+      x1 + g,
+      group.by = h,
+      split.probs = c(g = 3, .default = 1)
+    ))
+  )
+  expect_true(all(c("g", "factor(g)") %in% columns))
+  same(
+    quote(bartc(y, z, x1 + round(g / 2), group.by = round(g / 2))),
+    quote(bartc(y, z, x1 + round(g / 2), group.by = factor(round(g / 2))))
+  )
+  ## groups made from the treatment are others at the other treatment
+  same(
+    quote(bartc(y, z, x1 + x2, group.by = z)),
+    quote(bartc(y, z, x1 + x2, group.by = factor(z)))
+  )
+  same(
+    quote(bartc(y, z, x1 + x2, group.by = ifelse(z == 1, g, 1))),
+    quote(bartc(y, z, x1 + x2, group.by = factor(ifelse(z == 1, g, 1))))
   )
 })
 

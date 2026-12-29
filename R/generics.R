@@ -408,10 +408,18 @@ predict.bartcFit <-
     ## the new rows' groups are read as bartc reads them, from newdata
     groupExpr <- if (!is.null(object$call)) object$call$group.by
     groupNames <- as.list(object[["groupNames"]])
-    if (length(groupNames) == 0L) {
+    models <- c(
+      if (type != "p.score") "rsp",
+      if (type == "p.score" || p.scoreAsCovariate) "trt"
+    )
+    models <- intersect(models, names(groupNames))
+    isOwn <- paste0("group.by.", models) %in% names(object[["newRows"]])
+    if (length(models) == 0L || all(isOwn)) {
       if (!missing(group.by) && !is.null(group.by)) {
         warnArgumentsNotUsed(c(
-          group.by = if (is.null(object[["group.by"]])) {
+          group.by = if (length(models) > 0L) {
+            "the model has groups of its own, from args.rsp or args.trt, which are read from 'newdata'"
+          } else if (is.null(object[["group.by"]])) {
             "the model was fit without groups"
           } else {
             "the fit's group.by reads the treatment, so the groups are worked out from 'newdata'"
@@ -422,7 +430,9 @@ predict.bartcFit <-
       group.by <- valueOnNewRows(object[["newRows"]]$group.by, x.given)
       if (length(group.by) != nrow(x.new)) {
         stop(
-          if (is.null(groupExpr)) {
+          if (!is.null(object$call) && is.null(groupExpr)) {
+            "the groups that args.rsp or args.trt gave the model are values, which newdata does not hold; pass the new rows' groups as group.by"
+          } else if (is.null(groupExpr)) {
             "the fit keeps no call (keepCall = FALSE) to read the new rows' groups from newdata by; pass them as group.by"
           } else {
             paste0(
@@ -444,13 +454,17 @@ predict.bartcFit <-
         return(rows)
       }
       groups <- groupsOf(model)
-      if (!use.ranef) {
+      if (model %in% object[["fixedGroups"]]) {
         checkFixedGroups(fit, column, groups)
-        if (is.numeric(groups)) {
-          groups <- factor(groups)
-        }
+        groups <- asGroups(groups)
       }
       rows[[column]] <- groups
+      rows
+    }
+    ## the new rows as given, for an offset: a model's 'rows' have a factor where
+    ## its groups were numbers
+    forOffset <- function(rows) {
+      rows[names(x.new)] <- x.new
       rows
     }
     ## the new rows' groups for a model: its own, where args.rsp or args.trt gave
@@ -485,7 +499,7 @@ predict.bartcFit <-
     withNewOffset <- function(predictArgs, z) {
       predictArgs[["offset"]] <- offsetOnNewRows(
         object$offsets$rsp,
-        predictArgs[[2L]],
+        forOffset(predictArgs[[2L]]),
         z,
         offset
       )
@@ -539,10 +553,6 @@ predict.bartcFit <-
       })
     }
 
-    if (!is.null(object[["group.by"]])) {
-      use.ranef <- !is.null(object[["use.ranef"]]) && object[["use.ranef"]]
-    }
-
     if (type == "p.score" || p.scoreAsCovariate) {
       if (object$method.trt %in% c("given", "none")) {
         stop(
@@ -554,7 +564,7 @@ predict.bartcFit <-
         if (!is.null(groupNames$trt)) {
           # uses lmer where the groups have an intercept each, else lm
           groups <- groupsOf("trt")
-          if (use.ranef && anyNA(groups)) {
+          if ("trt" %not_in% object[["fixedGroups"]] && anyNA(groups)) {
             stop(
               "method.trt = \"glm\" cannot use a row with a missing group, and group.by is missing in ",
               sum(is.na(groups)),
@@ -567,7 +577,7 @@ predict.bartcFit <-
           p.score <- predictGLMScores(
             object$fit.trt,
             x.new.g,
-            offsetOnNewRows(object$offsets$trt, x.new.g),
+            offsetOnNewRows(object$offsets$trt, forOffset(x.new.g)),
             ...
           )
         } else {
@@ -594,11 +604,7 @@ predict.bartcFit <-
           ))
         }
 
-        x.new.trt <- if (is.null(object[["group.by"]])) {
-          x.new
-        } else {
-          withGroups(x.new, object$fit.trt, "trt")
-        }
+        x.new.trt <- withGroups(x.new, object$fit.trt, "trt")
         if (inherits(object$fit.trt, "stan4bartFit")) {
           # stan4bart returns n.obs x n.samples x n.chains
           x.new.trt <- withNewGroups(
@@ -609,7 +615,7 @@ predict.bartcFit <-
           p.score <- predict(
             object$fit.trt,
             x.new.trt,
-            offset = offsetOnNewRows(object$offsets$trt, x.new.trt),
+            offset = offsetOnNewRows(object$offsets$trt, forOffset(x.new.trt)),
             combine_chains = FALSE,
             ...
           )
@@ -618,7 +624,7 @@ predict.bartcFit <-
           p.score <- predict(
             object$fit.trt,
             x.new.trt,
-            offset = offsetOnNewRows(object$offsets$trt, x.new.trt),
+            offset = offsetOnNewRows(object$offsets$trt, forOffset(x.new.trt)),
             combineChains = FALSE,
             ...
           )
@@ -650,12 +656,8 @@ predict.bartcFit <-
       x.new[[p.scoreName]] <- p.score
     }
 
-    if (!is.null(object$group.by)) {
-      x.new.g <- withGroups(x.new, object$fit.rsp, "rsp")
-      predictArgs <- list(object$fit.rsp, x.new.g, combineChains = FALSE, ...)
-    } else {
-      predictArgs <- list(object$fit.rsp, x.new, combineChains = FALSE, ...)
-    }
+    x.new.g <- withGroups(x.new, object$fit.rsp, "rsp")
+    predictArgs <- list(object$fit.rsp, x.new.g, combineChains = FALSE, ...)
 
     if (
       inherits(predictArgs[[1L]], "stan4bartFit") &&

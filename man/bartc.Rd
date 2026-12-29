@@ -225,7 +225,10 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     columns and of variables in the calling frame, such as
     \code{as.factor(country)} or \code{dat[[name]]}, that has one value for each
     row; a string naming a column is refused. Numbers, as the ids of clinics
-    are, name groups too. A name is looked up in
+    are, name groups too. With \code{use.ranef = FALSE} the groups are a
+    predictor under the name that they are written with, by which
+    \code{split.probs} and the like can name it, or, for numbers that are among
+    the confounders too, as \code{factor(clinic)}. A name is looked up in
     \code{data} first and then where the call was written, so a column hides a
     variable of the same name.
 
