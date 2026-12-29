@@ -816,7 +816,10 @@ test_that("a term that draws random numbers has the values of its first run", {
   value <- eval(drawn, handData)
   x <- handFit(bquote(bartc(y, z, x1 + .(drawn), data = handData)))$data.rsp@x
   expect_equal(as.vector(x[, 2L]), value)
-  for (use.ranef in c(TRUE, FALSE)) {
+  for (use.ranef in c(FALSE, TRUE)) {
+    if (use.ranef) {
+      skip_if_not_installed("stan4bart")
+    }
     fit <- handFit(bquote(bartc(
       y,
       z,
