@@ -570,11 +570,11 @@ withTreatedTerms <- function(call, env, coded, stan4bartRoute, args, seed) {
   result[c("call", "env")] <- bound
   result$columns <- setdiff(names(newData), names(data))
   result$other <- lapply(columns, `[[`, "other")
-  result$terms <- lapply(
-    columns[!vapply(columns, `[[`, NA, "isSame")],
-    `[[`,
-    "term"
-  )
+  result$terms <- lapply(columns, `[[`, "term")
+  ## the columns that have other values at the other treatment, as one that reads
+  ## with(pop, z) and so names the treatment has not
+  isChanging <- function(column) is.call(column$term) && !column$isSame
+  result$changing <- names(Filter(isChanging, columns))
   ## an equation in the response model's list is read in the place of the call's
   ofResponse <- c(equations$args.rsp, equations$call)
   ofResponse <- termsIn(ofResponse[!duplicated(names(ofResponse))])
@@ -1436,12 +1436,12 @@ withPropensityEquations <- function(call, env, treated, madeOf) {
   data <- eval(call[["data"]], env)
   treatment <- call[["treatment"]]
   n <- NROW(valueIfAny(eval(treatment, data, env)))
+  ## a column of a term is what the term was written as
+  asWritten <- lapply(names(treated$terms), function(name) {
+    list(from = as.name(name), to = treated$terms[[name]])
+  })
   readBy <- function(e) {
-    name <- if (is.symbol(e)) as.character(e) else ""
-    if (name %in% names(treated$terms)) {
-      e <- treated$terms[[name]]
-    }
-    names(variablesReadBy(e, data, env, n, madeOf))
+    names(variablesReadBy(swapTerms(e, asWritten), data, env, n, madeOf))
   }
   readByEquation <- function(expr) {
     if (is.language(expr)) {
@@ -1456,13 +1456,11 @@ withPropensityEquations <- function(call, env, treated, madeOf) {
   isAnswer <- length(madeOf) > 0L && all(names(madeOf) %in% read)
   ofTreatment <- c(
     if (is.symbol(treatment)) as.character(treatment),
-    names(treated$terms),
     names(treated$treatment$variables),
     if (isAnswer) names(madeOf)
   )
   reads <- function(e) {
-    is.symbol(e) &&
-      as.character(e) %in% ofTreatment ||
+    any(all.vars(e) %in% treated$changing) ||
       any(readBy(e) %in% ofTreatment) ||
       is.call(treatment) && readsTerm(e, treatment)
   }

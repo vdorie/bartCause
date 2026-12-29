@@ -3196,10 +3196,12 @@ test_that("the propensity model leaves out the confounders that read the treatme
     }
   }
 
-  fits <- lapply(list(quote(with(pop, z)[g]), quote(ofPop)), function(term) {
-    handFit(bquote(bartc(y, z, x1 + .(term) + x2, data = data)))
-  })
-  expect_equal(fits[[1L]]$p.score, fits[[2L]]$p.score)
+  scoresWith <- function(term) {
+    handFit(bquote(bartc(y, z, x1 + .(term) + x2, data = data)))$p.score
+  }
+  expect_equal(scoresWith(quote(with(pop, z)[g])), scoresWith(quote(ofPop)))
+  ## the data's own column is the treatment by any name of the data
+  expect_equal(scoresWith(quote(I(with(data, z) * x1))), scoresWith(quote(x1)))
 
   ## a function's own argument has the name of one of several variables that the
   ## treatment is computed from
