@@ -1201,7 +1201,10 @@ test_that("the generics read a bcf fit as they read a bart one (FB6)", {
   on.exit(dev.off(), add = TRUE)
   expect_silent(plot_indiv(bcfFit))
 
-  expect_error(predict(bcfFit, testData$x), "per-forest saved-tree replay")
+  expect_error(
+    predict(bcfFit, testData$x),
+    "not available for a Bayesian causal forest fit"
+  )
 })
 
 test_that("refit recomputes bcf estimates under a new common support rule (FB8)", {

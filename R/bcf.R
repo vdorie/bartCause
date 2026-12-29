@@ -857,6 +857,12 @@ bcf <- function(
   }
 
   columns.other <- NULL
+  if (usesFormula && is.list(dataValue) && !is.data.frame(dataValue)) {
+    ## what a list has beside its columns, as a cutoff, is in no data frame
+    isBeside <- vapply(dataValue, NROW, 0L) != length(z) &
+      nzchar(names(dataValue))
+    callingEnv <- list2env(dataValue[isBeside], parent = callingEnv)
+  }
   if (usesFormula) {
     treated <- withTreatedTermsOfBCF(
       formula[[length(formula)]],
@@ -1057,7 +1063,8 @@ withNaActionAppliedToBCF <- function(call, env, outcome) {
 ## those columns at the 'other' treatment. NULL where there is none. A variable of
 ## the formula that is not in 'data' is a column of it too, so that a subset takes
 ## its rows. The treatment, whose values are 'z', goes by what is 'written' where
-## the formula reads the same values by that, as its terms name it so.
+## the formula reads the same values by that, as its terms name it so. Stops for a
+## term that reads the treatment of other rows.
 withTreatedTermsOfBCF <- function(confounders, call, written, z, data, env) {
   beside <- setdiff(all.vars(confounders), names(data))
   columns <- c(
@@ -1089,6 +1096,11 @@ withTreatedTermsOfBCF <- function(confounders, call, written, z, data, env) {
     withTreatedTerms(call, env, NULL, FALSE, NULL, NULL)
   )
   if (length(treated$other) > 0L) {
+    treatment <- treatmentOfCall(call, call$data, env)
+    for (text in names(treated$terms)) {
+      term <- treated$terms[[text]]
+      refuseTreatmentOfOthers(term, treatment, call$data, env, text)
+    }
     list(
       confounders = treated$call[["confounders"]],
       data = eval(treated$call[["data"]], treated$env),
@@ -1359,9 +1371,7 @@ residuals.bartBCF <- function(object, ...) {
 
 predict.bartBCF <- function(object, newdata, type = c("mu", "tau"), ...) {
   stop(
-    "predict is not available for a 'bartBCF' fit: out-of-sample mu(x) and tau(x) need ",
-    "per-forest saved-tree replay, which dbarts does not expose, and the blended test ",
-    "surface a multi-forest sampler would have to combine them through is refused at ",
-    "creation. Use extract() or fitted() for the training-sample surfaces"
+    "predict is not available for a Bayesian causal forest fit; use extract() or ",
+    "fitted() for the rows it was fit to"
   )
 }

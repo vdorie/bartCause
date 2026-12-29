@@ -223,9 +223,8 @@ predict.bartcFit <-
       ## them out of sample, so it gets its own refusal rather than the one below
       if (object$method.rsp == "bcf") {
         stop(
-          "predict(type = '",
-          type,
-          "', ...) is not available for method.rsp == 'bcf'; out-of-sample mu(x) and tau(x) need per-forest saved-tree replay, which dbarts does not expose"
+          "predict is not available for a Bayesian causal forest fit; use extract() or ",
+          "fitted() for the rows it was fit to"
         )
       }
       if (object$method.rsp != "bart") {

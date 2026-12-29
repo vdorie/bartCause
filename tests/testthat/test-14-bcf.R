@@ -208,6 +208,7 @@ test_that("the effect is the difference of the whole prediction at the two treat
   frame$binary <- as.numeric(frame$y > median(frame$y))
   beside <- frame$x3
   given <- frame$z
+  withNumber <- c(as.list(frame), list(k = 5, low = 0.5))
   z.x1 <- function(z) z * frame$x1
   arm.g <- function(z) interaction(factor(arms[z + 1], arms), frame$g)
   ## each call, its term and that term's values at a treatment
@@ -220,6 +221,21 @@ test_that("the effect is the difference of the whole prediction at the two treat
     list(
       quote(bcf(y ~ beside + I(z * x1), as.list(frame), treatment = z)),
       "I(z * x1)",
+      z.x1
+    ),
+    ## a list has a number beside its columns
+    list(
+      quote(bcf(y ~ x2 + I(z * x1 * k), withNumber, treatment = z)),
+      "I(z * x1 * k)",
+      function(z) 5 * z.x1(z)
+    ),
+    list(
+      quote(bcf(
+        y ~ x2 + I((z > low) * x1) + I(x3 * k),
+        withNumber,
+        treatment = z > low
+      )),
+      "I((z > low) * x1)",
       z.x1
     ),
     list(
@@ -316,6 +332,7 @@ test_that("the effect is the difference of the whole prediction at the two treat
     predictionAt <- function(z) {
       new <- frame
       new$beside <- beside
+      new[["I(x3 * k)"]] <- 5 * frame$x3
       new[[form[[2L]]]] <- form[[3L]](z)
       new[[fit$name.trt]] <- z
       new <- new[rows, ]
@@ -646,7 +663,22 @@ test_that("a missing response is refused rather than dropped (FB4)", {
   )
 })
 
-test_that("predict refuses on both surfaces, naming the replay door (FB5)", {
+test_that("a term that reads the treatment of other rows is refused, as in bartc", {
+  for (term in alist(I((z - mean(z)) * x1), rank(z * x1))) {
+    formula <- eval(bquote(y ~ x1 + .(term)))
+    expect_error(
+      bcf(formula, linearFrame, treatment = z, verbose = FALSE),
+      paste0(
+        "'",
+        deparse1(term),
+        "' cannot be worked out at the other treatment"
+      ),
+      fixed = TRUE
+    )
+  }
+})
+
+test_that("predict refuses on both surfaces (FB5)", {
   fit <- bcf(
     y ~ x1 + x2 + x3,
     data = linearFrame,
@@ -658,7 +690,10 @@ test_that("predict refuses on both surfaces, naming the replay door (FB5)", {
     n.threads = 1L,
     verbose = FALSE
   )
-  expect_error(predict(fit, linearFrame), "per-forest saved-tree replay")
+  expect_error(
+    predict(fit, linearFrame),
+    "not available for a Bayesian causal forest fit"
+  )
 
   bartcBCF <- bartc(
     y,
@@ -674,7 +709,10 @@ test_that("predict refuses on both surfaces, naming the replay door (FB5)", {
     n.threads = 1L,
     verbose = FALSE
   )
-  expect_error(predict(bartcBCF, testData$x), "per-forest saved-tree replay")
+  expect_error(
+    predict(bartcBCF, testData$x),
+    "not available for a Bayesian causal forest fit"
+  )
 })
 
 test_that("a binary response is linked last and reports no sigma (FB7)", {

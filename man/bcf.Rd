@@ -58,8 +58,10 @@ bcf(formula, data, subset, weights, offset,
     the treatment, or the columns they are computed from. A term that is worked
     out from the treatment, as \code{I(z * x)} is, adds to the effect. Such a
     fit takes up to half as long again, and up to half as much memory again
-    while it runs, and is a quarter larger. Numbers computed beforehand, as in a matrix, are used as
-    given under both treatments.
+    while it runs, and is a quarter larger. A term whose value in a row depends
+    on the treatment of other rows, as \code{I((z - mean(z)) * x)}, is refused:
+    compute \code{mean(z)} before the call and write the number. Numbers computed
+    beforehand, as in a matrix, are used as given under both treatments.
   }
   \item{data}{
     A data frame or list in which to look up the formula's variables, or, when
@@ -328,11 +330,9 @@ bcf(formula, data, subset, weights, offset,
   chain dimension. The fields stored in the fit are not affected.
 
   \strong{What a Bayesian causal forest cannot do here.} \code{predict} is
-  defined and refuses: out-of-sample \eqn{\mu(x)}{mu(x)} and \eqn{\tau(x)}{tau(x)}
-  need per-forest saved-tree replay, which \code{dbarts} does not expose, and
-  the blended test surface they would be combined through is refused by the
-  sampler at creation. For the same reason a missing response cannot be
-  recovered, so one is refused; \code{na.action = na.omit} leaves its row out.
+  not available: use \code{extract} or \code{fitted} for the rows that were fit.
+  A missing response is refused, too; \code{na.action = na.omit} leaves its row
+  out.
   Crossvalidation is refused: the crossvalidation engine has no multi-forest form. A varying intercept
   (\code{group.by} with \code{use.ranef = TRUE} through \code{\link{bartc}}) and
   semiparametric \code{parametric} equations are both fit by \code{stan4bart},
