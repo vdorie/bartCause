@@ -95,10 +95,10 @@ test_that("method.trt = \"glm\" refuses a missing value before any fit, naming t
   fit <- mvFit(quote(x1 + x2), data = quote(d))
   expect_equal(length(fitted(fit, "p.score")), mvN)
   expect_false(anyNA(fitted(fit, "p.score")))
-  ## a term is named by its variables
+  ## a term is named as it was written
   expect_error(
     mvFit(quote(log(abs(x1)) + x2), data = quote(d), method.trt = "glm"),
-    "and 'x1' is missing in 3 rows",
+    "and 'log(abs(x1))' is missing in 3 rows",
     fixed = TRUE
   )
 })

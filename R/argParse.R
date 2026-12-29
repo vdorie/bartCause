@@ -414,6 +414,12 @@ withDataRead <- function(call, env, args, seed) {
   columns <- data
   ## what group.by was written as, and its column, where one was made
   group <- NULL
+  ## what each model has as its groups
+  groups <- list()
+  overLists(function(arguments, label) {
+    groups <<- c(groups, list(arguments[["group.by"]]))
+    arguments
+  })
   ## what was read of the call's arguments, and of those of each list
   read <- list()
   readArguments <- function(arguments, label) {
@@ -438,7 +444,8 @@ withDataRead <- function(call, env, args, seed) {
         data,
         env,
         columns,
-        others
+        others,
+        groups
       )
       data <<- equation$data
       env <<- equation$env
@@ -458,24 +465,6 @@ withDataRead <- function(call, env, args, seed) {
   }
   besideParts <- c("columns", "held", "read", "others")
   overLists(readArguments)
-  ## a term of a 'parametric' equation that is a column among the confounders of a
-  ## model is that column: kept apart, the two would have one name
-  made <- do.call(c, lapply(unname(read), function(of) of$confounders$read))
-  if (length(made) > 0L) {
-    overLists(function(arguments, label) {
-      expr <- arguments[["parametric"]]
-      for (e in Filter(is.call, if (is.language(expr)) termsOf(expr))) {
-        name <- deparse1(asWritten(e, get0("generated names", env)))
-        if (name %in% names(made)) {
-          swap <- list(from = e, to = as.name(name))
-          arguments[["parametric"]] <-
-            swapTerms(arguments[["parametric"]], list(swap))
-          read[[label]][["parametric"]]$read[[name]] <<- made[[name]]
-        }
-      }
-      arguments
-    })
-  }
   ## a term of an equation that is what group.by is written as is the group's
   ## column: kept apart, the two would have one name
   if (!is.null(group)) {
@@ -589,13 +578,24 @@ refuseWithoutData <- function(formula, argument) {
 ##
 ## The fits hold what is in no column at the values it had, in the rows at the
 ## other treatment and in those of predict as well. So a variable of the
-## caller's with a value for each row is made a column, and so is a term for
-## whose values the fits would have others (columnOfTerm).
+## caller's with a value for each row is made a column, and so is each term that
+## is computed (columnOfTerm). withTreatedTerms makes those that read the
+## treatment, which have another value at the other one.
 ##
 ## For predict, 'columns' are those that new rows need, with the names they were
 ## written with. 'held' are the terms that are at the values of the rows that were
-## fit, and 'read' the formulas of the others.
-readEquation <- function(expr, argument, call, data, env, given, others) {
+## fit, and 'read' the formulas of the others. A term written as one of the
+## 'groups', or as factor( ) of one, stays, to be the column of the group.
+readEquation <- function(
+  expr,
+  argument,
+  call,
+  data,
+  env,
+  given,
+  others,
+  groups
+) {
   isGroup <- argument == "group.by"
   writer <- NULL
   if (!isGroup) {
@@ -621,12 +621,9 @@ readEquation <- function(expr, argument, call, data, env, given, others) {
 
   if (isTable) {
     from <- if (is.null(writer)) env else list2env(others, parent = writer)
-    ofTreatment <- union(
-      namesWritten(call[["treatment"]], generated, writer),
-      columnsMadeOf(call[["treatment"]], given, env)
-    )
     ofModel <- c(
-      ofTreatment,
+      namesWritten(call[["treatment"]], generated, writer),
+      columnsMadeOf(call[["treatment"]], given, env),
       namesWritten(call[["response"]], generated, writer)
     )
     ofCall <- all.vars(call)
@@ -635,43 +632,51 @@ readEquation <- function(expr, argument, call, data, env, given, others) {
     } else {
       intersect(names(given), ofCall)
     }
-    left <- rowsOfFits(call, given, env, argument)
     treatment <- treatmentOfCall(call, given, env)
+    ofGroups <- vapply(lapply(groups, unparen), written, "")
+    ofGroups <- c(ofGroups, sprintf("factor(%s)", ofGroups))
     ## what the fits read in place of 'e', NULL where it stays as it is written
     asColumn <- function(e) {
-      isTreated <- any(all.vars(e) %in% ofTreatment) ||
-        !isGroup && changesWithTreatment(e, treatment, given, from)
-      of <- columnOfTerm(
-        e,
-        given,
-        from,
-        ofTreatment,
-        ofModel,
-        isGroup,
-        ## withTreatedTerms works one that reads the treatment out on every row
-        if (!isTreated || isGroup) left,
-        ## a 'parametric' equation can have one, and the coefficient its name
-        ofUser = argument == "confounders" &&
-          !isTreated &&
-          callsUser(e, given, from)
-      )
-      if (!is.null(of$value)) {
-        ## the column of the treatment has no part in it
-        refuseSameAtBoth(e, treatment, generated, of$value)
-      }
-      if (isTreated && !isGroup && is.null(of$value)) {
+      if (mayReadTreatment(e, treatment, given, from)) {
+        if (
+          is.null(treatment) ||
+            changesWithTreatment(e, treatment, given, from)
+        ) {
+          if (!is.null(writer)) {
+            ## an element of a list is not found by the name of a variable
+            own <- c(names(given), names(others))
+            as <- boundFrom(e, writer, own, call, env)
+            value <- valueIfAny(eval(as$expr, given, as$env))
+            if (!haveSameValues(valueIfAny(eval(e, given, from)), value)) {
+              refuseTreatmentWithElements(deparse1(e))
+            }
+          }
+          if (variableRoles(e, given, from)$isHeld) {
+            if (anyNA(given[ofCall], TRUE)) {
+              ## the rows that are left out are not left out of what it reads
+              refuseTreatmentWithElements(deparse1(e))
+            }
+            result$held <<- c(result$held, written(e))
+          }
+          return(NULL)
+        }
+        refuseFactorAsNumber(e, written(e), treatment, given, from)
         refuseTreatmentOfOthers(e, treatment, given, from, written(e))
       }
-      if (of$isHeld && is.null(of$value) && anyNA(given[ofCall], TRUE)) {
-        ## the rows that are left out are not left out of what it reads
-        refuseTreatmentWithElements(deparse1(e))
-      }
-      if (of$isHeld && !isGroup) {
-        result$held <<- c(result$held, written(e))
-      }
-      if (is.null(of$value)) {
+      ## a term is read again once an 'na.action' is applied
+      isLast <- is.null(call[["na.action"]])
+      of <- columnOfTerm(e, written(e), given, from, ofModel, isLast)
+      if (is.null(of)) {
         return(NULL)
       }
+      if (written(e) %in% ofGroups && !of$isHeld) {
+        ## the fits keep no function of the user's
+        place <- dbartsInternal("variablesPlace")(given, from)
+        if (!dbartsInternal("callsUser")(e, place)) {
+          return(NULL)
+        }
+      }
+      refuseSameAtBoth(e, treatment, generated, of$value)
       name <- written(e)
       while (
         name %in%
@@ -681,14 +686,16 @@ readEquation <- function(expr, argument, call, data, env, given, others) {
         name <- paste0(name, ".")
       }
       result$data[[name]] <<- of$value
-      if (!isGroup && !of$isHeld) {
+      if (of$isHeld) {
+        result$held <<- c(result$held, written(e))
+      } else {
         result$read[[name]] <<- stats::as.formula(call("~", of$kept), of$env)
         asked <- vapply(lapply(of$asked, as.name), written, "")
         result$columns <<- c(result$columns, structure(asked, names = asked))
       }
       as.name(name)
     }
-    terms <- Filter(is.call, if (isGroup) list(expr) else termsOf(expr))
+    terms <- Filter(is.call, if (!isGroup) termsOf(expr))
     swaps <- lapply(terms, function(e) list(from = e, to = asColumn(e)))
     swaps <- Filter(function(swap) !is.null(swap$to), swaps)
     expr <- swapTerms(expr, swaps)
@@ -715,11 +722,7 @@ readEquation <- function(expr, argument, call, data, env, given, others) {
     terms <- if (isGroup) list(expr) else termsOf(expr)
     treated <- all.vars(call[["treatment"]])
     roles <- rolesOfTerms(terms, result$data, env, treated)
-    ## the fits find no variable but a column in a function written out
-    inFunctions <- unlist(lapply(terms, namesInFunctions))
-    inFunctions <- intersect(c(roles$tables, roles$unread), inFunctions)
-    beside <- union(roles$beside, inFunctions)
-    beside <- setdiff(beside, c(ofModel, names(given)))
+    beside <- setdiff(roles$beside, c(ofModel, names(given)))
     ## what is no column is the fits' own to read
     beside <- Filter(
       function(name) isColumnOf(get(name, env), nrow(given)),
@@ -812,156 +815,121 @@ namesWritten <- function(expr, generated, writer) {
   }))
 }
 
-## What a column of the term 'e' of an equation has, evaluated as it was written:
-## in 'given', the data's columns, and then in 'from', where it was written. Its
-## 'value' is NULL where it needs no column. It needs one where the fits, which
-## have only the values of its variables, would get another from them, since a
-## function as with(rates, v) or rates %$% v finds an element by a name that is a
-## variable's too, or since it draws random numbers, once for each model and
-## again for the rows at the other treatment, or since it has a bar, a logical
-## "or" that lme4 reads as a group's term. It also needs one where it reads what
-## no column can hold, as a sparse vector, and where it 'isHeld' at a value for
-## each row that new rows do not have, or where it has other values on some of the
-## rows 'left' (rowsOfFits) than on all, as I(x - mean(x)) does, or where it calls
-## a function 'ofUser', which dbarts does not keep. 'asked' are the
+## What a column of the term 'e' of an equation, written as 'text', has, evaluated
+## as it was written: in 'given', the data's columns, and then in 'from', where it
+## was written. NULL where it has no value for each row, which the fits report, and
+## where it is not the 'isLast' time that the terms are read, unless it 'isHeld' at
+## a value for each row that no others have or draws random numbers. 'asked' are the
 ## variables that new rows need for it, and 'env' is where 'kept' is evaluated on
-## them.
-##
-## A term that reads the treatment, one of the names 'ofTreatment', differs in the
-## rows at the other one and can be no column. Such a one whose value the fits
-## would not get stops the call.
-columnOfTerm <- function(
-  e,
-  given,
-  from,
-  ofTreatment,
-  ofModel,
-  isGroup,
-  left,
-  ofUser
-) {
-  result <- list(isHeld = FALSE)
-  n <- nrow(given)
-  read <- function(e, data) {
-    tryCatch(suppressWarnings(eval(e, data, from)), error = function(e) NULL)
-  }
+## them. Stops for one whose value in a row depends on the other rows.
+columnOfTerm <- function(e, text, given, from, ofModel, isLast) {
   before <- .GlobalEnv[[".Random.seed"]]
-  value <- read(e, given)
+  value <- tryCatch(
+    suppressWarnings(eval(e, given, from)),
+    error = function(e) NULL
+  )
   after <- .GlobalEnv[[".Random.seed"]]
   restoreSeed(before)
-  if (!is.atomic(value) || NROW(value) != n) {
-    return(result)
-  }
-
-  roles <- variableRoles(e, given, from)
-  beside <- setdiff(roles$beside, ofModel)
-  rows <- as.list(given[intersect(names(given), all.vars(e))])
-  rows[beside] <- mget(beside, from, inherits = TRUE)
-  result$isHeld <- roles$isHeld
-  isObject <- !all(vapply(rows[beside], isColumnOf, NA, n))
-  held <- withValues(e, names(given), from)
-  isOther <- !identical(held$expr, e) &&
-    !haveSameValues(value, withSeedKept(read(held$expr, given))) ||
-    length(held$missing) > 0L
-  isRandom <- !identical(before, after)
-  ofGroup <- isGroup && length(beside) > 0L
-  ## the fits find no variable but a column in a function written out
-  isUnfound <- any(c(roles$tables, roles$unread) %in% namesInFunctions(e))
-  ## lme4 reads a bar anywhere in a formula as a group's term, one inside a
-  ## function too, so a term that has one is a column, which has none
-  isBarred <- any(c("|", "||") %in% all.names(e))
-  if (isGroup) {
-    ## nor one that was handed on, by the name it has here
-    generated <- names(get0("generated names", from))
-    functions <- setdiff(all.names(e, unique = TRUE), c(names(given), beside))
-    handedOn <- lapply(intersect(functions, generated), get0, from)
-    isUnfound <- isUnfound || any(vapply(handedOn, is.function, NA))
-  }
-  kept <- stats::makepredictcall(value, e)
-  ## the v that sd(v) reads has the rows of the fits where another term makes it
-  ## a column
-  others <- Filter(
-    function(name) isColumnOf(get0(name, from), n),
-    setdiff(c(roles$tables, roles$unread), ofModel)
-  )
-  whole <- c(rows, mget(others, from, inherits = TRUE))
-  isOfAll <- any(vapply(
-    left,
-    function(at) {
-      onRows <- withSeedKept(read(kept, rowsOfValue(whole, n, at)))
-      !sameOnRows(as.vector(onRows), as.vector(rowsOfValue(value, n, at)))
-    },
-    NA
-  ))
-  needsColumn <- c(
-    isOther,
-    isRandom,
-    ofGroup,
-    isUnfound,
-    isBarred,
-    isObject,
-    isOfAll,
-    ofUser
-  )
-  if (!any(needsColumn, result$isHeld)) {
-    return(result)
-  }
-
-  ## leaving one that it reads as it was gives another value
-  isRead <- function(name) {
-    asOn <- function(at, names) {
-      rows[names] <- rowsOfValue(rows[names], n, at)
-      withSeedKept(read(e, rows))
-    }
-    any(vapply(
-      c(list(-n), otherOrders(n)),
-      function(at) {
-        whole <- asOn(at, setdiff(names(rows), name))
-        NROW(whole) != length(seq_len(n)[at]) ||
-          !haveSameValues(whole, asOn(at, names(rows)))
-      },
-      NA
-    ))
-  }
-  if (any(vapply(intersect(all.vars(e), ofTreatment), isRead, NA))) {
-    if (isOther) {
-      refuseTreatmentWithElements(deparse1(e))
-    }
-    return(result)
-  }
-  if (isRandom) {
-    restoreSeed(after)
-  }
-  if (!result$isHeld) {
-    result$asked <- setdiff(roles$columns, ofModel)
-  }
-  result$env <- roles$env
-  result$kept <- kept
-  result$value <- value
-  result
-}
-
-## The rows of 'data' that the fits of 'call' may be left with, as positions,
-## where these are not every row once: those that 'subset' keeps, and with them
-## those with a missing response again, which the test rows have at both
-## treatments, and as predict does with every new row. A 'parametric' equation is
-## evaluated on every row but where the test rows are given. What an 'na.action'
-## leaves is not known yet: a call that has one is read again once it is applied.
-rowsOfFits <- function(call, data, env, argument) {
-  if (!is.null(call[["na.action"]])) {
+  if (!is.atomic(value) || NROW(value) != nrow(given)) {
     return(NULL)
   }
-  all <- seq_len(nrow(data))
-  read <- function() {
-    rows <- treatmentAndRows(call, env)$rows
-    isMissing <- is.na(eval(call[["response"]], data, env))[rows]
-    left <- list(c(rows, rows[isMissing]))
-    if (argument == "parametric") {
-      return(left[any(isMissing)])
-    }
-    Filter(function(at) !identical(at, all), c(left, list(rows)))
+  roles <- variableRoles(e, given, from)
+  if (!isLast && !roles$isHeld && identical(before, after)) {
+    return(NULL)
   }
-  c(valueIfAny(read()), list(c(all, all)))
+  kept <- stats::makepredictcall(value, e)
+  columns <- as.list(columnsOfTerm(e, given, from))
+  columns[roles$beside] <- mget(roles$beside, from, inherits = TRUE)
+  valueOn <- function(rows, at) eval(kept, rows, from)
+  ## what names columns alone, as c(0, x[-n]) does, holds no other's values
+  isOther <- !all(all.vars(e) %in% names(given)) ||
+    readsByString(e, given, from)
+  isHeld <- roles$isHeld && isOther
+  refuseOfAllRows(value, valueOn, columns, text, isHeld)
+  restoreSeed(after)
+  list(
+    value = value,
+    kept = kept,
+    env = roles$env,
+    asked = setdiff(roles$columns, ofModel),
+    isHeld = roles$isHeld
+  )
+}
+
+## The columns of 'data' that a term 'e' reads, all of them where it finds one by a
+## string, as get("x") does
+columnsOfTerm <- function(e, data, env) {
+  data[readsByString(e, data, env) | names(data) %in% all.vars(e)]
+}
+
+## Whether 'e' reads variables that it does not name, as get("x") does
+readsByString <- function(e, data, env) {
+  dbartsInternal("readsByWays")(e, dbartsInternal("variablesPlace")(data, env))
+}
+
+## Stops for a term, written as 'text', whose 'value' in some rows is another where
+## it is computed without the others, as that of x - mean(x) is: new rows would get
+## other values than the fit had. 'valueOn' gives it for some rows of the 'columns'
+## that it reads, by these and their positions, with what the term keeps of the
+## fit, as scale(x) does its center. What draws random numbers has other values
+## each time. One that has a value for each row of the data whatever the rows are,
+## or that 'isHeld' (variableRoles), which is worked out for a term with other
+## values alone, is stopped by predict. 'instead' is what the message says to add
+## to the data.
+refuseOfAllRows <- function(
+  value,
+  valueOn,
+  columns,
+  text,
+  isHeld,
+  instead = "it"
+) {
+  n <- NROW(value)
+  at <- someRows(columns, n)
+  isRandom <- FALSE
+  alone <- valueIfAny({
+    before <- .GlobalEnv[[".Random.seed"]]
+    alone <- valueOn(rowsOfValue(columns, n, at), at)
+    isRandom <- !identical(before, .GlobalEnv[[".Random.seed"]])
+    alone
+  })
+  ofAll <- rowsOfValue(value, n, at)
+  if (
+    !isRandom &&
+      NROW(alone) != n &&
+      !sameOnRows(as.vector(alone), as.vector(ofAll)) &&
+      !isHeld
+  ) {
+    text <- paste0("'", text, "' can't be used with new rows; add ", instead)
+    stop(text, " to 'data' as a column instead", call. = FALSE)
+  }
+}
+
+## Some of 'n' rows, as positions, on which what a term takes from all of the values
+## of one of 'columns' is another: not those of its largest, its smallest or its
+## higher values, by which its median and mean are lower, and last to first. A
+## column of two values has the rows of the higher one, so that the codes of
+## factor(x) change. A column that would leave no two rows is not gone by.
+someRows <- function(columns, n) {
+  isLeft <- rep_len(TRUE, n)
+  for (x in columns) {
+    if (!is.atomic(x) || NROW(x) != n) {
+      next
+    }
+    x <- x[seq_len(n)]
+    x <- as.numeric(if (is.character(x)) factor(x) else x)
+    if (all(is.na(x))) {
+      next
+    }
+    ends <- range(x, na.rm = TRUE)
+    inside <- sort(x[x > ends[1L] & x < ends[2L]])
+    middle <- c(inside, ends[2L])[max(1, ceiling(0.6 * length(inside)))]
+    is <- is.na(x) | x > ends[1L] & x <= middle
+    if (sum(isLeft & is) > 1L) {
+      isLeft <- isLeft & is
+    }
+  }
+  rev(which(isLeft))
 }
 
 ## The treatment of 'call' as what is written with it reads it (treatmentToSet),
@@ -995,16 +963,7 @@ mayReadTreatment <- function(e, treatment, data, env) {
     namesOfTreatment(treatment, get0("generated names", env))
   )
   read <- dbartsInternal("expressionDataNames")(e, withParts = TRUE)
-  any(c(all.vars(e), read) %in% names) ||
-    dbartsInternal("readsByWays")(
-      e,
-      dbartsInternal("variablesPlace")(data, env)
-    )
-}
-
-## Whether 'e' calls a function that is no package's
-callsUser <- function(e, data, env) {
-  dbartsInternal("callsUser")(e, dbartsInternal("variablesPlace")(data, env))
+  any(c(all.vars(e), read) %in% names) || readsByString(e, data, env)
 }
 
 ## Whether 'e' has another value with each row at the 'treatment' it did not get,
@@ -1064,44 +1023,6 @@ refuseOtherRows <- function(text, treatment) {
     deparse1(call("-", minus, quote(m))),
     call. = FALSE
   )
-}
-
-## The variables that the functions written out in 'e' read from outside them
-namesInFunctions <- function(e) {
-  if (!is.call(e)) {
-    return(NULL)
-  }
-  if (!identical(e[[1L]], quote(`function`))) {
-    return(unlist(lapply(as.list(e), namesInFunctions)))
-  }
-  found <- character()
-  mapTerms(e, function(e, hidden, mode) {
-    if (mode == "any" && is.symbol(e)) {
-      found <<- union(found, setdiff(as.character(e), hidden))
-    }
-    NULL
-  })
-  found
-}
-
-## The call 'e' with the value in 'from' of each variable in it that is not among
-## 'own', as a fit that keeps no environment has it, as 'expr', and the names of
-## the 'missing' ones, which are not there and which such a fit asks for
-withValues <- function(e, own, from) {
-  own <- c(own, namesAssigned(e))
-  missing <- character()
-  expr <- mapTerms(e, function(e, hidden, mode) {
-    name <- if (mode == "any" && is.symbol(e)) as.character(e) else ""
-    if (name %in% c("", own, hidden)) {
-      return(NULL)
-    }
-    if (!isDotsElement(e) && !exists(name, from)) {
-      missing <<- c(missing, name)
-      return(NULL)
-    }
-    tryCatch(eval(e, from), error = function(e) NULL)
-  })
-  list(expr = expr, missing = missing)
 }
 
 ## Whether 'a' and 'b' have the same values in the same shape, whatever the names
@@ -1283,16 +1204,6 @@ valueOnRows <- function(expr, data, env, n) {
   if (is.list(value)) lapply(value, rowValues, n) else rowValues(value, n)
 }
 
-## Two orders of 'n' rows, without random numbers, in which none is in its place
-otherOrders <- function(n) {
-  lapply(sqrt(2:3), function(step) {
-    cycle <- order((seq_len(n)^2 * step) %% 1)
-    at <- integer(n)
-    at[cycle] <- cycle[c(seq_len(n)[-1L], 1L)]
-    at
-  })
-}
-
 ## 'newdata' with the columns that a model's fit read beside its data, by what
 ## 'beside' has of them (readEquation). Stops where it lacks one, or where a term
 ## was held at the values of the rows that were fit.
@@ -1344,7 +1255,11 @@ namesRead <- function(call, env, except = character()) {
       }
     )
   })
-  unique(c(all.vars(call), unlist(equations)))
+  read <- unique(c(all.vars(call), unlist(equations)))
+  ## what a column that a term was made was computed from
+  terms <- Filter(function(name) make.names(name) != name, read)
+  terms <- lapply(terms, function(name) valueIfAny(str2lang(name)))
+  unique(c(read, unlist(lapply(terms, all.vars))))
 }
 
 ## The equation 'expr' with its terms, and the operands of its interactions, that

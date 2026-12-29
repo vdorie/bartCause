@@ -239,6 +239,15 @@
       \item A confounder that draws random numbers, as in
             \code{jitter(x1)}, is evaluated once. Each model evaluated it
             again and had other values.
+      \item A confounder, or a term of \code{parametric}, whose value in a row
+            depends on the other rows stops the call, as
+            \code{I(x - mean(x))}, \code{rank(x)} and \code{cut(x, 4)} do: add
+            it to \code{data} as a column instead. \code{predict} worked such a
+            term out from the new rows alone, so its values were wrong.
+            \code{scale(x)} and \code{poly(x, 2)} are taken as before.
+      \item A term that is computed, as \code{log(x)}, has backticks in the
+            name of its coefficient, in \code{parametric} and in a
+            \code{"glm"} propensity model.
       \item An argument that assigns to a variable, as in
             \code{weights = {w <- 2 * w; w}}, no longer changes the caller's
             \code{w}.

@@ -344,7 +344,9 @@ rowsOfValue <- function(value, n, at) {
     if (is.null(dim(value))) {
       return(value[at])
     }
-    rows <- value[at, , drop = FALSE]
+    ## an array has more margins than a matrix
+    margins <- unname(rep_len(alist(all = ), length(dim(value)) - 1L))
+    rows <- do.call(`[`, c(list(value, at), margins, drop = FALSE))
     if (is.atomic(value)) {
       ## as poly(x, 2) has one, by which it is one variable
       oldClass(rows) <- oldClass(value)

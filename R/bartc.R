@@ -240,9 +240,13 @@ bartc <- function(
   )
   matchedCall <- treated$call
   callingEnv <- treated$env
-  ## d[["z"]] beside data = d is a column by that name
-  held <- besideData$beside$args.trt$held
-  treated$terms[held] <- lapply(held, str2lang)
+  ## what each column of a term was written as, by its name
+  ofTerms <- besideData$beside$args.trt
+  treated$written <- c(
+    treated$terms,
+    lapply(ofTerms$read, `[[`, 2L),
+    lapply(stats::setNames(nm = ofTerms$held), str2lang)
+  )
   if (!isListCall(matchedCall[["args.rsp"]])) {
     args.rsp <- treated$args$args.rsp
   }

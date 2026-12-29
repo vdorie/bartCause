@@ -1492,7 +1492,7 @@ test_that("an offset that uses the treatment is of the rows na.action returns", 
     bartc(y, z, x, data = on, offset.rsp = z * rank(o)),
     bartc(y, z, x, data = on, offset.rsp = ofOrder(z)),
     bcf(y ~ x, on, treatment = z, offset = 3 * z * (o - mean(o))),
-    bartc(y, z, x + I(z * (x2 - mean(x2))), data = on)
+    bartc(y, z, x + I(z * x2^2), data = on)
   )
   ofOrder <- function(z) 3 * z * seq_along(z)
   data$w <- NULL

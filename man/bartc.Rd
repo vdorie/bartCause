@@ -92,7 +92,13 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     \code{offset.trt}. A term whose value in a row depends on the treatment of
     other rows, as in \code{I((z - mean(z)) * x)}, is refused here and in
     \code{parametric}: compute \code{mean(z)} before the call and write the
-    number. A term that reads the treatment, as \code{I(z * x)} does, is worked
+    number. A term whose value in a row depends on the other rows in any other
+    way, as in \code{I(x - mean(x))}, \code{rank(x)} or \code{cut(x, 4)}, stops
+    the call too, in both arguments, since \code{predict} would give new rows
+    other values: add it to \code{data} as a column instead.
+    \code{cut(x, c(0, 5, 10))}, \code{scale(x)} and \code{poly(x, 2)} are used
+    as they are, as the last two keep the center and the scale that the fit had.
+    A term that reads the treatment, as \code{I(z * x)} does, is worked
     out at both treatments, and reads a factor by its levels, as in
     \code{I((arm == "drug") * x)}. A term can call a function of your own, as in
     \code{\link{lm}}. The propensity score model, which predicts
@@ -127,7 +133,7 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   }
   \item{subset}{
     An optional vector using to subset the data. Can refer to \code{data} if
-    provided. A term such as \code{I(x - mean(x))} is computed on all rows of
+    provided. A term such as \code{scale(x)} is computed on all rows of
     \code{data} first, as in \code{\link{lm}}. The same goes for rows that
     \code{na.action} leaves out.
   }
