@@ -251,14 +251,17 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     treatment was given to clusters and not to people. Model the probability of
     treatment with one row for each cluster, by the averages of its members'
     covariates, and hand each person their cluster's score through
-    \code{method.trt}, as in the examples. Averages leave out what else sets the
-    clusters apart, such as their size: add it as a column.
+    \code{method.trt}, as in the examples. Do not let \code{bartc} model the score
+    here: its model has the clusters in it, so it learns who was treated, and the
+    effect can come out much too small. Averages can miss what sets clusters
+    apart, such as their size. Add that as a column of the data with one row for
+    each cluster.
 
     Clusters that are numbered from 1 in each arm need names of their own over the
     whole trial, in a column made before the call, as in
-    \code{data$clinic.id <- factor(paste(data$z, data$clinic))}. With
-    \code{group.by = paste(z, clinic)} in place of the column, the intervals are
-    too short.
+    \code{data$clinic.id <- factor(paste(data$z, data$clinic))}. Use that column for
+    the score model too. With \code{group.by = paste(z, clinic)} in place of the
+    column, the intervals are too short.
   }
   \item{commonSup.rule}{
     Rule for exclusion of observations lacking in common support. Options are
@@ -1070,14 +1073,16 @@ d$z <- z.clinic[d$clinic]
 # the treatment effect is 1
 d$y <- d$x + d$z + rnorm(n.clinics, 0, 0.3)[d$clinic] + rnorm(nrow(d))
 
-# one row for each clinic, in the order of their numbers
+# one row for each clinic
 clinics <- aggregate(cbind(x, z) ~ clinic, d, mean)
 ps <- fitted(glm(z ~ x, family = binomial, data = clinics))
+# each person gets the score of their own clinic
+score <- ps[match(d$clinic, clinics$clinic)]
 
 # varying intercepts for the clinics are fit by stan4bart
 if (requireNamespace("stan4bart", quietly = TRUE)) {
   fit4 <- bartc(y, z, x, data = d, group.by = clinic,
-                method.trt = ps[d$clinic],
+                method.trt = score,
                 n.samples = 200L, n.burn = 200L, n.chains = 2L, n.threads = 1L)
   print(summary(fit4))
 }
