@@ -723,10 +723,9 @@ readEquation <- function(
       all.vars
     ))
     terms <- if (isGroup) list(expr) else termsOf(expr)
-    treated <- all.vars(call[["treatment"]])
     ## a group draws its random numbers after this
     kept <- if (isGroup) withSeedKept else identity
-    roles <- kept(rolesOfTerms(terms, result$data, env, treated))
+    roles <- kept(rolesOfTerms(terms, result$data, env))
     beside <- setdiff(roles$beside, c(ofModel, names(given)))
     ## what is no column is the fits' own to read
     beside <- Filter(
@@ -824,24 +823,19 @@ namesWritten <- function(expr, generated, writer) {
 ## as it was written: in 'given', the data's columns, and then in 'from', where it
 ## was written. NULL where it has no value for each row, which the fits report, and
 ## where it is not the 'isLast' time that the terms are read, unless it 'isHeld' at
-## a value for each row that no others have or draws random numbers. Only a reading
-## that is not repeated gives the warnings of the term. 'asked' are the
-## variables that new rows need for it, and 'env' is where 'kept' is evaluated on
-## them. Stops for one whose value in a row depends on the other rows.
+## a value for each row that no others have. 'asked' are the variables that new rows
+## need for it, and 'env' is where 'kept' is evaluated on them. Stops for one whose
+## value in a row depends on the other rows.
 columnOfTerm <- function(e, text, given, from, ofModel, isLast) {
   roles <- withSeedKept(variableRoles(e, given, from))
+  if (!isLast && !roles$isHeld) {
+    return(NULL)
+  }
   before <- .GlobalEnv[[".Random.seed"]]
-  read <- function() eval(e, given, from)
-  value <- tryCatch(
-    if (isLast || roles$isHeld) read() else suppressWarnings(read()),
-    error = function(e) NULL
-  )
+  value <- tryCatch(eval(e, given, from), error = function(e) NULL)
   after <- .GlobalEnv[[".Random.seed"]]
   restoreSeed(before)
   if (!is.atomic(value) || NROW(value) != nrow(given)) {
-    return(NULL)
-  }
-  if (!isLast && !roles$isHeld && identical(before, after)) {
     return(NULL)
   }
   refuseTermOfAllRows(e, value, text, given, from, roles)
@@ -901,13 +895,13 @@ readsByString <- function(e, data, env) {
 ## it is computed without the others, as that of x - mean(x) is: new rows would get
 ## other values than the fit had. 'valueOn' gives it for some rows of the 'columns'
 ## that it reads, by these and their positions, with what the term keeps of the
-## fit, as scale(x) does its center. What draws random numbers has other values
-## each time, and one that stops on some rows, as factor(x, labels = ) does without
-## a level, has none that are others. Where it stops on both sets of someRows(), as
-## lm() does with one level of a factor, two rows of every three are read. One that has a value for each row of the data
-## whatever the rows are, or that 'isHeld' (variableRoles), which is worked out for
-## a term with other values alone, is stopped by predict. 'instead' is what the
-## message says to add to the data.
+## fit, as scale(x) does its center. One that stops on some rows, as
+## factor(x, labels = ) does without a level, has none that are others there. Where
+## it stops on both parts that dbarts has of the rows, as lm() does with one level of
+## a factor, two rows of every three are read. One that has a value for each row of
+## the data whatever the rows are, or that 'isHeld' (variableRoles), which is worked
+## out for a term with other values alone, is stopped by predict. 'instead' is what
+## the message says to add to the data.
 refuseOfAllRows <- function(
   value,
   valueOn,
@@ -918,21 +912,14 @@ refuseOfAllRows <- function(
 ) {
   n <- NROW(value)
   isOtherOn <- function(at) {
-    isRandom <- FALSE
-    alone <- valueIfAny({
-      before <- .GlobalEnv[[".Random.seed"]]
-      alone <- valueOn(rowsOfValue(columns, n, at), at)
-      isRandom <- !identical(before, .GlobalEnv[[".Random.seed"]])
-      alone
-    })
+    alone <- valueIfAny(valueOn(rowsOfValue(columns, n, at), at))
     if (is.null(alone)) {
       return(NA)
     }
-    !isRandom &&
-      NROW(alone) != n &&
-      !sameOnRows(as.vector(alone), as.vector(rowsOfValue(value, n, at)))
+    NROW(alone) != n && !dbartsInternal("hasRowsOf")(alone, value, at)
   }
-  isOther <- vapply(someRows(columns, n), isOtherOn, NA)
+  parts <- dbartsInternal("partsOfRows")(columns, n)
+  isOther <- vapply(parts, isOtherOn, NA)
   if (all(is.na(isOther))) {
     isOther <- isOtherOn(which(seq_len(n) %% 3L > 0L))
   }
@@ -940,51 +927,6 @@ refuseOfAllRows <- function(
     text <- paste0("'", text, "' can't be used with new rows; add ", instead)
     stop(text, " to 'data' as a column instead", call. = FALSE)
   }
-}
-
-## Two sets of some of 'n' rows, as positions, on which what a term takes from all of
-## the values of one of 'columns' is another. The first is without those of its
-## largest, its smallest and its higher values, by which its median and mean are
-## lower, without the one row of its smallest above 0, and without one row of its
-## highest value that is still there twice, by which the size of that group is
-## another. The second is of the higher half of its values, by which its median is
-## higher: with few values one of the two can have the median of all. A column of two
-## values has the rows of the higher one in both, so that the codes of factor(x)
-## change. A column that would leave no two rows is not gone by. Last to first.
-someRows <- function(columns, n) {
-  columns <- Filter(function(x) is.atomic(x) && NROW(x) == n, columns)
-  columns <- lapply(columns, function(x) {
-    x <- x[seq_len(n)]
-    as.numeric(if (is.character(x)) factor(x) else x)
-  })
-  lower <- higher <- rep_len(TRUE, n)
-  without <- function(isLeft, is) {
-    if (sum(isLeft & is) > 1L) isLeft & is else isLeft
-  }
-  for (x in columns[!vapply(columns, function(x) all(is.na(x)), NA)]) {
-    ends <- range(x, na.rm = TRUE)
-    inside <- which(x > ends[1L] & x < ends[2L])
-    least <- which(x == min(x[which(x > 0)], Inf))
-    if (length(least) == 1L && length(inside) > 1L) {
-      inside <- setdiff(inside, least)
-    }
-    inside <- inside[order(x[inside])]
-    middle <- max(1, ceiling(0.6 * length(inside)))
-    middle <- c(x[inside], ends[2L])[middle]
-    is <- is.na(x) | x == middle | seq_len(n) %in% inside & x < middle
-    lower <- without(lower, is)
-    half <- sort(x)[ceiling(sum(!is.na(x)) / 2)]
-    is <- is.na(x) | x >= half & x > ends[1L]
-    higher <- without(higher, is)
-  }
-  lower <- which(lower)
-  for (x in columns) {
-    again <- lower[duplicated(x[lower])]
-    if (length(again) > 0L && length(lower) > 2L) {
-      lower <- setdiff(lower, again[max(1L, which.max(x[again]))])
-    }
-  }
-  list(rev(lower), rev(which(higher)))
 }
 
 ## The treatment of 'call' as what is written with it reads it (treatmentToSet),
@@ -1149,13 +1091,13 @@ boundFrom <- function(expr, from, own, call, env) {
 }
 
 ## What the term 'expr' reads, by newdataVars: 'beside' are the variables
-## that are not in 'data' and that new rows need, 'tables' the others with a value
-## for each row, which it only looks values up in, as pop[state] or
-## area[match(state, keys)] do, and 'unread' those that no row of 'data' made it
-## read. 'columns' are all that new rows need. 'isHeld' is whether it has values
-## that belong to the rows of 'data', so that others have none, and 'env' where
-## it is evaluated on new rows.
-variableRoles <- function(expr, data, env) {
+## that are not in 'data' and that new rows need, and 'tables' the others with a
+## value for each row, which it only looks values up in, as pop[state] or
+## area[match(state, keys)] do. 'columns' are all that new rows need. 'isHeld' is
+## whether it has values that belong to the rows of 'data', so that others have none,
+## as those of x - mean(x) do in an argument, 'isArgument', where a term stops. 'env'
+## is where it is evaluated on new rows.
+variableRoles <- function(expr, data, env, isArgument = FALSE) {
   n <- nrow(data)
   found <- character()
   mapTerms(expr, function(e, hidden, mode) {
@@ -1181,14 +1123,15 @@ variableRoles <- function(expr, data, env) {
       env = env
     ))
   }
-  needs <- newdataVars(list(term = expr), data, env)
+  ## the parts of a hurdle fit's offset have a value for each row, not their list
+  terms <- if (isListCall(expr)) as.list(expr)[-1L] else list(term = expr)
+  needs <- newdataVars(terms, data, env, isArgument = isArgument)
   isHeld <- length(needs$held) > 0L
   beside <- if (isHeld) found else needs$outside
   list(
     beside = beside,
-    tables = setdiff(found, c(beside, needs$unread)),
-    unread = needs$unread,
-    columns = needs$columns$term,
+    tables = setdiff(found, beside),
+    columns = unique(unlist(needs$columns)),
     isHeld = isHeld,
     env = needs$env
   )
@@ -1196,8 +1139,8 @@ variableRoles <- function(expr, data, env) {
 
 ## What the variables of 'formula', a formula or a named list of expressions, need
 ## of new rows
-newdataVars <- function(formula, data, env = environment(formula)) {
-  dbartsInternal("newdataVars")(formula, data, env)
+newdataVars <- function(formula, data, env = environment(formula), ...) {
+  dbartsInternal("newdataVars")(formula, data, env, ...)
 }
 
 ## Whether 'x' can be a column of 'n' rows
@@ -1206,19 +1149,12 @@ isColumnOf <- function(x, n) {
 }
 
 ## The roles of the variables in 'terms': one that is a table in some of them
-## alone is one that new rows need. So is one that no row made a term written
-## with the treatment, one of the names 'ofTreatment', read: the rows at the
-## other treatment can.
-rolesOfTerms <- function(terms, data, env, ofTreatment = NULL) {
+## alone is one that new rows need
+rolesOfTerms <- function(terms, data, env) {
   roles <- lapply(terms, variableRoles, data, env)
-  isTreated <- vapply(terms, function(e) any(all.vars(e) %in% ofTreatment), NA)
-  of <- function(roles, part) unique(unlist(lapply(roles, `[[`, part)))
-  beside <- union(of(roles, "beside"), of(roles[isTreated], "unread"))
-  list(
-    beside = beside,
-    tables = setdiff(of(roles, "tables"), beside),
-    unread = setdiff(of(roles, "unread"), beside)
-  )
+  of <- function(part) unique(unlist(lapply(roles, `[[`, part)))
+  beside <- of("beside")
+  list(beside = beside, tables = setdiff(of("tables"), beside))
 }
 
 sameOnRows <- function(a, b) {

@@ -628,11 +628,24 @@ withChangedVariables <- function(
   isTreatment <- !isArgument & vapply(exprs, isSameTerm, NA, treatment)
 
   env <- new.env(parent = result$env)
-  ofComputed <- lapply(computed, `[[`, "expr")
-  read <- unlist(lapply(c(list(call), exprs, ofComputed), all.vars))
+  terms <- c(exprs, lapply(computed, `[[`, "expr"))
+  read <- unlist(lapply(c(list(call), terms), all.vars))
   tables <- if (is.data.frame(data)) {
-    rolesOfTerms(c(exprs, ofComputed), data, result$env)$tables
+    rolesOfTerms(terms, data, result$env)$tables
   }
+  ## what is looked up by the place of a row, as v[seq_along(x)], is no table: the
+  ## rows in another order have not the values that they had
+  isByPlace <- function(expr) {
+    valueOn <- function(rows) {
+      valueIfAny(do.call(cbind, asParts(eval(expr, rows, result$env))))
+    }
+    any(all.vars(expr) %in% tables) &&
+      !sameOnRows(
+        valueOn(rowsOfValue(data, n, n:1)),
+        rowsOfValue(valueOn(data), n, n:1)
+      )
+  }
+  tables <- setdiff(tables, unlist(lapply(Filter(isByPlace, terms), all.vars)))
   ## also what an 'na.action' was not shown, as a variable that only a function
   ## written out in an offset reads
   for (name in if (!anyNA(from)) setdiff(read, names(data))) {

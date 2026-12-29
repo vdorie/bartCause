@@ -790,46 +790,14 @@ test_that("a function that finds an element of a list is read where it was writt
 })
 
 test_that("a confounder that draws random numbers has one value for each row", {
-  forward <- function(...) bartc(...)
-  for (expr in alist(
-    bartc(y, z, x1 + rnorm(60), data = handData),
-    forward(y, z, x1 + jitter(x2), data = handData)
-  )) {
-    fits <- lapply(1:2, function(i) {
-      set.seed(i)
-      handFit(expr)
-    })
-    data <- fits[[1L]]$data.rsp
-    expect_equal(
-      as.vector(data@x[, 2L]),
-      as.vector(data@x.test[, 2L]),
-      info = deparse1(expr)
-    )
-    ## the call's own seed decides it
-    expect_equal(handDraws(fits[[1L]]), handDraws(fits[[2L]]))
-  }
-})
-
-test_that("a term that draws random numbers has the values of its first run", {
-  drawn <- quote(kmeans(cbind(x1, x2), 3)$cluster)
-  set.seed(3L)
-  value <- eval(drawn, handData)
-  x <- handFit(bquote(bartc(y, z, x1 + .(drawn), data = handData)))$data.rsp@x
-  expect_equal(as.vector(x[, 2L]), value)
-  for (use.ranef in c(FALSE, TRUE)) {
-    if (use.ranef) {
-      skip_if_not_installed("stan4bart")
-    }
-    fit <- handFit(bquote(bartc(
-      y,
-      z,
-      x1,
-      data = handData,
-      group.by = .(drawn),
-      use.ranef = .(use.ranef)
-    )))
-    expect_equal(as.character(fit$group.by), as.character(value))
-  }
+  fits <- lapply(1:2, function(i) {
+    set.seed(i)
+    handFit(quote(bartc(y, z, x1 + rnorm(60), data = handData)))
+  })
+  data <- fits[[1L]]$data.rsp
+  expect_equal(as.vector(data@x[, 2L]), as.vector(data@x.test[, 2L]))
+  ## the call's own seed decides it
+  expect_equal(handDraws(fits[[1L]]), handDraws(fits[[2L]]))
 })
 
 test_that("a formula without data has the terms that it has with it", {
@@ -1209,7 +1177,6 @@ test_that("a term that indexes the caller's variable by the data's rows needs th
   around <- new.env()
   around$o <- o
   across <- rbind(a = o)
-  pick <- function(x) o[seq_along(x)]
   model <- lm(y ~ x2, handData)
   forward <- function(...) {
     v <- o <- 100 + seq_len(handN)
@@ -1221,10 +1188,9 @@ test_that("a term that indexes the caller's variable by the data's rows needs th
   whole <- handWhole
   whole$x2 <- data$x2
   for (term in alist(
-    v[seq_along(x1)],
     rep_len(v, length(x1)),
-    rates$v[seq_along(x1)],
-    I(v[seq_along(x1)] * z)
+    rates$v,
+    I(rep_len(v, length(x1)) * z)
   )) {
     byHand <- quote(bartc(y, z, x1 + x2 + v, data = whole, na.action = na.omit))
     if ("z" %in% all.vars(term)) {
@@ -1240,7 +1206,7 @@ test_that("a term that indexes the caller's variable by the data's rows needs th
   }
   expect_error(
     handFit(quote(
-      bartc(y, z, x1 + x2 + I(rates$v[seq_along(x1)] * z), data = data)
+      bartc(y, z, x1 + x2 + I(rates$v * z), data = data)
     )),
     "reads the treatment and a value that is not a column of 'data'",
     fixed = TRUE
@@ -1268,11 +1234,9 @@ test_that("a term that indexes the caller's variable by the data's rows needs th
     for (bartcOf in alist(bartc, forward)) {
       ## a variable is read from new rows
       for (value in alist(
-        o[seq_along(x1)],
         head(o, length(x1)),
         ifelse(x1 > 0, o, 0),
-        k * o + x1,
-        vapply(seq_along(x1), function(i) o[i] + x1[i], 0)
+        k * o + x1
       )) {
         info <- paste(argument, deparse(bartcOf), deparse(value))
         fit <- fitOf(bartcOf, argument, value, quote(handData))
@@ -1293,7 +1257,7 @@ test_that("a term that indexes the caller's variable by the data's rows needs th
       }
       ## what else holds the rows that were fit is on no other
       for (value in alist(
-        rates$o[seq_along(x1)],
+        rates$o,
         ifelse(x1 > 0, nest$a$o, 0),
         ifelse(x1 > 0, around$o, 0),
         ifelse(x1 > 0, across["a", ], 0)
@@ -1308,18 +1272,8 @@ test_that("a term that indexes the caller's variable by the data's rows needs th
       ## and what holds none is
       for (value in alist(
         (x1 - 1) * coef(model)[2L],
-        rates$k * x1,
-        ## nor is a function of the user's asked what it holds
-        pick(x1)
+        rates$k * x1
       )) {
-        if (argument == "confounders" && "pick" %in% all.names(value)) {
-          expect_error(
-            fitOf(bartcOf, argument, value, quote(handData)),
-            "'I(pick(x1))' can't be used with new rows",
-            fixed = TRUE
-          )
-          next
-        }
         fit <- fitOf(bartcOf, argument, value, quote(handData))
         expect_length(predicted(fit, new[lacking]), 6L * handN)
       }
@@ -1362,8 +1316,7 @@ test_that("a term with a function written out in it is put on the rows of the fi
   )
   for (term in alist(
     mapply(function(a, b) a + b, 0 * x1, rates$v),
-    mapply(function(a, b) a + b, 0 * x1, rates$v[seq_along(x1)]),
-    sapply(rates$v[seq_along(x1)], function(p) {
+    sapply(rates$v, function(p) {
       p
     })
   )) {
@@ -1492,27 +1445,25 @@ test_that("each form of a term that reads the caller's variables is fit and pred
   )
   ## each with what it is by hand; 't' is num[id]
   isRead <- list(
-    alist(v[seq_along(x1)], v),
     alist(rep_len(v, length(x1)), v),
     alist(head(v, length(x1)), v),
-    alist(ifelse(x1 > 0, v[seq_along(x1)], 0), ifelse(x1 > 0, v, 0)),
-    alist(vapply(seq_along(x1), function(i) v[i] + x1[i], 0), v + x1),
+    alist(ifelse(x1 > 0, v, 0), ifelse(x1 > 0, v, 0)),
     alist(k * v + x1, 2 * v + x1),
-    alist(one[seq_along(x1)] * x1, one * x1),
-    alist(block[seq_along(x1)], block),
-    alist(v[seq_along(x1)] + num[id], v + t)
+    alist(one * x1, one * x1),
+    alist(head(block, length(x1)), block),
+    alist(v + num[id], v + t)
   )
   isHeld <- list(
-    alist(rates$v[seq_along(x1)], v),
-    alist(rates$one[seq_along(x1)] * x1, one * x1),
-    alist(rates$block[seq_along(x1)], block),
+    alist(rates$v, v),
+    alist(rates$one * x1, one * x1),
+    alist(rates$block, block),
     alist(ifelse(x1 > 0, nest$a$v, 0), ifelse(x1 > 0, v, 0)),
     alist(ifelse(x1 > 0, around$v, 0), ifelse(x1 > 0, v, 0)),
     alist(ifelse(x1 > 0, around$block, 0), ifelse(x1 > 0, block, 0)),
     alist(ifelse(x1 > 0, across["a", ], 0), ifelse(x1 > 0, v, 0)),
-    alist(object@value[seq_along(x1)], v),
+    alist(object@value, v),
     alist(mapply(function(a, b) a + b, x1, rates$v), x1 + v),
-    alist(sapply(rates$v[seq_along(x1)], function(p) p), v)
+    alist(sapply(rates$v, function(p) p), v)
   )
   terms <- c(
     lapply(isTable, function(term) {
@@ -1724,70 +1675,6 @@ test_that("a table or a number is read from new rows that have a column of its n
   }
 })
 
-test_that("a variable read both as itself and as a table is that of the new rows in both places", {
-  n <- 50L
-  set.seed(4)
-  data <- data.frame(x1 = rnorm(n), x2 = rnorm(n), z = rep_len(0:1, n))
-  data$y <- data$x1 + data$z + rnorm(n)
-  data$id <- sample(n)
-  num <- rnorm(n)
-  forward <- function(...) {
-    num <- NULL
-    bartc(...)
-  }
-  new <- transform(data[1:7, ], id = 7:1)
-  other <- cbind(new, num = rnorm(7L))
-  predicted <- function(fit, new) as.vector(predict(fit, new, type = "mu.1"))
-  for (term in alist(
-    I(num + num[id]),
-    I(num[id] + num[seq_along(x1)]),
-    num + num[id]
-  )) {
-    valueOn <- function(rows) as.vector(eval(call("I", term), rows))
-    ## two terms are each of them
-    isTwo <- identical(term[[1L]], quote(`+`))
-    whole <- cbind(data, value = valueOn(data), num = num)
-    whole$looked <- num[data$id]
-    newWhole <- cbind(other, value = valueOn(other))
-    newWhole$looked <- other$num[other$id]
-    ## as one term it is another where some of the rows are looked up in alone
-    for (argument in c(if (isTwo) "confounders", "offset.rsp")) {
-      callOf <- function(bartcOf, term, data) {
-        expr <- quote(bartc(y, z, x1 + x2, keepTrees = TRUE))
-        expr[[1L]] <- bartcOf
-        if (argument == "confounders") {
-          expr[[4L]] <- bquote(x1 + x2 + .(term))
-        } else {
-          expr[[argument]] <- term
-        }
-        expr$data <- data
-        expr
-      }
-      asColumn <- if (isTwo && argument == "confounders") {
-        quote(num + looked)
-      } else {
-        quote(value)
-      }
-      byHand <- handFit(callOf(quote(bartc), asColumn, quote(whole)))
-      for (bartcOf in alist(bartc, forward)) {
-        info <- paste(c(argument, bartcOf, term), collapse = " ")
-        fit <- handFit(callOf(bartcOf, term, quote(data)))
-        expect_equal(handDraws(fit), handDraws(byHand), info = info)
-        expect_error(
-          predicted(fit, new),
-          "has no value for the rows of 'newdata'.*'num'",
-          info = info
-        )
-        expect_equal(
-          predicted(fit, other),
-          predicted(byHand, newWhole),
-          info = info
-        )
-      }
-    }
-  }
-})
-
 ## data whose controls alone have g of 5, and new rows of it, whose first have no
 ## id; 'v' has a value for each row that is fit
 rowsData <- local({
@@ -1856,12 +1743,43 @@ rowsPredicted <- function(fit, new) {
   })
 }
 
+test_that("a variable read as itself and as a table in two terms is that of the new rows in both", {
+  data <- transform(rowsData, id = rev(id))
+  num <- rowsV
+  whole <- cbind(data, num = num, looked = num[data$id])
+  new <- cbind(transform(data[1:7, ], id = 7:1), num = rnorm(7L))
+  forward <- function(...) {
+    num <- NULL
+    bartc(...)
+  }
+  byHand <- handFit(quote(
+    bartc(y, z, x1 + num + looked, data = whole, keepTrees = TRUE)
+  ))
+  for (bartcOf in alist(bartc, forward)) {
+    expr <- quote(
+      bartc(y, z, x1 + num + num[id], data = data, keepTrees = TRUE)
+    )
+    expr[[1L]] <- bartcOf
+    fit <- handFit(expr)
+    expect_equal(handDraws(fit), handDraws(byHand))
+    expect_error(
+      predict(fit, new[names(new) != "num"]),
+      "has no value for the rows of 'newdata'.*'num'"
+    )
+    expect_equal(
+      predict(fit, new, type = "mu.1"),
+      predict(byHand, transform(new, looked = num[id]), type = "mu.1")
+    )
+  }
+})
+
 test_that("a value for each row that was fit is asked for or refused at predict, however it is found", {
   outside <- c("v", "named")
   on.exit(rm(list = outside, envir = globalenv()))
   assign("v", rowsV, globalenv())
   assign("named", "v", globalenv())
   tv <- t(rowsV)
+  rates <- list(v = rowsV)
   days <- as.POSIXlt(as.Date("2020-01-01") + rowsData$id)
   layers <- array(rowsV, c(50L, 1L, 1L))
   terms <- alist(
@@ -1869,6 +1787,8 @@ test_that("a value for each row that was fit is asked for or refused at predict,
     v = get(named),
     layers = layers[, 1, 1],
     days = days$yday,
+    v = ifelse(is.na(id), v, x1),
+    ifelse(is.na(id), rates$v, x1),
     ifelse(x1 > 0, globalenv()$v, 0),
     ifelse(x1 > 0, get("v", globalenv()), 0),
     ifelse(x1 > 0, tv[1, ], 0),
@@ -1903,45 +1823,45 @@ test_that("a value for each row that was fit is asked for or refused at predict,
   }
 })
 
-test_that("a function of the user's is run on the new rows and believed, but not what is written beside it", {
+test_that("an offset whose value in a row depends on the other rows is refused at new rows", {
   v <- rowsV
+  rates <- list(v = rowsV)
   own <- function(x) ifelse(x > 0, rep_len(rowsV, length(x)), 0)
   kept <- list(own = own)
   places <- c("offset", "glmOffset", "list")
   lacks <- rowsNew[names(rowsNew) != "v"]
-  for (term in alist(own(x1), kept$own(x1), sapply(x1, own))) {
-    calls <- callsWith(term)
-    byHand <- callsWith(quote(value))
-    whole <- cbind(rowsData, value = eval(term, rowsData))
-    for (where in intersect(names(calls), places)) {
-      info <- paste(where, deparse1(term))
-      fit <- rowsFit(calls[[where]], quote(rowsData))
-      column <- rowsFit(byHand[[where]], quote(whole))
-      expect_equal(handDraws(fit), handDraws(column), info = info)
-      expect_equal(
-        rowsPredicted(fit, lacks),
-        rowsPredicted(column, cbind(lacks, value = eval(term, lacks))),
-        info = info
-      )
-    }
-    ## what it gives for a row on its own is that row's
-    for (where in setdiff(names(calls), places)) {
-      if (term[[1L]] == "sapply") {
-        next
-      }
+  for (term in alist(
+    x1 - mean(x1),
+    jitter(x1),
+    z * rank(x1),
+    v[seq_along(x1)],
+    sapply(rates$v[seq_along(x1)], abs),
+    own(x1),
+    kept$own(x1)
+  )) {
+    ## 'offset.trt' reads no treatment
+    for (where in if ("z" %in% all.vars(term)) "offset" else places) {
+      fit <- rowsFit(callsWith(term)[[where]], quote(rowsData))
       expect_error(
-        rowsFit(calls[[where]], quote(rowsData)),
-        "can't be used with new rows; add it to 'data' as a column instead",
-        info = where
+        rowsPredicted(fit, rowsNew),
+        "has no value for the rows of 'newdata'",
+        info = paste(where, deparse1(term))
       )
     }
   }
-  calls <- callsWith(quote(I(own(x1) * v)))
-  for (where in intersect(names(calls), places)) {
-    fit <- rowsFit(calls[[where]], quote(rowsData))
-    for (rows in list(lacks, lacks[1:7, ])) {
-      expect_error(rowsPredicted(fit, rows), "'v'", info = where)
-    }
+  ## one that gives each row its own is run there, as in lm()
+  term <- quote(sapply(x1, own))
+  whole <- cbind(rowsData, value = eval(term, rowsData))
+  withValue <- cbind(lacks, value = eval(term, lacks))
+  for (where in places) {
+    fit <- rowsFit(callsWith(term)[[where]], quote(rowsData))
+    byHand <- rowsFit(callsWith(quote(value))[[where]], quote(whole))
+    expect_equal(handDraws(fit), handDraws(byHand), info = where)
+    expect_equal(
+      rowsPredicted(fit, lacks),
+      rowsPredicted(byHand, withValue),
+      info = where
+    )
   }
 })
 
@@ -1993,7 +1913,7 @@ test_that("a call given as an equation is run once to see whether it gives one",
     quote(bartc(y, z, x2, parametric = counted(x1), method.trt = "none")),
     quote(rowsData)
   )
-  expect_lte(runs, 4L)
+  expect_lte(runs, 5L)
   ## and one that does is still read as it
   made <- function() {
     runs <<- runs + 1L
@@ -2108,7 +2028,8 @@ test_that("a confounder that calls a function of the user's is a column of what 
   for (type in c("mu", "p.score")) {
     expect_error(
       predict(fit, lacks[7:1, ], type = type),
-      "^'shift\\(x1, other\\)' gives 50 values for 7 rows$"
+      "'shift(x1, other)' has no value for the rows of 'newdata'",
+      fixed = TRUE
     )
   }
 })
@@ -2141,54 +2062,6 @@ test_that("the effect of a confounder that has the treatment in a function of th
   }
 })
 
-test_that("a value for each row that was fit, which none of them reads, is asked for by the new rows that do", {
-  v <- rowsV
-  kept <- list(v = rowsV)
-  across <- t(rowsV)
-  asked <- "'v' has one value for each training row and none for new rows; add a column 'v' to the new rows"
-  terms <- alist(
-    v = ifelse(is.na(id), v, x1),
-    v = ifelse(is.na(id), sapply(seq_along(x1), function(i) v[i]), x1),
-    kept = ifelse(is.na(id), kept$v, x1),
-    across = ifelse(is.na(id), across[1, ], x1)
-  )
-  lacks <- rowsNew[names(rowsNew) != "v"]
-  for (i in seq_along(terms)) {
-    calls <- callsWith(terms[[i]])
-    for (where in names(calls)) {
-      info <- paste(where, deparse1(terms[[i]]))
-      fit <- rowsFit(calls[[where]], quote(rowsData))
-      byHand <- rowsFit(callsWith(quote(x1 + 0))[[where]], quote(rowsData))
-      name <- names(terms)[i]
-      for (rows in list(lacks, lacks[1:7, ])) {
-        expect_error(
-          rowsPredicted(fit, rows),
-          if (name == "v") asked else paste0("'", name, "' has values for the"),
-          fixed = TRUE,
-          info = info
-        )
-      }
-      ## the rows that do not read it need nothing
-      expect_equal(
-        rowsPredicted(fit, lacks[4:9, ]),
-        rowsPredicted(byHand, lacks[4:9, ]),
-        info = info
-      )
-      if (name == "v") {
-        read <- rowsNew
-        read$term <- ifelse(is.na(read$id), read$v, read$x1)
-        whole <- cbind(rowsData, term = rowsData$x1 + 0)
-        byHand <- rowsFit(callsWith(quote(term))[[where]], quote(whole))
-        expect_equal(
-          rowsPredicted(fit, rowsNew),
-          rowsPredicted(byHand, read),
-          info = info
-        )
-      }
-    }
-  }
-})
-
 test_that("a value for each row that only the rows at the other treatment read is theirs", {
   v <- rowsV
   term <- quote(ifelse(z == 1 & g == 5, v, x1))
@@ -2218,7 +2091,6 @@ test_that("a treatment and groups written with the caller's variables are read a
   v <- rowsV
   k <- 1
   lacks <- rowsNew[names(rowsNew) != "v"]
-  asked <- "'v' has one value for each training row"
   ofGroup <- quote(bartc(y, z, x1, data = rowsData, method.trt = "none"))
   ofGroup$use.ranef <- FALSE
   ofTreatment <- quote(
@@ -2247,7 +2119,7 @@ test_that("a treatment and groups written with the caller's variables are read a
       for (rows in list(lacks, lacks[1:7, ])) {
         expect_error(
           predicted(fit, rows),
-          if (reads) asked else "by = .* v > g/5|'v', which the treatment"
+          "by = .* v > |'v', which the treatment"
         )
       }
       ## one number is the fit's
@@ -2259,28 +2131,25 @@ test_that("a treatment and groups written with the caller's variables are read a
 })
 
 test_that("an offset given to predict replaces one that some new row cannot evaluate, for every row", {
-  v <- rowsV
+  known <- function(x, id) if (anyNA(id)) stop("no id") else x
   fit <- handFit(quote(bartc(
     y,
     z,
     x1,
     data = rowsData,
-    offset.rsp = ifelse(is.na(id), v, x2),
+    offset.rsp = known(x2, id),
     method.trt = "none",
     keepTrees = TRUE
   )))
   predicted <- function(rows, ...) {
     predict(fit, rows, type = "mu.1", ...)
   }
-  rows <- transform(rowsNew[1:4, ], id = c(NA, 2:4), v = NULL)
+  rows <- transform(rowsNew[1:4, ], id = c(NA, 2:4))
   whole <- transform(rows, id = 1:4)
   own <- rep(rows$x2, each = nrow(predicted(whole)))
   expect_equal(predicted(whole, offset = 1), predicted(whole) + 1)
   expect_equal(predicted(rows, offset = 1), predicted(whole) - own + 1)
-  expect_error(
-    predicted(rows),
-    "'v' .*give predict an 'offset' to use in its place"
-  )
+  expect_error(predicted(rows), "give predict an 'offset' to use in its place")
 })
 
 test_that("a number that a confounder of a glm propensity model reads is the fit's", {
@@ -2301,37 +2170,6 @@ test_that("a number that a confounder of a glm propensity model reads is the fit
   )))
 })
 
-test_that("values that repeat do not make a table of a variable", {
-  for (n in c(2:7, 60L)) {
-    set.seed(n)
-    data <- data.frame(x = rnorm(n), id = sample(n))
-    for (v in list(
-      rnorm(n),
-      rep_len(0:1, n),
-      rep(0:1, c(n %/% 2L, n - n %/% 2L)),
-      replace(numeric(n), n, 1),
-      rep(1, n),
-      rep_len(c("a", "b"), n),
-      factor(rep_len(c("a", "b"), n))
-    )) {
-      env <- environment()
-      info <- paste(n, paste(head(v), collapse = " "))
-      is <- variableRoles(quote(v[id]), data, env)
-      expect_identical(is$beside, character(), info = info)
-      expect_identical(is$tables, "v", info = info)
-      for (expr in alist(
-        v[seq_along(x)],
-        v[rev(seq_along(x))],
-        ifelse(x > -Inf, v[seq_along(x)], 0)
-      )) {
-        is <- variableRoles(expr, data, env)
-        expect_identical(is$beside, "v", info = paste(info, deparse(expr)))
-        expect_length(is$tables, 0L)
-      }
-    }
-  }
-})
-
 test_that("predict needs no treatment for an offset that is written with it", {
   fit <- handFit(quote(
     bartc(y, z, x1, data = handData, offset.rsp = z * x2, keepTrees = TRUE)
@@ -2345,7 +2183,8 @@ test_that("predict needs no treatment for an offset that is written with it", {
 })
 
 test_that("a term whose value in a row depends on the other rows stops at the fit", {
-  v <- handBeside$v
+  v <- num <- handBeside$v
+  rates <- list(v = v)
   s <- rep_len(c("F", "M"), handN)
   centered <- function(x) x - mean(x)
   data <- transform(handData, x3 = x2, s = s, m = x1, id = seq_len(handN))
@@ -2412,6 +2251,11 @@ test_that("a term whose value in a row depends on the other rows stops at the fi
     cut(four, quantile(four, 0:2 / 2), include.lowest = TRUE),
     ifelse(is.na(m), mean(m, na.rm = TRUE), m),
     v[order(x2)],
+    v[seq_along(x1)],
+    sapply(rates$v[seq_along(x1)], abs),
+    I(num + num[g]),
+    jitter(x1),
+    kmeans(cbind(x1, x2), 3)$cluster,
     centered(x1)
   )) {
     for (call in calls) {
@@ -2444,14 +2288,14 @@ test_that("a term whose value in a row depends on the other rows stops at the fi
   }
 })
 
-test_that("a term that is right on new rows is a column, computed three times at the fit", {
+test_that("a term that is right on new rows is a column, computed four times at the fit", {
   runs <- 0L
   counted <- function(x) {
     runs <<- runs + 1L
     x^2
   }
   handFit(quote(bartc(y, z, x2 + counted(x1), data = handData)))
-  expect_lte(runs, 3L)
+  expect_lte(runs, 4L)
 
   data <- transform(handData, s = rep_len(c("F", "M"), handN), m = x1)
   data$m[c(5L, 8L)] <- NA
@@ -3253,7 +3097,7 @@ test_that("individual effects on new rows are the difference of the two treatmen
     z,
     x2,
     data = handData,
-    offset.rsp = z * cumsum(x1)
+    offset.rsp = z * exp(x1)
   )))
   effects(quote(bartc(
     y,

@@ -93,8 +93,9 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     other rows, as in \code{I((z - mean(z)) * x)}, is refused here and in
     \code{parametric}: compute \code{mean(z)} before the call and write the
     number. Terms such as \code{I(x - mean(x))}, \code{rank(x)} and
-    \code{cut(x, 4)}, whose value in a row depends on the other rows, stop the
-    call too, here, in \code{parametric} and in \code{group.by}, since
+    \code{cut(x, 4)}, whose value in a row depends on the other rows, and
+    \code{jitter(x)}, which draws random numbers, stop the call too, here, in
+    \code{parametric} and in \code{group.by}, since
     \code{predict} would give new rows other values: add such a term to
     \code{data} as a column instead.
     \code{cut(x, c(0, 5, 10))}, \code{scale(x)} and \code{poly(x, 2)} are used

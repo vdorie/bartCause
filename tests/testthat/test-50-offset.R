@@ -539,11 +539,14 @@ test_that("each part of a hurdle fit has its own offset", {
       ignore_attr = TRUE
     )
   }
-  expect_error(
-    predict(hurdle(alist(args.rsp = list(offset = parts))), new, type = "mu.1"),
-    "give predict offset = list(zero = , positive = ) to use in its place",
-    fixed = TRUE
-  )
+  for (offset in alist(parts, list(zero = x1 - mean(x1), positive = o))) {
+    fit <- hurdle(list(args.rsp = bquote(list(offset = .(offset)))))
+    expect_error(
+      predict(fit, new, type = "mu.1"),
+      "give predict offset = list(zero = , positive = ) to use in its place",
+      fixed = TRUE
+    )
+  }
   expect_equal(
     predict(one, new, type = "mu.1", offset = 1),
     predict(one, new, type = "mu.1") * exp(1)

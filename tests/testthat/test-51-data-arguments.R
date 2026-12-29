@@ -1569,6 +1569,18 @@ test_that("an offset that uses the treatment is of the rows na.action returns", 
     fitOf(inFunction, whole, na.action = sorted),
     fitOf(routes$alone, sorted(whole))
   )
+  ## but not a table, beside what depends on the other rows too
+  looked <- table <- quote(
+    bartc(y, z, x, data = on, offset.rsp = z * (perId[id] - mean(o)))
+  )
+  looked$offset.rsp <- quote(z * (v - mean(o)))
+  whole$id <- rev(seq_len(nrow(whole)))
+  perId <- rnorm(nrow(whole))
+  whole$v <- perId[whole$id]
+  expect_equal(
+    fitOf(table, whole, na.action = sorted),
+    fitOf(looked, whole, na.action = sorted)
+  )
   expect_error(
     fitOf(inFunction, whole, na.action = lost),
     "cannot tell which rows 'na.action' returned",

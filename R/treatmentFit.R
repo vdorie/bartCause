@@ -182,8 +182,7 @@ getGLMTreatmentFit <- function(
 }
 
 ## A glm or glmer 'fit' to 'data' whose predict evaluates its terms on new rows
-## by newdataVars: one number is the fit's, and a variable with a value
-## for each row that was fit, which none of them made a term read, stops it.
+## by newdataVars: one number is the fit's
 withNewRowsRead <- function(fit, data) {
   if (!isS4(fit)) {
     environment(fit$terms) <- newdataVars(fit$terms, data)$env

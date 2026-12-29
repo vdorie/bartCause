@@ -236,12 +236,10 @@
             \code{data}, its variables are found where the formula was made.
             It stopped with \dQuote{invalid model formula} or, without
             \code{data}, \dQuote{invalid type (list) for variable 'z'}.
-      \item A confounder that draws random numbers, as in
-            \code{jitter(x1)}, is evaluated once. Each model evaluated it
-            again and had other values.
       \item A confounder, a term of \code{parametric} or a \code{group.by}
             whose value in a row depends on the other rows stops the call, as
-            \code{I(x - mean(x))}, \code{rank(x)} and \code{cut(x, 4)} do: add
+            \code{I(x - mean(x))}, \code{rank(x)} and \code{cut(x, 4)} do, and
+            so does one that draws random numbers, as \code{jitter(x)}: add
             it to \code{data} as a column instead. \code{predict} worked such a
             term out from the new rows alone, so its values were wrong.
             \code{scale(x)} and \code{poly(x, 2)} are taken as before.
