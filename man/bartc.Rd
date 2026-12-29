@@ -97,7 +97,9 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     \code{I((arm == "drug") * x)}. The propensity score model, which predicts
     the treatment, leaves such a term out: write \code{x + I(z * x)} for the
     scores to adjust for \code{x}. It leaves out the columns that the treatment
-    is computed from as well, where all of them are confounders. The treatment in a term is what
+    is computed from as well, where all of them are confounders, as \code{dose}
+    with \code{treatment = dose > 5}. A \code{group.by} that reads the
+    treatment stays in it, and gives the scores the treatment. The treatment in a term is what
     \code{treatment} says, written the same way, or a variable in it that has
     one value for the treated and one for the untreated; everything else keeps
     the value each row has, a copy of the treatment under another name as well.

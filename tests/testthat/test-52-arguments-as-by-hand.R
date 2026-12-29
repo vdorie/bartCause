@@ -14,7 +14,7 @@ handBeside <- data.frame(
 )
 handWhole <- cbind(handData, handBeside)
 
-handFit <- function(expr, env = parent.frame()) {
+handLoud <- function(expr, env = parent.frame()) {
   force(env)
   args <- list(
     n.samples = 6L,
@@ -25,7 +25,11 @@ handFit <- function(expr, env = parent.frame()) {
     verbose = FALSE,
     seed = 3L
   )
-  suppressMessages(suppressWarnings(eval(as.call(c(as.list(expr), args)), env)))
+  eval(as.call(c(as.list(expr), args)), env)
+}
+handFit <- function(expr, env = parent.frame()) {
+  force(env)
+  suppressMessages(suppressWarnings(handLoud(expr, env)))
 }
 handDraws <- function(fit) {
   if (inherits(fit, "bartBCF")) {
@@ -3035,8 +3039,11 @@ test_that("the propensity model leaves out the confounders that read the treatme
     handData,
     arm = ifelse(z == 1, "drug", "none"),
     dose = z * 3 + x2^2 / 100,
-    site = rep(1:2, each = handN / 2)
+    site = rep(1:2, each = handN / 2),
+    limit = 1
   )
+  pop <- data.frame(z = c(0.4, 3, 1, 2))
+  data$ofPop <- data$ofPopTwo <- pop$z[data$g]
   data$f <- factor(data$arm)
   data$half <- ifelse(data$site == 1, data$z, 1 - data$z)
   cutoff <- 1
@@ -3090,6 +3097,23 @@ test_that("the propensity model leaves out the confounders that read the treatme
     list(
       quote(bartc(y, dose > cutoff, x1 + dose + I(x2 > cutoff), data = data)),
       quote(bartc(y, dose > cutoff, x1 + I(x2 > cutoff), data = data)),
+      "bart"
+    ),
+    ## nor is one that is a column of the data
+    list(
+      quote(bartc(y, dose > limit, x1 + dose + x2, data = data)),
+      quote(bartc(y, dose > limit, x1 + x2, data = data)),
+      "bart"
+    ),
+    ## nor is a column of another table with the name of the treatment
+    list(
+      quote(bartc(y, z, x1 + pop$z[g] + with(pop, z)[g] + x2, data = data)),
+      quote(bartc(y, z, x1 + ofPop + ofPopTwo + x2, data = data)),
+      c("glm", "bart")
+    ),
+    list(
+      quote(bartc(data$y, data$z, cbind(x1 = data$x1, p = pop$z[data$g]))),
+      quote(bartc(data$y, data$z, cbind(x1 = data$x1, p = data$ofPop))),
       "bart"
     ),
     ## nor is a function's own argument, which the model keeps
@@ -3155,26 +3179,38 @@ test_that("the propensity model leaves out the confounders that read the treatme
       c("glm", "bart")
     )
   )
-  new <- data[1:9, c("x1", "x2", "g")]
+  new <- data[1:9, c("x1", "x2", "g", "ofPop", "ofPopTwo")]
+  new$p <- new$ofPop
   new$x1 <- new$x1 + 0.1
   for (form in forms) {
     for (route in form[[3L]]) {
-      scoresOf <- function(expr) {
+      fits <- lapply(form[1:2], function(expr) {
         expr[names(routes[[route]])] <- routes[[route]]
         expr$keepTrees <- TRUE
-        fit <- handFit(expr)
-        list(
-          as.vector(fit$p.score),
-          as.vector(predict(fit, new, type = "p.score"))
-        )
-      }
-      expect_equal(
-        scoresOf(form[[1L]]),
-        scoresOf(form[[2L]]),
-        info = paste(route, deparse1(form[[1L]]))
-      )
+        handFit(expr)
+      })
+      info <- paste(route, deparse1(form[[1L]]))
+      expect_equal(fits[[1L]]$p.score, fits[[2L]]$p.score, info = info)
+      scores <- lapply(fits, predict, new, type = "p.score")
+      expect_equal(scores[[1L]], scores[[2L]], info = info)
     }
   }
+
+  ## a function's own argument has the name of one of several variables that the
+  ## treatment is computed from
+  data$other <- data$z * data$site
+  fits <- lapply(
+    list(quote(function(site) site^2), quote(function(u) u^2)),
+    function(ofRows) {
+      handFit(bquote(bartc(
+        y,
+        other > 0 & site > 0,
+        x1 + other + sapply(x2, .(ofRows)),
+        data = data
+      )))
+    }
+  )
+  expect_equal(fits[[1L]]$p.score, fits[[2L]]$p.score)
 
   ## a variable that is only part of what the treatment is computed from is a
   ## confounder like another
@@ -3232,5 +3268,79 @@ test_that("a confounder that the propensity model lacks with its term is named",
     bartc(y, z, data = handData, verbose = FALSE),
     "'confounders' variable must be specified"
   )
+  ## without data as well, and only for what has a value for each row
+  k <- 2
+  y <- handData$y
+  x2 <- handData$x2
+  said <- capture_messages(handLoud(quote(bartc(
+    y,
+    handData$z,
+    cbind(a = x2, b = handData$z * k * handData$x1)
+  ))))
+  expect_length(said, 1L)
+  expect_match(said, "does not have 'x1', since")
+  ## variables that together are the treatment
+  data <- transform(handData, a = x1 > 0, b = z == (x1 > 0))
+  said <- capture_messages(handLoud(quote(bartc(
+    y,
+    a == b,
+    x2 + a + b,
+    data = data
+  ))))
+  expect_length(said, 1L)
+  expect_match(said, "leaves out 'a', 'b', since the treatment is computed")
   expect_length(messagesOf(~ I(z * x1), method.trt = "none"), 0L)
+})
+
+test_that("counts of cuts go with the confounders that the propensity model leaves out", {
+  expect_by_hand(
+    quote(bartc(
+      y,
+      z,
+      x1 + I(z * x1) + x2,
+      data = handData,
+      n.cuts = c(5, 7, 9)
+    )),
+    quote(bartc(
+      y,
+      z,
+      x1 + I(z * x1) + x2,
+      data = handData,
+      n.cuts = c(5, 7, 9),
+      args.trt = list(confounders = x1 + x2, n.cuts = c(5, 9))
+    ))
+  )
+  ## the group is the last
+  expect_by_hand(
+    quote(bartc(
+      y,
+      z,
+      I(z * x1) + x1 + x2,
+      data = handData,
+      group.by = g,
+      use.ranef = FALSE,
+      n.cuts = c(5, 7, 9, 3)
+    )),
+    quote(bartc(
+      y,
+      z,
+      I(z * x1) + x1 + x2,
+      data = handData,
+      group.by = g,
+      use.ranef = FALSE,
+      n.cuts = c(5, 7, 9, 3),
+      args.trt = list(confounders = x1 + x2, n.cuts = c(7, 9, 3))
+    ))
+  )
+  ## a term of several columns
+  expect_error(
+    handFit(quote(bartc(
+      y,
+      z,
+      cbind(x1, z * x1) + x2,
+      data = handData,
+      n.cuts = c(5, 7, 9)
+    ))),
+    "of the propensity score model is 2;.*args.trt = list\\(n.cuts = \\)"
+  )
 })

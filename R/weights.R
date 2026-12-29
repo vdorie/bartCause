@@ -1277,33 +1277,53 @@ parametricEquation <- function(expr, data, env) {
   tryCatch(equationOf(expr, data, env, value), error = function(e) expr)
 }
 
-## The variables of the rows in a treatment expression whose data are not a data
-## frame: neither one that has a single value, as a cutoff has, nor a list or a
-## matrix that the treatment is taken from.
-treatmentVariables <- function(expr, env) {
-  Filter(
-    function(name) {
-      value <- get0(name, env)
-      is.null(value) ||
-        is.function(value) ||
-        is.atomic(value) && is.null(dim(value)) && length(value) != 1L
-    },
-    all.vars(expr)
-  )
-}
-
-## The variables that 'e' reads, with a column taken out of a list, but for those
-## that are a function's own
-namesReadBy <- function(e) {
-  found <- character()
-  mapTerms(e, function(e, hidden, mode) {
-    if (mode == "any" && is.symbol(e)) {
-      found <<- c(found, setdiff(as.character(e), hidden))
-    } else if (is.call(e) && identical(e[[1L]], quote(`$`))) {
-      found <<- c(found, as.character(e[[3L]]))
+## The variables with a value for each of the 'n' rows that 'e' reads in 'data' and
+## 'env', by name, with a column that it takes out of a list or a matrix. Those that
+## are a function's own are not among them, nor is another list's column of the name
+## of one of 'variables', which has other values.
+variablesReadBy <- function(e, data, env, n, variables = list()) {
+  valueOf <- function(e) valueIfAny(eval(e, data, env))
+  isOther <- function(value, name) {
+    !is.atomic(value) ||
+      NROW(value) != n ||
+      name %in%
+        names(variables) &&
+        !sameOnRows(as.vector(value), as.vector(variables[[name]]))
+  }
+  nameIn <- function(e) {
+    if (is.symbol(e)) {
+      return(as.character(e))
     }
-    NULL
-  })
+    head <- if (is.call(e) && is.symbol(e[[1L]])) as.character(e[[1L]]) else ""
+    if (head == "$") {
+      as.character(e[[3L]])
+    } else if (head %in% c("[", "[[")) {
+      unlist(Filter(is.character, as.list(e)[-(1:2)]))
+    }
+  }
+  found <- list()
+  mapTerms(
+    e,
+    function(e, hidden, mode) {
+      name <- if (mode == "any") nameIn(e)
+      if (length(name) != 1L || is.symbol(e) && name %in% c("", hidden)) {
+        return(NULL)
+      }
+      value <- valueOf(e)
+      ## a variable's value can be coded since
+      if (is.atomic(value) && NROW(value) == n) {
+        if (is.symbol(e) || !isOther(value, name)) {
+          found[[name]] <<- value
+        }
+      }
+      NULL
+    },
+    hidden = setdiff(namesAssigned(e), namesReadFirst(e)),
+    namesOf = function(e) {
+      value <- as.list(valueOf(e))
+      names(value)[as.logical(mapply(isOther, value, names(value)))]
+    }
+  )
   found
 }
 
@@ -1324,22 +1344,12 @@ expandedTerms <- function(e) {
   )
 }
 
-## The equation 'expr' without its terms that read the treatment, written as
-## 'given' or by any of the variables 'treatment': its fixed terms, by their
-## expansion, and the varying terms of each group, a group left with no varying
-## term or itself read from the treatment dropped. A cbind() or data.frame() keeps
-## its columns that do not read it; 'terms' has by name the terms that are columns
-## of the data. NULL where no term remains.
-withoutTreatmentTerms <- function(
-  expr,
-  treatment,
-  given = NULL,
-  terms = list()
-) {
-  reads <- function(e) {
-    any(namesReadBy(e) %in% treatment) ||
-      is.call(given) && readsTerm(e, given)
-  }
+## The equation 'expr' without its terms that read the treatment, as 'reads' says:
+## its fixed terms, by their expansion, and the varying terms of each group, a group
+## left with no varying term or itself read from the treatment dropped. A cbind()
+## or data.frame() keeps its columns that do not read it; 'terms' has by name the
+## terms that are columns of the data. NULL where no term remains.
+withoutTreatmentTerms <- function(expr, reads, terms = list()) {
   if (is.null(expr) || !reads(expr)) {
     return(expr)
   }
@@ -1414,46 +1424,154 @@ withoutTreatmentTerms <- function(
 ## the treatment, that model's response. 'treated' is what withTreatedTerms has of
 ## the treatment, and 'madeOf' the variables it is computed from: with all of them
 ## among its predictors the model has its answer there, and with some it does not.
-## 'lost' names the variables that no equation has any longer.
+## An 'n.cuts' with a value for each confounder has those of the terms kept.
+## 'isLeftOut' is whether any confounder is, and 'lost' and 'madeOf' name the
+## variables that no equation has any longer, the latter those of 'madeOf'.
 withPropensityEquations <- function(call, env, treated, madeOf) {
   data <- eval(call[["data"]], env)
   treatment <- call[["treatment"]]
-  readBy <- function(expr) {
-    if (!is.language(expr)) {
-      return(character())
+  n <- NROW(valueIfAny(eval(treatment, data, env)))
+  ## a term can name the treatment and have the same value at both, as with(pop, z)
+  ## has: it stands as it was written
+  isSame <- vapply(
+    names(treated$other),
+    function(name) {
+      sameOnRows(as.vector(data[[name]]), as.vector(treated$other[[name]]))
+    },
+    NA
+  )
+  asWritten <- lapply(names(treated$terms)[isSame], function(name) {
+    list(from = as.name(name), to = treated$terms[[name]])
+  })
+  ofTerms <- treated$terms[!isSame]
+  readBy <- function(e) {
+    name <- if (is.symbol(e)) as.character(e) else ""
+    if (name %in% names(ofTerms)) {
+      e <- ofTerms[[name]]
     }
-    read <- unlist(lapply(expandedTerms(withoutBars(expr)), all.vars))
-    isTerm <- read %in% names(treated$terms)
-    c(read[!isTerm], unlist(lapply(treated$terms[read[isTerm]], all.vars)))
+    names(variablesReadBy(e, data, env, n, madeOf))
+  }
+  termsOfEquation <- function(expr) {
+    if (is.language(expr)) expandedTerms(withoutBars(expr))
+  }
+  readByEquation <- function(expr) {
+    unique(unlist(lapply(termsOfEquation(expr), readBy)))
   }
   arguments <- c("confounders", "parametric")
-  given <- lapply(call[arguments[arguments %in% names(call)]], function(expr) {
-    parametricEquation(expr, data, env)
+  equations <- lapply(call[arguments[arguments %in% names(call)]], function(e) {
+    parametricEquation(e, data, env)
   })
-  read <- unlist(lapply(given, readBy))
+  given <- lapply(equations, swapTerms, asWritten)
+  read <- unlist(lapply(given, readByEquation))
+  isAnswer <- length(madeOf) > 0L && all(names(madeOf) %in% read)
   ofTreatment <- c(
     if (is.symbol(treatment)) as.character(treatment),
-    names(treated$terms),
+    names(ofTerms),
     names(treated$treatment$variables),
-    if (all(madeOf %in% read)) madeOf
+    if (isAnswer) names(madeOf)
   )
-  kept <- lapply(given, function(expr) {
-    withoutTreatmentTerms(expr, ofTreatment, treatment, treated$terms)
-  })
+  reads <- function(e) {
+    is.symbol(e) &&
+      as.character(e) %in% ofTreatment ||
+      any(readBy(e) %in% ofTreatment) ||
+      is.call(treatment) && readsTerm(e, treatment)
+  }
+  kept <- lapply(given, withoutTreatmentTerms, reads, ofTerms)
+  isLeftOut <- !identical(kept[["confounders"]], given[["confounders"]])
   for (argument in names(given)) {
     without <- kept[[argument]]
-    if (!identical(without, given[[argument]])) {
+    if (!identical(without, equations[[argument]])) {
       ## an intercept is no confounder
       hasTerms <- argument != "confounders" || length(all.vars(without)) > 0L
       call[[argument]] <- if (hasTerms) without
     }
   }
-  has <- c(unlist(lapply(kept, readBy)), all.vars(call[["group.by"]]))
-  lost <- setdiff(read, c(ofTreatment, has))
-  if (!is.null(data)) {
-    lost <- intersect(lost, names(data))
+  if (isLeftOut && !is.null(call[["n.cuts"]])) {
+    call[["n.cuts"]] <- cutsOfTerms(
+      call[["n.cuts"]],
+      termsOfEquation(given[["confounders"]]),
+      reads,
+      data,
+      env
+    )
   }
-  list(call = call, lost = lost)
+  has <- c(unlist(lapply(kept, readByEquation)), readBy(call[["group.by"]]))
+  list(
+    call = call,
+    isLeftOut = isLeftOut,
+    lost = setdiff(read, c(ofTreatment, has)),
+    madeOf = if (isAnswer) names(madeOf)
+  )
+}
+
+## The expression 'n.cuts' without its values for the 'terms' that 'reads' says are
+## left out, where it has one for each term, and perhaps the group's last, and each
+## term is one column.
+cutsOfTerms <- function(n.cuts, terms, reads, data, env) {
+  given <- readAhead(eval(n.cuts, env))
+  isColumn <- vapply(
+    terms,
+    function(e) {
+      value <- valueIfAny(eval(e, data, env))
+      (is.numeric(value) || is.logical(value)) && NCOL(value) == 1L
+    },
+    NA
+  )
+  isForEach <- is.numeric(given) &&
+    is.null(names(given)) &&
+    length(given) > 1L &&
+    (length(given) - length(terms)) %in% 0:1
+  if (!isForEach || !all(isColumn)) {
+    return(n.cuts)
+  }
+  isKept <- !vapply(terms, reads, NA)
+  given[c(isKept, rep_len(TRUE, length(given) - length(terms)))]
+}
+
+## Says which variables the propensity model has lost, by what 'without' has,
+## withPropensityEquations's
+reportVariablesLost <- function(without) {
+  quoted <- function(names) paste0("'", names, "'", collapse = ", ")
+  lost <- without$lost
+  if (length(lost) > 0L) {
+    message(
+      "the propensity score model does not have ",
+      quoted(lost),
+      ", since it leaves out the terms that read the treatment; add ",
+      if (length(lost) > 1L) "each as a term" else "it as a term",
+      " of its own to have it there"
+    )
+  }
+  ## a single one is the treatment by another name
+  if (length(without$madeOf) > 1L) {
+    message(
+      "the propensity score model leaves out ",
+      quoted(without$madeOf),
+      ", since the treatment is computed from them; confounders in args.trt can ",
+      "have some of them"
+    )
+  }
+}
+
+## Evaluates 'expr', the fit of a propensity model that leaves out confounders,
+## with a refusal of the count of 'n.cuts' that names that model
+withCutsOfModelNamed <- function(expr) {
+  tryCatch(expr, error = function(e) {
+    counted <- "^('n.cuts' has .* number of predictors)( is .*)$"
+    if (!grepl(counted, conditionMessage(e))) {
+      stop(e)
+    }
+    stop(
+      sub(
+        counted,
+        "\\1 of the propensity score model\\2",
+        conditionMessage(e)
+      ),
+      ". That model leaves out the confounders that read the treatment; ",
+      "args.trt = list(n.cuts = ) is for it alone",
+      call. = FALSE
+    )
+  })
 }
 
 ## For each of 'exprs', a named list of expressions read within data first,

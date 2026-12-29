@@ -665,7 +665,11 @@ test_that("the propensity model's parametric equation leaves out the terms that 
   fit <- fitWith(quote(z + (1 | g)), quote(complete), method.trt = "glm")
   expect_false("z" %in% all.vars(formula(fit$fit.trt)[[3L]]))
   ## the unit
-  without <- function(e) bartCause:::withoutTreatmentTerms(str2lang(e), "z")
+  without <- function(e) {
+    bartCause:::withoutTreatmentTerms(str2lang(e), function(e) {
+      "z" %in% all.vars(e)
+    })
+  }
   expect_identical(without("z * x2 + (1 + x1 | g)"), quote(x2 + (1 + x1 | g)))
   expect_identical(without("0 + z + x2 + (0 + z | g) + (1 | z)"), quote(0 + x2))
   expect_identical(without("(1 + z || g) + (1 | h)"), quote((1 || g) + (1 | h)))
