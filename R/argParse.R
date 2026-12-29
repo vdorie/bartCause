@@ -360,6 +360,24 @@ withDataRead <- function(call, env, args, use.ranef, seed) {
   }
   besideParts <- c("columns", "held", "read", "others")
   overLists(readArguments)
+  ## a term of a 'parametric' equation that is a column among the confounders of a
+  ## model is that column: kept apart, the two would have one name
+  made <- do.call(c, lapply(unname(read), function(of) of$confounders$read))
+  if (length(made) > 0L) {
+    overLists(function(arguments, label) {
+      expr <- arguments[["parametric"]]
+      for (e in Filter(is.call, if (is.language(expr)) termsOf(expr))) {
+        name <- deparse1(asWritten(e, get0("generated names", env)))
+        if (name %in% names(made)) {
+          swap <- list(from = e, to = as.name(name))
+          arguments[["parametric"]] <-
+            swapTerms(arguments[["parametric"]], list(swap))
+          read[[label]][["parametric"]]$read[[name]] <<- made[[name]]
+        }
+      }
+      arguments
+    })
+  }
   ## a term of an equation that is what group.by is written as is the group's
   ## column: kept apart, the two would have one name
   if (!is.null(group)) {
@@ -533,7 +551,11 @@ readEquation <- function(expr, argument, call, data, env, given, others) {
         ofModel,
         isGroup,
         ## withTreatedTerms works one that reads the treatment out on every row
-        if (!isTreated || isGroup) left
+        if (!isTreated || isGroup) left,
+        ## a 'parametric' equation can have one, and the coefficient its name
+        ofUser = argument == "confounders" &&
+          !isTreated &&
+          callsUser(e, given, from)
       )
       if (!is.null(of$value)) {
         ## the column of the treatment has no part in it
@@ -702,7 +724,8 @@ namesWritten <- function(expr, generated, writer) {
 ## "or" that lme4 reads as a group's term. It also needs one where it reads what
 ## no column can hold, as a sparse vector, and where it 'isHeld' at a value for
 ## each row that new rows do not have, or where it has other values on some of the
-## rows 'left' (rowsOfFits) than on all, as I(x - mean(x)) does. 'asked' are the
+## rows 'left' (rowsOfFits) than on all, as I(x - mean(x)) does, or where it calls
+## a function 'ofUser', which dbarts does not keep. 'asked' are the
 ## variables that new rows need for it, and 'env' is where 'kept' is evaluated on
 ## them.
 ##
@@ -716,7 +739,8 @@ columnOfTerm <- function(
   ofTreatment,
   ofModel,
   isGroup,
-  left
+  left,
+  ofUser
 ) {
   result <- list(isHeld = FALSE)
   n <- nrow(given)
@@ -778,7 +802,8 @@ columnOfTerm <- function(
     isUnfound,
     isBarred,
     isObject,
-    isOfAll
+    isOfAll,
+    ofUser
   )
   if (!any(needsColumn, result$isHeld)) {
     return(result)
@@ -877,6 +902,11 @@ mayReadTreatment <- function(e, treatment, data, env) {
       e,
       dbartsInternal("variablesPlace")(data, env)
     )
+}
+
+## Whether 'e' calls a function that is no package's
+callsUser <- function(e, data, env) {
+  dbartsInternal("callsUser")(e, dbartsInternal("variablesPlace")(data, env))
 }
 
 ## Whether 'e' has another value with each row at the 'treatment' it did not get,

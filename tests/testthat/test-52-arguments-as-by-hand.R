@@ -1910,6 +1910,129 @@ test_that("a function of the user's is run on the new rows and believed, but not
   }
 })
 
+test_that("a confounder that calls a function of the user's is a column of what it gives, on new rows too", {
+  v <- rowsV
+  sq <- function(x) x^2
+  own <- function(x) x * rep_len(v, length(x))
+  kept <- list(own = own)
+  level <- function(x) factor(ifelse(x > 0.5, "hi", ifelse(x < 0, "lo", "mid")))
+  both <- function(x) cbind(a = x, b = x^2)
+  lacks <- rowsNew[names(rowsNew) != "v"]
+  scaling <- poly(sq(rowsData$x1), 2)
+  onNew <- function(term, rows) {
+    if (term[[1L]] == "poly") {
+      ## its constants are those of the rows that were fit
+      return(predict(scaling, sq(rows$x1)))
+    }
+    eval(term, rows)
+  }
+  calls <- alist(
+    bart = bartc(y, z, x2 + TERM),
+    glm = bartc(y, z, x2 + TERM, method.trt = "glm"),
+    bcf = bartc(y, z, x2 + TERM, method.trt = "none", method.rsp = "bcf"),
+    rsp = bartc(y, z, x2, args.rsp = list(confounders = x2 + TERM)),
+    trt = bartc(y, z, x2, args.trt = list(confounders = x2 + TERM))
+  )
+  for (term in alist(
+    sq(x1),
+    own(x1),
+    kept$own(x1),
+    log(sq(x1) + 1),
+    sapply(x1, sq),
+    poly(sq(x1), 2),
+    level(x1),
+    both(x1)
+  )) {
+    whole <- rowsData
+    whole$value <- eval(term, rowsData)
+    for (where in names(calls)) {
+      info <- paste(where, deparse1(term))
+      withTerm <- function(term) {
+        call <- eval(bquote(substitute(.(calls[[where]]), list(TERM = term))))
+        call$keepTrees <- if (where != "bcf") TRUE
+        call
+      }
+      fit <- rowsFit(withTerm(term), quote(rowsData))
+      byHand <- rowsFit(withTerm(quote(value)), quote(whole))
+      expect_equal(handDraws(fit), handDraws(byHand), info = info)
+      if (where == "bcf") {
+        next
+      }
+      for (rows in list(lacks, lacks[7:1, ])) {
+        withValue <- rows
+        withValue$value <- onNew(term, rows)
+        expect_equal(
+          rowsPredicted(fit, rows),
+          rowsPredicted(byHand, withValue),
+          info = info
+        )
+      }
+    }
+  }
+  fit <- rowsFit(quote(bartc(y, z, sq(x1) + both(x1))), quote(rowsData))
+  expect_true(all(
+    c("sq(x1)", "both(x1).a", "both(x1).b") %in% colnames(fit$data.rsp@x)
+  ))
+  ## in both equations of a model it is one column, whichever list has it
+  whole <- cbind(rowsData, value = sq(rowsData$x1))
+  withValue <- cbind(lacks[7:1, ], value = sq(lacks$x1[7:1]))
+  for (expr in if (requireNamespace("stan4bart", quietly = TRUE)) {
+    alist(
+      bartc(y, z, x2 + TERM, parametric = TERM),
+      bartc(y, z, x2, parametric = TERM, args.trt = list(confounders = TERM)),
+      bartc(y, z, x2 + TERM, parametric = x1 + (0 + TERM | g)),
+      bartc(y, z, x2, args.rsp = list(confounders = TERM, parametric = TERM))
+    )
+  }) {
+    expr$keepTrees <- TRUE
+    withTerm <- function(term) {
+      eval(bquote(substitute(.(expr), list(TERM = term))))
+    }
+    fit <- rowsFit(withTerm(quote(sq(x1))), quote(rowsData))
+    byHand <- rowsFit(withTerm(quote(value)), quote(whole))
+    expect_equal(handDraws(fit), handDraws(byHand), info = deparse1(expr))
+    expect_equal(
+      rowsPredicted(fit, lacks[7:1, ]),
+      rowsPredicted(byHand, withValue),
+      info = deparse1(expr)
+    )
+  }
+  ## what the formula names beside the function is still asked for
+  fit <- rowsFit(
+    quote(bartc(y, z, x2 + I(own(x1) * v), keepTrees = TRUE)),
+    quote(rowsData)
+  )
+  expect_error(rowsPredicted(fit, lacks), "'v'")
+})
+
+test_that("the effect of a confounder that has the treatment in a function of the user's is that worked out by hand", {
+  v <- rowsV
+  times <- function(x, z) x * v * z
+  x <- with(rowsData, cbind(x1^2, x1 * v * z, z))
+  flipped <- with(rowsData, cbind(x1^2, x1 * v * (1 - z), 1 - z))
+  sq <- function(x) x^2
+  for (term in alist(I(times(x1, 1) * z), times(x1, z))) {
+    fit <- rowsFit(
+      bquote(bartc(y, z, sq(x1) + .(term), method.trt = "none")),
+      quote(rowsData)
+    )
+    ## the response model's own settings, on the columns made above
+    direct <- fit$fit.rsp$call
+    direct$formula <- x
+    direct$data <- rowsData$y
+    direct$test <- flipped
+    direct <- suppressWarnings(suppressMessages(eval(direct)))
+    observed <- extract(direct, "ev", combineChains = TRUE)
+    other <- extract(direct, "ev", sample = "test", combineChains = TRUE)
+    sign <- rep(2 * rowsData$z - 1, each = nrow(observed))
+    expect_equal(
+      as.vector(extract(fit, "icate", "all")),
+      as.vector((observed - other) * sign),
+      info = deparse1(term)
+    )
+  }
+})
+
 test_that("a value for each row that was fit, which none of them reads, is asked for by the new rows that do", {
   v <- rowsV
   kept <- list(v = rowsV)
