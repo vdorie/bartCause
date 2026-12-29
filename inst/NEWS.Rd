@@ -25,7 +25,8 @@
             computed beforehand are used as given under both. The same goes
             for the \code{offset} of \code{bcf}. \code{predict} gains
             \code{offset}, the new rows' offset for the response model, which
-            it asks for when the fit's was computed beforehand.
+            it asks for when the fit's was computed beforehand or depends on
+            the other rows, as \code{x - mean(x)} does.
             For \code{family = "hurdle.lognormal"},
             \code{args.rsp = list(offset = list(zero = , positive = ))} gives
             each part its own, as \code{predict}'s \code{offset} can.

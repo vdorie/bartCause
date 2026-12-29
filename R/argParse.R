@@ -891,25 +891,15 @@ readsByString <- function(e, data, env) {
   dbartsInternal("readsByWays")(e, dbartsInternal("variablesPlace")(data, env))
 }
 
-## Stops for a term, written as 'text', whose 'value' in some rows is another where
-## it is computed without the others, as that of x - mean(x) is: new rows would get
-## other values than the fit had. 'valueOn' gives it for some rows of the 'columns'
-## that it reads, by these and their positions, with what the term keeps of the
-## fit, as scale(x) does its center. One that stops on some rows, as
+## Whether what has a 'value' for each row has another in some rows where it is
+## computed without the others, as x - mean(x) does: new rows would get other values
+## than the fit had. 'valueOn' gives it for some rows of the 'columns' that it reads,
+## by these and their positions. One that stops on some rows, as
 ## factor(x, labels = ) does without a level, has none that are others there. Where
 ## it stops on both parts that dbarts has of the rows, as lm() does with one level of
 ## a factor, two rows of every three are read. One that has a value for each row of
-## the data whatever the rows are, or that 'isHeld' (variableRoles), which is worked
-## out for a term with other values alone, is stopped by predict. 'instead' is what
-## the message says to add to the data.
-refuseOfAllRows <- function(
-  value,
-  valueOn,
-  columns,
-  text,
-  isHeld,
-  instead = "it"
-) {
+## the data whatever the rows are is stopped by predict.
+dependsOnOtherRows <- function(value, valueOn, columns) {
   n <- NROW(value)
   isOtherOn <- function(at) {
     alone <- valueIfAny(valueOn(rowsOfValue(columns, n, at), at))
@@ -923,7 +913,22 @@ refuseOfAllRows <- function(
   if (all(is.na(isOther))) {
     isOther <- isOtherOn(which(seq_len(n) %% 3L > 0L))
   }
-  if (any(isOther, na.rm = TRUE) && !isHeld) {
+  any(isOther, na.rm = TRUE)
+}
+
+## Stops for a term, written as 'text', that dependsOnOtherRows() with what it keeps
+## of the fit, as scale(x) does its center. One that 'isHeld' (variableRoles), which
+## is worked out for such a term alone, is stopped by predict. 'instead' is what the
+## message says to add to the data.
+refuseOfAllRows <- function(
+  value,
+  valueOn,
+  columns,
+  text,
+  isHeld,
+  instead = "it"
+) {
+  if (dependsOnOtherRows(value, valueOn, columns) && !isHeld) {
     text <- paste0("'", text, "' can't be used with new rows; add ", instead)
     stop(text, " to 'data' as a column instead", call. = FALSE)
   }

@@ -524,7 +524,7 @@ offsetRecord <- function(expr, treatment, columns, env, n, data) {
     expr <- swapTerms(expr, list(list(from = treatment$expr, to = name)))
     data[[as.character(name)]] <- treatment$z
   }
-  ## one that needs both treatments among the rows is checked where it is read
+  ## one that needs both treatments among the rows is checked with them, below
   isArgument <- !isTRUE(treatment$needsBoth)
   read <- readOnNewRows(expr, data, env, isArgument)
   if (is.null(read)) {
@@ -537,13 +537,27 @@ offsetRecord <- function(expr, treatment, columns, env, n, data) {
     read$expr <- swapTerms(read$expr, list(swap))
     columns <- setdiff(columns, names(treatment$variables))
   }
-  list(
+  record <- list(
     expr = read$expr,
     treatment = treatment[c("expr", "values", "variables", "needsBoth")],
     columns = columns,
     isBeside = length(beside) > 0L,
     env = read$env
   )
+  if (!isArgument) {
+    valueOn <- function(rows, at) {
+      value <- offsetOnNewRows(record, rows, treatment$arm[at])
+      do.call(cbind, asParts(value))
+    }
+    rows <- columnsOfTerm(read$expr, data, read$env)
+    rows <- rows[names(rows) %not_in% names(treatment$variables)]
+    rows[beside] <- mget(beside, read$env, inherits = TRUE)
+    value <- valueIfAny(valueOn(rows, seq_len(n)))
+    if (!is.null(value) && dependsOnOtherRows(value, valueOn, rows)) {
+      return(list())
+    }
+  }
+  record
 }
 
 ## An argument of the call, 'expr', as it is evaluated on new rows, which have a

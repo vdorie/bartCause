@@ -271,6 +271,23 @@ test_that("an offset that needs both treatments among the rows has them in newda
     expect_equal(effects(offset), plain, info = deparse1(offset))
   }
   expect_equal(effects(quote(0.5 * z), quote(z == 1)), plain)
+  ## one that depends on the other rows as well is asked for
+  for (offset in alist(
+    z / max(z) * (x1 - mean(x1)),
+    (as.numeric(factor(z)) - 1) * rank(x1),
+    z / max(z) * offValues[seq_along(z)]
+  )) {
+    fit <- offFit(bquote(
+      bartc(y, z, x1, data = offData, offset.rsp = .(offset), keepTrees = TRUE)
+    ))
+    for (rows in list(1:10, offN:1)) {
+      expect_error(
+        predict(fit, offData[rows, ], type = "mu.1"),
+        "'offset.rsp' has no value for the rows of 'newdata'; give predict",
+        info = deparse1(offset)
+      )
+    }
+  }
 })
 
 test_that("an offset that finds the treatment by a string is evaluated at both", {
