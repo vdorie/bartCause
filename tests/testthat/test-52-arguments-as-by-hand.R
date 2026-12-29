@@ -2586,8 +2586,36 @@ test_that("predict works a group.by that reads the treatment out at both", {
         scores <- colMeans(scores)
       }
       expect_equal(unname(scores), unname(fit$p.score), info = info)
+      ## groups that are given change nothing, and one warning says so
+      warnings <- capture_warnings(
+        given <- predict(fit, new, group.by = rev(new$g), type = "icate")
+      )
+      expect_length(warnings, 1L)
+      expect_match(
+        warnings,
+        "'group.by' (the fit's group.by reads the treatment",
+        fixed = TRUE,
+        info = info
+      )
+      expect_identical(given, predict(fit, new, type = "icate"), info = info)
     }
   }
+  fit <- handFit(quote(bartc(y, z, x1, data = handGrouped, keepTrees = TRUE)))
+  expect_warning(
+    predict(fit, handGrouped, group.by = handGrouped$g),
+    "'group.by' (the model was fit without groups)",
+    fixed = TRUE
+  )
+  fit <- handFit(quote(bartc(
+    y,
+    z,
+    x1,
+    data = handGrouped,
+    group.by = g,
+    use.ranef = FALSE,
+    keepTrees = TRUE
+  )))
+  expect_silent(predict(fit, handGrouped, group.by = handGrouped$g))
 })
 
 test_that("what reads a factor treatment has its labels, at both treatments", {

@@ -224,12 +224,15 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     A \code{group.by} that reads the treatment, as \code{paste(z, g)} does, is
     worked out at both treatments, as a term of the confounders is, and is left
     out of the propensity score model; the effects are reported for the groups
-    that the rows are in. Where the treatment was given to whole clusters, a
-    cluster is the same at both treatments. If the clusters are numbered from 1
-    in each arm, give them names of their own over the whole trial in a column
-    made before the call, as in \code{data$clinic.id <- paste(data$z, data$clinic)},
-    and write \code{group.by = clinic.id}: with \code{group.by = paste(z, clinic)}
-    the intervals are too short.
+    that the rows are in. Each such group has the rows of one arm; for the effect
+    in each \code{g}, use \code{group.by = g}. Where the treatment was given to
+    whole clusters, a cluster is the same at both treatments. If the clusters are
+    numbered from 1 in each arm, give them names of their own over the whole trial
+    in a column made before the call, as in \code{data$clinic.id <- paste(data$z, data$clinic)},
+    and write \code{group.by = clinic.id, method.trt = "none"}: with the clinics in
+    it, the propensity score model would know the treatment, and the effect would
+    come out much too small. With \code{group.by = paste(z, clinic)} the intervals
+    are too short.
   }
   \item{commonSup.rule}{
     Rule for exclusion of observations lacking in common support. Options are

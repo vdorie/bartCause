@@ -403,7 +403,17 @@ predict.bartcFit <-
     ## the new rows' groups are read as bartc reads them, from newdata
     groupExpr <- if (!is.null(object$call)) object$call$group.by
     groupNames <- as.list(object[["groupNames"]])
-    if (length(groupNames) > 0L && missing(group.by)) {
+    if (length(groupNames) == 0L) {
+      if (!missing(group.by) && !is.null(group.by)) {
+        warnArgumentsNotUsed(c(
+          group.by = if (is.null(object[["group.by"]])) {
+            "the model was fit without groups"
+          } else {
+            "the fit's group.by reads the treatment, so the groups are worked out from 'newdata'"
+          }
+        ))
+      }
+    } else if (missing(group.by)) {
       group.by <- valueOnNewRows(object[["newRows"]]$group.by, x.given)
       if (length(group.by) != nrow(x.new)) {
         stop(
