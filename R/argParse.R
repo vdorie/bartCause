@@ -105,7 +105,9 @@ withEquationsRead <- function(call, frame, env) {
 ## left the random numbers and the warnings of its evaluation. It is 'expr'
 ## where a string is no equation, which is the fits' to report.
 equationAhead <- function(expr, data, env) {
-  if (is.null(expr) || "." %in% all.vars(expr)) {
+  ## a sum of terms gives numbers, never an equation
+  isSum <- is.call(expr) && deparse1(expr[[1L]]) %in% c("+", "-", "*", ":", "^")
+  if (is.null(expr) || isSum || "." %in% all.vars(expr)) {
     return(expr)
   }
   read <- function() {
@@ -537,8 +539,7 @@ readEquation <- function(expr, argument, call, data, env, given, others) {
         ## the column of the treatment has no part in it
         refuseSameAtBoth(e, treatment, generated, of$value)
       }
-      isKept <- isGroup || !is.null(of$value) || isTRUE(of$isRandom)
-      if (isTreated && !isKept) {
+      if (isTreated && !isGroup && is.null(of$value)) {
         refuseTreatmentOfOthers(e, treatment, given, from, written(e))
       }
       if (of$isHeld && is.null(of$value) && anyNA(given[ofCall], TRUE)) {
@@ -741,7 +742,6 @@ columnOfTerm <- function(
     !haveSameValues(value, withSeedKept(read(held$expr, given))) ||
     length(held$missing) > 0L
   isRandom <- !identical(before, after)
-  result$isRandom <- isRandom
   ofGroup <- isGroup && length(beside) > 0L
   ## the fits find no variable but a column in a function written out
   isUnfound <- any(c(roles$tables, roles$unread) %in% namesInFunctions(e))
@@ -856,6 +856,29 @@ isTreatedGroup <- function(group, call, data, env) {
     changesWithTreatment(group, treatmentOfCall(call, data, env), data, env)
 }
 
+## The names of the 'treatment', a variable or those it is written with, as they
+## were written
+namesOfTreatment <- function(treatment, generated) {
+  names <- lapply(names(treatment$variables), as.name)
+  vapply(lapply(names, asWritten, generated), deparse1, "")
+}
+
+## Whether 'e' may read the 'treatment': it has its name in it, or it reads
+## variables that it does not name, as get("z") does
+mayReadTreatment <- function(e, treatment, data, env) {
+  names <- c(
+    all.vars(treatment$expr),
+    names(treatment$variables),
+    namesOfTreatment(treatment, get0("generated names", env))
+  )
+  read <- dbartsInternal("expressionDataNames")(e, withParts = TRUE)
+  any(c(all.vars(e), read) %in% names) ||
+    dbartsInternal("readsByWays")(
+      e,
+      dbartsInternal("variablesPlace")(data, env)
+    )
+}
+
 ## Whether 'e' has another value with each row at the 'treatment' it did not get,
 ## as get("z") does
 changesWithTreatment <- function(e, treatment, data, env) {
@@ -863,6 +886,7 @@ changesWithTreatment <- function(e, treatment, data, env) {
     valueIfAny(evalAtTreatment(e, treatment, arm, data, env))
   }
   !is.null(treatment) &&
+    mayReadTreatment(e, treatment, data, env) &&
     !sameOnRows(valueAt(treatment$arm), valueAt(1L - treatment$arm))
 }
 
@@ -884,12 +908,11 @@ refuseTreatmentOfOthers <- function(e, treatment, data, from, text) {
 ## Stops for a term 'e' that has the same 'value' at both treatments where the
 ## name of the 'treatment' is in it as it was written, as in I(d$z * x)
 refuseSameAtBoth <- function(e, treatment, generated, value) {
-  written <- function(e) asWritten(e, generated)
-  names <- lapply(lapply(names(treatment$variables), as.name), written)
+  e <- asWritten(e, generated)
   dbartsInternal("refuseSameAtBoth")(
-    written(e),
-    deparse1(written(e)),
-    vapply(names, deparse1, ""),
+    e,
+    deparse1(e),
+    namesOfTreatment(treatment, generated),
     rowsOfValue(value, NROW(value), treatment$rows)
   )
 }

@@ -592,8 +592,14 @@ treatedColumn <- function(
   if (isSameTerm(e, treatment$expr) || !is.call(e) && !isVariable) {
     return(NULL)
   }
+  if (!mayReadTreatment(e, treatment, data, env)) {
+    return(NULL)
+  }
   refuseFactorAsNumber(e, text, treatment, data, env)
-  value <- valueIfAny(eval(e, data, env))
+  before <- .GlobalEnv[[".Random.seed"]]
+  value <- tryCatch(eval(e, data, env), error = function(e) NULL)
+  after <- .GlobalEnv[[".Random.seed"]]
+  restoreSeed(before)
   if (!is.atomic(value) || NROW(value) != nrow(data)) {
     return(NULL)
   }
@@ -617,10 +623,11 @@ treatedColumn <- function(
     needsRow
   )
   needsBoth <- needsBothArms(valueAt, treatment$arm)
+  restoreSeed(after)
   list(
     term = e,
     name = text,
-    value = eval(e, data, env),
+    value = value,
     other = other,
     read = list(
       expr = kept,

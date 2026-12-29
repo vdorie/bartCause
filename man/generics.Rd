@@ -73,7 +73,8 @@ refit(object, newresp, \dots)
     evaluated in \code{newdata}. A confounder that the fit found outside its \code{data} has to be a column of
     \code{newdata}, under the name it has in the call. One that it only looks values up in, as \code{pop} in
     \code{pop[state]}, can be left out, as can one number, as \code{k} in \code{I(x2 * k)}: each keeps its
-    value from the fit where \code{newdata} has no column of its name. The rule is that of
+    value from the fit where \code{newdata} has no column of its name. A function of your own in
+    \code{parametric} is run on \code{newdata} and what it returns is used, as in \code{\link{lm}}. The rule is that of
     \code{\link[dbarts]{bart}}, under \code{newdata}. A fit made without \code{data} names its columns from
     its arguments' column names, or numbers them (\code{V1}, \code{V2}, \ldots, and for confounders beside a
     \code{parametric} equation \code{V1_bart}, \ldots); \code{newdata} uses those names, which the fit's

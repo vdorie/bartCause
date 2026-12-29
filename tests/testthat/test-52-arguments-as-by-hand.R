@@ -1279,8 +1279,7 @@ test_that("a term that indexes the caller's variable by the data's rows needs th
         rates$o[seq_along(x1)],
         ifelse(x1 > 0, nest$a$o, 0),
         ifelse(x1 > 0, around$o, 0),
-        ifelse(x1 > 0, across["a", ], 0),
-        pick(x1)
+        ifelse(x1 > 0, across["a", ], 0)
       )) {
         fit <- fitOf(bartcOf, argument, value, quote(handData))
         expect_error(
@@ -1293,7 +1292,9 @@ test_that("a term that indexes the caller's variable by the data's rows needs th
       for (value in alist(
         cumsum(x1) * k,
         (x1 - mean(x1)) * coef(model)[2L],
-        rates$k * x1
+        rates$k * x1,
+        ## nor is a function of the user's asked what it holds
+        pick(x1)
       )) {
         fit <- fitOf(bartcOf, argument, value, quote(handData))
         expect_length(predicted(fit, new[lacking]), 6L * handN)
@@ -1878,6 +1879,37 @@ test_that("a value for each row that was fit is asked for or refused at predict,
   }
 })
 
+test_that("a function of the user's is run on the new rows and believed, but not what is written beside it", {
+  v <- rowsV
+  own <- function(x) ifelse(x > 0, rep_len(rowsV, length(x)), 0)
+  kept <- list(own = own)
+  places <- c("offset", "glmOffset", "list", "parametric", "slope")
+  lacks <- rowsNew[names(rowsNew) != "v"]
+  for (term in alist(own(x1), kept$own(x1), sapply(x1, own))) {
+    calls <- callsWith(term)
+    byHand <- callsWith(quote(value))
+    whole <- cbind(rowsData, value = eval(term, rowsData))
+    for (where in intersect(names(calls), places)) {
+      info <- paste(where, deparse1(term))
+      fit <- rowsFit(calls[[where]], quote(rowsData))
+      column <- rowsFit(byHand[[where]], quote(whole))
+      expect_equal(handDraws(fit), handDraws(column), info = info)
+      expect_equal(
+        rowsPredicted(fit, lacks),
+        rowsPredicted(column, cbind(lacks, value = eval(term, lacks))),
+        info = info
+      )
+    }
+  }
+  calls <- callsWith(quote(I(own(x1) * v)))
+  for (where in intersect(names(calls), places)) {
+    fit <- rowsFit(calls[[where]], quote(rowsData))
+    for (rows in list(lacks, lacks[1:7, ])) {
+      expect_error(rowsPredicted(fit, rows), "'v'", info = where)
+    }
+  }
+})
+
 test_that("a value for each row that was fit, which none of them reads, is asked for by the new rows that do", {
   v <- rowsV
   kept <- list(v = rowsV)
@@ -2280,6 +2312,7 @@ test_that("a term that reads the treatment of other rows stops", {
   for (term in alist(
     I((z - mean(z)) * x1),
     I(z - mean(z)),
+    I((z - mean(z)) * x1 + rnorm(length(z))),
     rank(z * x1),
     ave(z, g > 2),
     ave(x1, z)
