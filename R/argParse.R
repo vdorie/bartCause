@@ -84,11 +84,19 @@ equationOf <- function(expr, data, env, value) {
   if (is.character(value)) str2lang(value) else value
 }
 
+## The calls that equationAhead has found to give no equation, 'known', a list for
+## as long as a call to bartc lasts: they are not run again to see
+termsRead <- new.env(parent = emptyenv())
+
+isKnownTerm <- function(expr) {
+  any(vapply(termsRead$known, identical, NA, expr))
+}
+
 ## 'call', the matched call of the function whose frame is 'frame', with its
 ## equations read (equationOf); 'env' is where the call was written.
 withEquationsRead <- function(call, frame, env) {
   for (argument in c("confounders", "parametric")) {
-    if (is.null(call[[argument]])) {
+    if (is.null(call[[argument]]) || isKnownTerm(call[[argument]])) {
       next
     }
     value <- tryCatch(
@@ -107,7 +115,7 @@ withEquationsRead <- function(call, frame, env) {
 equationAhead <- function(expr, data, env) {
   ## a sum of terms gives numbers, never an equation
   isSum <- is.call(expr) && deparse1(expr[[1L]]) %in% c("+", "-", "*", ":", "^")
-  if (is.null(expr) || isSum || "." %in% all.vars(expr)) {
+  if (is.null(expr) || isSum || isKnownTerm(expr) || "." %in% all.vars(expr)) {
     return(expr)
   }
   read <- function() {
@@ -115,6 +123,10 @@ equationAhead <- function(expr, data, env) {
   }
   ## a symbol can be an argument of the caller's, which is evaluated once
   value <- if (is.symbol(expr)) read() else withSeedKept(read())
+  isValue <- is.call(expr) && !is.language(value) && !is.character(value)
+  if (isValue && !is.null(termsRead$known)) {
+    termsRead$known <- c(termsRead$known, expr)
+  }
   tryCatch(equationOf(expr, data, env, value), error = function(e) expr)
 }
 

@@ -1910,6 +1910,66 @@ test_that("a function of the user's is run on the new rows and believed, but not
   }
 })
 
+test_that("what a function of the user's is given is believed with it", {
+  scaled <- function(x, by) (x - mean(by)) / sd(by)
+  rankAmong <- function(x, by) ecdf(by)(x)
+  lookUp <- function(g, table) unname(table[as.character(g)])
+  lookIn <- function(g, table) table$value[match(g, table$g)]
+  hinges <- function(x, k) vapply(x, function(u) sum(pmax(u - k, 0)), 0)
+  byName <- stats::setNames(rowsV, seq_along(rowsV))
+  byRow <- data.frame(g = rev(seq_along(rowsV)), value = rowsV)
+  knots <- sort(rowsV)
+  new <- transform(rowsNew, id = rowsData$id)
+  for (term in alist(
+    scaled(x1, rowsData$x1),
+    rankAmong(x1, rowsData$x1),
+    lookUp(id, byName),
+    lookIn(id, byRow),
+    hinges(x1, knots),
+    (function(x, by) x - mean(by))(x1, rowsData$x1)
+  )) {
+    calls <- callsWith(term)
+    byHand <- callsWith(quote(value))
+    whole <- cbind(rowsData, value = eval(term, rowsData))
+    for (where in names(calls)) {
+      info <- paste(where, deparse1(term))
+      fit <- rowsFit(calls[[where]], quote(rowsData))
+      column <- rowsFit(byHand[[where]], quote(whole))
+      expect_equal(handDraws(fit), handDraws(column), info = info)
+      for (rows in list(new, new[1:7, ])) {
+        expect_equal(
+          rowsPredicted(fit, rows),
+          rowsPredicted(column, cbind(rows, value = eval(term, rows))),
+          info = info
+        )
+      }
+    }
+  }
+})
+
+test_that("a call given as an equation is run once to see whether it gives one", {
+  runs <- 0L
+  counted <- function(x) {
+    runs <<- runs + 1L
+    x
+  }
+  skip_if_not_installed("stan4bart")
+  fit <- rowsFit(
+    quote(bartc(y, z, x2, parametric = counted(x1), method.trt = "none")),
+    quote(rowsData)
+  )
+  expect_lte(runs, 4L)
+  ## and one that does is still read as it
+  made <- function() {
+    runs <<- runs + 1L
+    ~x1
+  }
+  expect_equal(
+    handDraws(rowsFit(quote(bartc(y, z, x2, made())), quote(rowsData))),
+    handDraws(rowsFit(quote(bartc(y, z, x2, x1)), quote(rowsData)))
+  )
+})
+
 test_that("a confounder that calls a function of the user's is a column of what it gives, on new rows too", {
   v <- rowsV
   sq <- function(x) x^2

@@ -29,6 +29,8 @@ bartc <- function(
 ) {
   matchedCall <- match.call()
   writtenEnv <- parent.frame(1L)
+  termsRead$known <- list()
+  on.exit(termsRead$known <- NULL)
   matchedCall <- withoutNullOffsets(
     matchedCall,
     writtenEnv,

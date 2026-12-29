@@ -1267,8 +1267,8 @@ checkFixedGroups <- function(fit, column, groups) {
 
 ## The parametric equation 'expr' as the fits read it (equationOf)
 parametricEquation <- function(expr, data, env) {
-  if (is.null(expr)) {
-    return(NULL)
+  if (is.null(expr) || isKnownTerm(expr)) {
+    return(expr)
   }
   value <- tryCatch(
     eval(expr, env),
