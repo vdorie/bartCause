@@ -474,15 +474,27 @@ predict.bartcFit <-
       }
       groups <- valueOnNewRows(read, x.given)
       if (length(groups) != nrow(x.new)) {
+        from <- if (model == "trt") "args.trt" else "args.rsp"
+        lacks <- setdiff(read$columns, names(x.given))
+        if (length(lacks) == 0L && is.symbol(read$own)) {
+          lacks <- as.character(read$own)
+        }
         stop(
-          if (model == "trt") "args.trt" else "args.rsp",
+          from,
+          " gave the model ",
           if (is.null(read$own)) {
-            " gave the model its groups as values, which newdata does not hold; refit with them as a column of 'data' that is named in the call, as in args.trt = list(group.by = clinic)"
+            "its groups as values"
+          } else {
+            paste0("group.by = ", deparse1(read$own))
+          },
+          ", which newdata does not hold; ",
+          if (length(lacks) > 0L) {
+            paste0("add '", paste(lacks, collapse = "' and '"), "' to newdata")
           } else {
             paste0(
-              " gave the model group.by = ",
-              deparse1(read$own),
-              ", which newdata does not hold; add it to newdata"
+              "refit with the groups as a column of 'data' that is named in the call, as in ",
+              from,
+              " = list(group.by = clinic)"
             )
           },
           call. = FALSE

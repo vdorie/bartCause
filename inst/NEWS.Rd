@@ -288,6 +288,11 @@
             1.0-10 used the numbers as one number. The estimates of such calls
             change, and \code{predict} stops at a clinic that the fit did not
             have, where 1.0-10 took any number.
+      \item With \code{group.effects = TRUE} a level of \code{group.by} that
+            no row of the fit has is left out, and the other groups are
+            reported. 1.0-10 then gave one row, named \code{FALSE}, for all of
+            them with \code{use.ranef = FALSE}, and stopped with
+            \code{use.ranef = TRUE}.
       \item With \code{weights}, \code{method.rsp = "tmle"} now uses the
             \pkg{tmle} package, version 2.0.0 or later, which is required for
             this; a built-in estimator was used in 1.0-10. Weighted TMLE

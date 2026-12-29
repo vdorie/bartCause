@@ -435,6 +435,38 @@ test_that("predict does not take the call's groups for those of a list held by n
     predict(fit(byName), data[7:1, ], type = "p.score"),
     predict(written, data[7:1, ], type = "p.score")
   )
+  ## a name can be added to the new rows, and no other writing of values can
+  said <- function(list, rows = data) {
+    tryCatch(
+      predict(fit(list), rows, type = "p.score"),
+      error = conditionMessage
+    )
+  }
+  others <- data$u
+  expect_match(said(quote(list(group.by = others))), "add 'others' to newdata")
+  expect_match(
+    said(quote(list(group.by = factor(u))), data[c("x1", "x2", "g")]),
+    "add 'u' to newdata"
+  )
+  expect_match(
+    said(quote(list(group.by = data$u))),
+    "group.by = data$u, which newdata does not hold; refit with the groups as a column of 'data' that is named in the call, as in args.trt = list(group.by = clinic)",
+    fixed = TRUE
+  )
+  outcome <- setFit(quote(bartc(
+    y,
+    z,
+    x1 + x2,
+    data = data,
+    use.ranef = FALSE,
+    args.rsp = held,
+    keepTrees = TRUE
+  )))
+  expect_error(
+    predict(outcome, data),
+    "as in args.rsp = list(group.by = clinic)",
+    fixed = TRUE
+  )
 })
 
 test_that("numbers that are groups keep the name of their column", {
@@ -533,6 +565,18 @@ test_that("numbers that are groups keep the name of their column", {
     quote(bartc(y, z, x1 + round(g / 2), group.by = round(g / 2))),
     quote(bartc(y, z, x1 + round(g / 2), group.by = factor(round(g / 2))))
   )
+  ## the factor among the confounders is the group's column, written once
+  columns <- same(
+    quote(bartc(y, z, x1 + factor(g), group.by = g)),
+    quote(bartc(y, z, x1 + factor(g), group.by = factor(g)))
+  )
+  expect_equal(sum(columns == "factor(g)"), 1L)
+  expect_false("g" %in% columns)
+  held <- ~ x1 + factor(g)
+  same(
+    quote(bartc(y, z, held, group.by = g, method.trt = "glm")),
+    quote(bartc(y, z, x1 + h, group.by = h, method.trt = "glm"))
+  )
   ## groups made from the treatment are others at the other treatment
   same(
     quote(bartc(y, z, x1 + x2, group.by = z)),
@@ -542,6 +586,39 @@ test_that("numbers that are groups keep the name of their column", {
     quote(bartc(y, z, x1 + x2, group.by = ifelse(z == 1, g, 1))),
     quote(bartc(y, z, x1 + x2, group.by = factor(ifelse(z == 1, g, 1))))
   )
+})
+
+test_that("factor(g) as a confounder or in 'parametric' is the group g, on every route", {
+  effects <- function(call) {
+    call[c("data", "group.by")] <- list(quote(setData), quote(g))
+    extract(setFit(call), "icate")
+  }
+  same <- function(call) {
+    byHand <- call
+    byHand$group.by <- quote(factor(g))
+    byHand$data <- quote(setData)
+    expect_equal(effects(call), extract(setFit(byHand), "icate"))
+  }
+  same(quote(bartc(
+    y,
+    z,
+    x1 + factor(g),
+    use.ranef = FALSE,
+    method.rsp = "bcf"
+  )))
+  same(quote(bartc(
+    y,
+    z,
+    x1 + factor(g),
+    use.ranef = FALSE,
+    method.trt = "none"
+  )))
+
+  skip_if_not_installed("stan4bart")
+  same(quote(bartc(y, z, x1, factor(g), use.ranef = FALSE)))
+  same(quote(bartc(y, z, x1 + factor(g), x2, use.ranef = FALSE)))
+  same(quote(bartc(y, z, x1 + factor(g), args.trt = list(use.ranef = FALSE))))
+  same(quote(bartc(y, z, x1 + factor(g), args.rsp = list(use.ranef = FALSE))))
 })
 
 test_that("predict reads the groups that args.trt gave the propensity model", {

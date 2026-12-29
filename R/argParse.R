@@ -76,7 +76,8 @@ asGroups <- function(groups) {
 ## The 'call' of a model that has 'group.by' as a predictor, with its groups a
 ## column of a copy of 'data' where they are numbers or an expression. The column has
 ## the name that group.by was written with, by which the settings of the trees know it,
-## or that in factor( ) where the model reads the numbers too. What says which rows
+## or that in factor( ) where the model reads the numbers too; the same term of an
+## equation is then the column, as a term written twice is one. What says which rows
 ## are fit and at what weight reads them under another name.
 withFixedGroups <- function(call, data, env) {
   result <- list(call = call, data = data, env = env)
@@ -95,24 +96,32 @@ withFixedGroups <- function(call, data, env) {
   term <- if (is.language(expr)) expr else quote(g)
   name <- if (is.symbol(term)) as.character(term) else deparse1(term)
   equations <- c("response", "treatment", "confounders", "parametric")
+  generated <- get0("generated names", env)
+  written <- tryCatch(str2lang(name), error = function(e) term)
   if (!identical(groups, given)) {
     ## a term, or an operand of one, as the column's name writes it, or a variable
-    written <- tryCatch(str2lang(name), error = function(e) term)
     group <- list(of = unparen(written), name = name)
     isTerm <- vapply(
       as.list(call)[c("confounders", "parametric")],
       function(e) {
-        !identical(withGroupColumn(e, group, get0("generated names", env)), e)
+        !identical(withGroupColumn(e, group, generated), e)
       },
       NA
     )
     read <- namesRead(call, env, setdiff(names(call), c("", equations)))
     if (any(isTerm) || name %in% read) {
-      name <- deparse1(call("factor", written))
+      written <- call("factor", written)
+      name <- deparse1(written)
     }
   }
   while (name %in% names(data) && !identical(as.name(name), expr)) {
     name <- paste0(name, ".")
+  }
+  if (is.language(expr)) {
+    group <- list(of = unparen(written), name = name)
+    for (argument in intersect(equations[3:4], names(call))) {
+      call[[argument]] <- withGroupColumn(call[[argument]], group, generated)
+    }
   }
   for (argument in c("subset", "weights")) {
     if (name %in% all.vars(call[[argument]])) {
@@ -2847,48 +2856,6 @@ dropOverriddenSpellings <- function(call, listNames, argName = "the list") {
   }
   attr(call, "overridden") <- overridden
   call
-}
-
-## bartc(y, z, x1 + x2, d) binds d to 'parametric', the fourth argument, and
-## fails on x1 with nothing to say that d was taken for something else. A data
-## frame is a legitimate 'parametric' only for the vector form of the call,
-## where the confounders are values too, so the call is refused when data is
-## missing, the fourth argument evaluates to a data frame and the confounders
-## are not values the caller can see, of any type: a formula and a string of one
-## are none, nor is the function that a column's name can be. Each is evaluated in
-## the caller's frame
-## where an error or a warning means "not a value there", and nothing else is
-## forced.
-refuseDataGivenByPosition <- function(matchedCall, env) {
-  if (is.null(matchedCall[["parametric"]]) || !is.null(matchedCall[["data"]])) {
-    return(invisible(NULL))
-  }
-
-  valueOf <- function(expr) {
-    tryCatch(eval(expr, env), error = function(e) NULL, warning = function(w) {
-      NULL
-    })
-  }
-
-  fourth <- valueOf(matchedCall[["parametric"]])
-  if (!is.data.frame(fourth)) {
-    return(invisible(NULL))
-  }
-  confounders <- valueOf(matchedCall[["confounders"]])
-  if (
-    is.atomic(confounders) &&
-      length(confounders) > 1L ||
-      !is.null(dim(confounders))
-  ) {
-    return(invisible(NULL))
-  }
-
-  stop(
-    "the fourth argument of bartc is 'parametric', which was given a data frame; ",
-    "'data' must be passed by name, data = ",
-    paste0(deparse(matchedCall[["parametric"]]), collapse = " "),
-    call. = FALSE
-  )
 }
 
 ## 'n.cuts' for a design with 'columns', of which 'added' are the treatment and
