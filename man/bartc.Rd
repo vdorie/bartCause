@@ -245,14 +245,20 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     worked out at both treatments, as a term of the confounders is, and is left
     out of the propensity score model; the effects are reported for the groups
     that the rows are in. Each such group has the rows of one arm; for the effect
-    in each \code{g}, use \code{group.by = g}. Where the treatment was given to
-    whole clusters, a cluster is the same at both treatments. If the clusters are
-    numbered from 1 in each arm, give them names of their own over the whole trial
-    in a column made before the call, as in \code{data$clinic.id <- paste(data$z, data$clinic)},
-    and write \code{group.by = clinic.id, method.trt = "none"}: with the clinics in
-    it, the propensity score model would know the treatment, and the effect would
-    come out much too small. With \code{group.by = paste(z, clinic)} the intervals
-    are too short.
+    in each \code{g}, use \code{group.by = g}.
+
+    Where whole clusters were treated, as in a trial that assigns clinics, the
+    treatment was given to clusters and not to people. Model the probability of
+    treatment with one row for each cluster, by the averages of its members'
+    covariates, and hand each person their cluster's score through
+    \code{method.trt}, as in the examples. Averages leave out what else sets the
+    clusters apart, such as their size: add it as a column.
+
+    Clusters that are numbered from 1 in each arm need names of their own over the
+    whole trial, in a column made before the call, as in
+    \code{data$clinic.id <- factor(paste(data$z, data$clinic))}. With
+    \code{group.by = paste(z, clinic)} in place of the column, the intervals are
+    too short.
   }
   \item{commonSup.rule}{
     Rule for exclusion of observations lacking in common support. Options are
@@ -1052,6 +1058,29 @@ summary(fit)
 fit2 <- refit(fit, commonSup.rule = "sd")
 fit3 <- bartc(y, z, x, subset = fit2$commonSup.sub,
               n.samples = 100L, n.burn = 15L, n.chains = 2L)
+
+## example where whole clinics were treated, by who visits them
+n.clinics <- 24L
+x.clinic <- rnorm(n.clinics)
+z.clinic <- rbinom(n.clinics, 1L, pnorm(0.7 * x.clinic))
+
+d <- data.frame(clinic = rep(seq_len(n.clinics), each = 20L))
+d$x <- rnorm(nrow(d), x.clinic[d$clinic])
+d$z <- z.clinic[d$clinic]
+# the treatment effect is 1
+d$y <- d$x + d$z + rnorm(n.clinics, 0, 0.3)[d$clinic] + rnorm(nrow(d))
+
+# one row for each clinic, in the order of their numbers
+clinics <- aggregate(cbind(x, z) ~ clinic, d, mean)
+ps <- fitted(glm(z ~ x, family = binomial, data = clinics))
+
+# varying intercepts for the clinics are fit by stan4bart
+if (requireNamespace("stan4bart", quietly = TRUE)) {
+  fit4 <- bartc(y, z, x, data = d, group.by = clinic,
+                method.trt = ps[d$clinic],
+                n.samples = 200L, n.burn = 200L, n.chains = 2L, n.threads = 1L)
+  print(summary(fit4))
+}
 }
 \keyword{causal}
 \keyword{bart}
