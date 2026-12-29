@@ -275,7 +275,7 @@ onNewRows <- function(valueAt, arm, newdata, needsBoth) {
     if (is.list(a)) {
       return(Map(pick, a, b))
     }
-    both <- if (is.matrix(a)) rbind(a, b) else c(a, b)
+    both <- if (is.matrix(a)) rbind(a, b) else unlist(list(a, b))
     if (NROW(both) == 2L * n) rowsOfColumn(both, rows) else a
   }
   pick(valueAt(first, newdata), valueAt(1L - first, newdata))
