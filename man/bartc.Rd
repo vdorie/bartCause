@@ -102,7 +102,7 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     \code{treatment} says, written the same way, or a variable in it that has
     one value for the treated and one for the untreated; everything else keeps
     the value each row has, a copy of the treatment under another name as well,
-    and what a term does with such a copy is no part of the effect. So make the
+    so the effect leaves out what such a copy does. Make the
     treatment a column of \code{data} and write terms with its name, in any
     wording. A term that has the name in it but is the same at both treatments,
     as \code{I(d$z * x)} is, stops the call: write \code{I(z * x)}.

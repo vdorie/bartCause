@@ -604,7 +604,8 @@ treatedColumn <- function(
     error = identity
   ))
   if (sameOnRows(as.vector(value), as.vector(other))) {
-    refuseSameAtBoth(e, treatment, get0("generated names", env))
+    refuseTreatmentOfOthers(e, treatment, data, env, text)
+    refuseSameAtBoth(e, treatment, get0("generated names", env), value)
     return(NULL)
   }
   refuseNoValue(

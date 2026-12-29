@@ -535,7 +535,7 @@ readEquation <- function(expr, argument, call, data, env, given, others) {
       )
       if (!is.null(of$value)) {
         ## the column of the treatment has no part in it
-        refuseSameAtBoth(e, treatment, generated)
+        refuseSameAtBoth(e, treatment, generated, of$value)
       }
       isKept <- isGroup || !is.null(of$value) || isTRUE(of$isRandom)
       if (isTreated && !isKept) {
@@ -881,15 +881,16 @@ refuseTreatmentOfOthers <- function(e, treatment, data, from, text) {
   }
 }
 
-## Stops for a term 'e' that has the same value at both treatments where the name
-## of the 'treatment' is in it as it was written, as in I(d$z * x)
-refuseSameAtBoth <- function(e, treatment, generated) {
+## Stops for a term 'e' that has the same 'value' at both treatments where the
+## name of the 'treatment' is in it as it was written, as in I(d$z * x)
+refuseSameAtBoth <- function(e, treatment, generated, value) {
   written <- function(e) asWritten(e, generated)
   names <- lapply(lapply(names(treatment$variables), as.name), written)
   dbartsInternal("refuseSameAtBoth")(
     written(e),
     deparse1(written(e)),
-    vapply(names, deparse1, "")
+    vapply(names, deparse1, ""),
+    rowsOfValue(value, NROW(value), treatment$rows)
   )
 }
 
