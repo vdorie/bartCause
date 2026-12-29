@@ -12,7 +12,8 @@
 ## per arm, whose amplitudes (b.0, b.1) are what make the counterfactual free.
 ## No test surface is involved -- a multi-forest sampler refuses one at
 ## creation -- so the counterfactual is recovered by swapping the amplitude the
-## treatment forest is multiplied by.
+## treatment forest is multiplied by. Where a column is worked out from the
+## treatment both forests differ as well, and the saved trees are read again.
 
 ## The forest-indexed containers are keyed by these names, in the engine's own
 ## order: the prognostic forest first, the treatment forest second.
@@ -130,6 +131,7 @@ fitBCF <- function(
   treatmentName,
   p.scoreName = NULL,
   offset.effect = NULL,
+  columns.other = NULL,
   moderators = NULL,
   n.trees = 200L,
   base = 0.95,
@@ -332,6 +334,10 @@ fitBCF <- function(
       controlFormals &
       names(extraArgs) %not_in% names(controlArgs)
   ]
+  readsTreatment <- length(columns.other) > 0L
+  if (readsTreatment) {
+    extraControl$keepTrees <- TRUE
+  }
   control <- do.call(dbarts::dbartsControl, c(controlArgs, extraControl))
 
   samplerEnv <- new.env(parent = priorEnv)
@@ -551,12 +557,34 @@ fitBCF <- function(
   b.0 <- sliceBCFGlue(samples$glue, 2L)
   b.1 <- sliceBCFGlue(samples$glue, 3L)
   mu.hat.obs <- samples$train
-  mu.hat.cf <- mu.hat.obs +
-    response.scale * outer(1 - 2 * trt, b.1 - b.0) * tau.internal
+  if (!readsTreatment) {
+    mu.hat.cf <- mu.hat.obs +
+      response.scale * outer(1 - 2 * trt, b.1 - b.0) * tau.internal
+  } else {
+    ## the columns that are worked out from the treatment have other values
+    ## there, 'columns.other', and with them both forests
+    mu.internal <- sliceBCFForest(samples$forestFits, 1L)
+    others <- sampler$predictForests(atOtherTreatment(
+      dataValue[subset, , drop = FALSE],
+      treatmentName,
+      columns.other,
+      subset
+    ))
+    a <- rep(sliceBCFGlue(samples$glue, 1L), each = n.obs)
+    b.is <- outer(1 - trt, b.0) + outer(trt, b.1)
+    b.other <- outer(1 - trt, b.1) + outer(trt, b.0)
+    mu.hat.cf <- mu.hat.obs +
+      response.scale *
+        (a *
+          (sliceBCFForest(others, 1L) - mu.internal) +
+          b.other * sliceBCFForest(others, 2L) -
+          b.is * tau.internal)
+  }
   offset.effect <- offset.effect[subset]
   if (!is.null(offset.effect)) {
     mu.hat.cf <- mu.hat.cf + (1 - 2 * trt) * offset.effect
   }
+  icate <- if (readsTreatment) (1 - 2 * trt) * (mu.hat.cf - mu.hat.obs)
 
   ## for a binary response the combination is on the latent scale, so the link
   ## is applied LAST and to both surfaces
@@ -636,6 +664,9 @@ fitBCF <- function(
 
   if (!is.null(offset.effect)) {
     result$offset.effect <- offset.effect
+  }
+  if (readsTreatment) {
+    result$icate <- convertBCFSamples(icate)
   }
 
   if (keepSampler) {
@@ -825,6 +856,23 @@ bcf <- function(
     as.vector(resolveBCFColumn(matchedCall$p.score, dataValue, callingEnv))
   }
 
+  columns.other <- NULL
+  if (usesFormula) {
+    treated <- withTreatedTermsOfBCF(
+      formula[[length(formula)]],
+      matchedCall,
+      written$treatment,
+      z,
+      dataValue,
+      callingEnv
+    )
+    if (!is.null(treated)) {
+      formula[[length(formula)]] <- treated$confounders
+      dataValue <- treated$data
+      columns.other <- treated$other
+    }
+  }
+
   ## the treatment and the propensity score have to reach the model matrix as
   ## columns, so each needs a name that does not collide with the design's own
   reservedNames <- if (usesFormula) {
@@ -934,6 +982,7 @@ bcf <- function(
     treatmentName = name.trt,
     p.scoreName = name.p.score,
     offset.effect = offset.effect,
+    columns.other = columns.other,
     moderators = moderators,
     n.trees = n.trees,
     base = base,
@@ -1001,6 +1050,51 @@ withNaActionAppliedToBCF <- function(call, env, outcome) {
     ),
     if (is.null(call[["data"]])) rownames(eval(call[["formula"]], env))
   )
+}
+
+## The 'confounders' of a formula of bcf, whose call is 'call', with each term that
+## reads the treatment a column of 'data' (withTreatedTerms), and the values of
+## those columns at the 'other' treatment. NULL where there is none. A variable of
+## the formula that is not in 'data' is a column of it too, so that a subset takes
+## its rows. The treatment, whose values are 'z', goes by what is 'written' where
+## the formula reads the same values by that, as its terms name it so.
+withTreatedTermsOfBCF <- function(confounders, call, written, z, data, env) {
+  beside <- setdiff(all.vars(confounders), names(data))
+  columns <- c(
+    if (is.list(data)) as.list(data),
+    sapply(beside, get0, env, simplify = FALSE)
+  )
+  columns <- columns[vapply(columns, NROW, 0L) == length(z)]
+  asFormula <- valueIfAny(eval(written, columns, env))
+  call <- as.call(list(
+    quote(bcf),
+    data = structure(
+      columns,
+      class = "data.frame",
+      row.names = if (is.data.frame(data)) {
+        attr(data, "row.names")
+      } else {
+        seq_along(z)
+      }
+    ),
+    treatment = if (identical(as.vector(asFormula), z)) {
+      written
+    } else {
+      call$treatment
+    },
+    confounders = confounders,
+    subset = call$subset
+  ))
+  treated <- withSeedKept(
+    withTreatedTerms(call, env, NULL, FALSE, NULL, NULL)
+  )
+  if (length(treated$other) > 0L) {
+    list(
+      confounders = treated$call[["confounders"]],
+      data = eval(treated$call[["data"]], treated$env),
+      other = treated$other
+    )
+  }
 }
 
 ## Evaluate a column expression against 'data' first and the caller's frame
@@ -1170,7 +1264,12 @@ extractBartBCF <-
     ## response.scale * (b.1 - b.0) * tau, plus that of an offset that reads the
     ## treatment; on a gaussian fit it equals mu.1 - mu.0 exactly, and on a
     ## binary one it is the LATENT-scale contrast, while mu.1 and mu.0 have had
-    ## the link applied
+    ## the link applied. A fit with a term that reads the treatment has it stored,
+    ## since there it is a difference of both forests
+    if (type == "icate" && !is.null(object[["icate"]])) {
+      result <- object[["icate"]]
+      return(if (combineChains) combineChains(result, n.chains) else result)
+    }
     result <- with(
       object,
       switch(

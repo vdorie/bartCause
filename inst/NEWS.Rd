@@ -7,7 +7,8 @@
       \item New \code{bcf} function fits a Bayesian causal forest, with
             separate prognostic and treatment ensembles. It reports both
             counterfactual surfaces and each forest's fitted values without a
-            test matrix, and returns an object of class \code{bartBCF} with
+            test matrix, counts a term such as \code{I(z * x)} in the effect,
+            and returns an object of class \code{bartBCF} with
             \code{print}, \code{fitted}, \code{extract}, \code{residuals} and
             \code{predict} methods.
       \item \code{bartc} accepts \code{method.rsp = "bcf"}, fitting the response

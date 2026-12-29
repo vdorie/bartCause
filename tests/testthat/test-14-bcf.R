@@ -200,6 +200,161 @@ test_that("the fitted surface reconstructs from mu, tau, glue and the offset (FB
   )
 })
 
+test_that("the effect is the difference of the whole prediction at the two treatments", {
+  frame <- linearFrame
+  frame$g <- factor(rep_len(c("a", "b", "c"), n.obs))
+  arms <- c("none", "drug")
+  frame$arm <- factor(arms[frame$z + 1], arms)
+  frame$binary <- as.numeric(frame$y > median(frame$y))
+  beside <- frame$x3
+  given <- frame$z
+  z.x1 <- function(z) z * frame$x1
+  arm.g <- function(z) interaction(factor(arms[z + 1], arms), frame$g)
+  ## each call, its term and that term's values at a treatment
+  forms <- list(
+    list(
+      quote(bcf(y ~ x1 + x2 + I(z * x1), frame, treatment = z)),
+      "I(z * x1)",
+      z.x1
+    ),
+    list(
+      quote(bcf(y ~ beside + I(z * x1), as.list(frame), treatment = z)),
+      "I(z * x1)",
+      z.x1
+    ),
+    list(
+      quote(bcf(
+        y ~ x1 + I(given * x1),
+        frame,
+        treatment = given,
+        subset = x2 > 0,
+        n.chains = 1L
+      )),
+      "I(given * x1)",
+      z.x1
+    ),
+    list(
+      quote(bcf(
+        y ~ x1 + interaction(arm, g),
+        frame,
+        treatment = arm == "drug",
+        factors = "indicators"
+      )),
+      "interaction(arm, g)",
+      arm.g
+    ),
+    list(
+      quote(bcf(
+        binary ~ x1 + I(z * x1),
+        frame,
+        treatment = z,
+        p.score = x2,
+        moderators = "x1",
+        offset = z * x1
+      )),
+      "I(z * x1)",
+      z.x1,
+      frame$x1
+    ),
+    list(
+      quote(bcf(
+        binary ~ x1 + I(z * x1),
+        frame,
+        treatment = z,
+        family = "logistic"
+      )),
+      "I(z * x1)",
+      z.x1
+    ),
+    list(
+      quote(bartc(y, z, x1 + I(z * x1), data = frame, method.rsp = "bcf")),
+      "I(z * x1)",
+      z.x1
+    ),
+    list(
+      quote(bartc(
+        y,
+        arm,
+        x1 + interaction(arm, g),
+        data = frame,
+        method.rsp = "bcf",
+        group.by = g,
+        use.ranef = FALSE,
+        subset = x2 > 0
+      )),
+      "interaction(arm, g)",
+      arm.g
+    )
+  )
+  for (form in forms) {
+    expr <- form[[1L]]
+    info <- deparse1(expr)
+    if (is.null(expr$n.chains)) {
+      expr$n.chains <- 2L
+    }
+    settings <- list(
+      n.trees = 10L,
+      n.trees.treatment = 5L,
+      n.samples = 4L,
+      n.burn = 3L,
+      n.threads = 1L,
+      verbose = FALSE,
+      seed = 7L,
+      keepSampler = TRUE
+    )
+    if (identical(expr[[1L]], quote(bartc))) {
+      settings$method.trt <- "glm"
+    }
+    expr <- as.call(c(as.list(expr), settings))
+    result <- suppressMessages(eval(expr))
+    fit <- if (inherits(result, "bartcFit")) result$fit.rsp else result
+
+    ## two predictions of the saved trees, on data written out at each treatment
+    rows <- if (is.null(expr$subset)) seq_len(n.obs) else which(frame$x2 > 0)
+    dims <- c(fit$n.chains, fit$n.samples, length(rows))
+    glue <- array(fit$glue, c(dims[1:2], 3L))
+    predictionAt <- function(z) {
+      new <- frame
+      new$beside <- beside
+      new[[form[[2L]]]] <- form[[3L]](z)
+      new[[fit$name.trt]] <- z
+      new <- new[rows, ]
+      if (!is.null(fit$name.p.score)) {
+        new[[fit$name.p.score]] <- fit$data@x[, fit$name.p.score]
+      }
+      forests <- array(fit$fit$predictForests(new), c(dims[3L], 2L, dims[2:1]))
+      forests <- aperm(forests, c(4L, 3L, 1L, 2L))
+      fit$response.scale *
+        (as.vector(glue[,, 1L]) *
+          forests[,,, 1L] +
+          as.vector(glue[,, 2L + z]) * forests[,,, 2L])
+    }
+    effect <- array(predictionAt(1) - predictionAt(0), dims)
+    if (length(form) > 3L) {
+      effect <- effect + rep(form[[4L]][rows], each = prod(dims[1:2]))
+    }
+    extracted <- function(object, type) {
+      array(extract(object, type, combineChains = FALSE), dims)
+    }
+    expect_equal(extracted(fit, "icate"), effect, info = info)
+    link <- switch(
+      fit$family,
+      probit = qnorm,
+      logistic = qlogis,
+      gaussian = identity
+    )
+    difference <- link(extracted(fit, "mu.1")) - link(extracted(fit, "mu.0"))
+    expect_equal(difference, effect, info = info)
+    if (inherits(result, "bartcFit")) {
+      expect_equal(
+        as.vector(extract(result, "icate", "all", combineChains = FALSE)),
+        as.vector(effect),
+        info = info
+      )
+    }
+  }
+})
+
 test_that("bartBCF carries the documented structure", {
   set.seed(11)
   fit <- bcf(

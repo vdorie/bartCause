@@ -53,9 +53,13 @@ bcf(formula, data, subset, weights, offset,
   \item{formula}{
     A formula for the response and the confounders, as in
     \code{\link[dbarts]{dbartsData}}, or a matrix of confounders. The treatment
-    is added to the design by \code{bcf} itself and must not appear in the
+    is added to the design by \code{bcf} itself and must not be a term of the
     formula. \code{.} reads every column of \code{data} but the response and
-    the treatment, or the columns they are computed from.
+    the treatment, or the columns they are computed from. A term that is worked
+    out from the treatment, as \code{I(z * x)} is, adds to the effect. Such a
+    fit takes up to half as long again, and up to half as much memory again
+    while it runs. Numbers computed beforehand, as in a matrix, are used as
+    given under both treatments.
   }
   \item{data}{
     A data frame or list in which to look up the formula's variables, or, when
@@ -211,7 +215,10 @@ bcf(formula, data, subset, weights, offset,
   \eqn{a\mu(x_i) + b_{z_i}\tau(x_i)}{a mu(x_i) + b_z_i tau(x_i)}. Swapping
   \eqn{b_{z_i}}{b_z_i} for \eqn{b_{1 - z_i}}{b_(1-z_i)} gives the
   counterfactual surface directly, with no test matrix, no out-of-sample
-  prediction and no second pass through the trees.
+  prediction and no second pass through the trees. A term of the formula that is
+  worked out from the treatment, as \code{I(z * x)} is, has another value at the
+  other treatment, and so have \eqn{\mu(x_i)}{mu(x_i)} and
+  \eqn{\tau(x_i)}{tau(x_i)}: both are then read from the saved trees there.
 
   \strong{The moderator exclusion.} The treatment enters the model through the
   treatment forest's basis, so both forests are masked out of the treatment
@@ -292,9 +299,14 @@ bcf(formula, data, subset, weights, offset,
           \eqn{s (b_1 - b_0) \tau(x_i)}{s (b1 - b0) tau(x_i)} for the response
           scale \eqn{s}{s}. On a continuous response this equals
           \code{"mu.1"} minus \code{"mu.0"} exactly; on a binary one it is the
-          latent-scale contrast.
+          latent-scale contrast. With a term that is worked out from the
+          treatment it is the whole difference,
+          \eqn{s (a \mu(x_i) + b_z \tau(x_i))}{s (a mu(x_i) + b_z tau(x_i))}
+          with the row treated less the same with it untreated, and not the
+          treatment forest's part alone.
     \item \code{"mu"}, \code{"tau"} - each forest's own fitted values, on the
-          \emph{internal} scale the amplitudes multiply. (Unrelated to the
+          \emph{internal} scale the amplitudes multiply, with each row at the
+          treatment it got. (Unrelated to the
           \code{tau} channel of \code{\link[dbarts]{dbarts}}, which is a
           different quantity.)
     \item \code{"glue"} - the amplitudes \eqn{(a, b_0, b_1)}{(a, b0, b1)} each
@@ -346,6 +358,10 @@ bcf(formula, data, subset, weights, offset,
                      median size 1, \eqn{b_1 - b_0}{b1 - b0}'s for the pair}
   \item{\code{mu.hat.obs}, \code{mu.hat.cf}}{the surfaces under the observed and
                      counterfactual treatment conditions}
+  \item{\code{icate}}{the draws of the individual effects, as \code{extract}
+                     returns them. Only where a term of the formula is worked out
+                     from the treatment; otherwise they are computed from
+                     \code{forests} and \code{glue}}
   \item{\code{varcount}}{named list of length two, keyed as \code{forests} is,
                      each \code{n.chains x n.samples x n.predictors} with the
                      predictor names on the last margin}

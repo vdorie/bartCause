@@ -383,7 +383,9 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
           surface: a prognostic ensemble and a treatment ensemble with their own
           priors, combined through per-draw amplitudes, so that the
           counterfactual is obtained by swapping the amplitude rather than by
-          predicting on a flipped treatment. The treatment is masked out of both
+          predicting on a flipped treatment. A confounder that reads the
+          treatment, as \code{I(z * x)}, is worked out at both treatments as
+          for \code{"bart"}, and adds to the effect. The treatment is masked out of both
           forests and the propensity score, when used as a covariate, out of the
           treatment forest. Treatment effect estimates are averaged as in
           \code{"bart"}. Missing responses, crossvalidation, \code{parametric},

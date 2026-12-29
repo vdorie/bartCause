@@ -777,9 +777,8 @@ getBartResponseFit <- function(
 ## assembly half -- the same data/literal branch, the same two argParse
 ## builders, the same subset resolution, trt, common support and y backfill --
 ## and skips its test half entirely: a multi-forest sampler refuses a test
-## surface at creation, so the counterfactual comes from swapping the treatment
-## forest's amplitude instead (see R/bcf.R) and there is no missing-row
-## bookkeeping riding it.
+## surface at creation, so fitBCF works the counterfactual out instead (see
+## R/bcf.R) and there is no missing-row bookkeeping riding it.
 getBCFResponseFit <- function(
   response,
   treatment,
@@ -936,6 +935,7 @@ getBCFResponseFit <- function(
         treatmentName = treatmentName,
         p.scoreName = p.scoreName,
         offset.effect = offsetEffect(offset, offset.other, z),
+        columns.other = columns.other,
         call = matchedCall
       ),
       fitArgs
