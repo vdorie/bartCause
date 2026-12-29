@@ -1438,9 +1438,12 @@ withPropensityEquations <- function(call, env, treated, madeOf) {
   treatment <- call[["treatment"]]
   n <- NROW(valueIfAny(eval(treatment, data, env)))
   ## a column of a term is what the term was written as
-  asWritten <- lapply(names(treated$terms), function(name) {
-    list(from = as.name(name), to = treated$terms[[name]])
-  })
+  asWritten <- lapply(
+    stats::setNames(nm = names(treated$terms)),
+    function(name) {
+      list(from = as.name(name), to = treated$terms[[name]])
+    }
+  )
   readBy <- function(e) {
     names(variablesReadBy(swapTerms(e, asWritten), data, env, n, madeOf))
   }
@@ -1467,7 +1470,7 @@ withPropensityEquations <- function(call, env, treated, madeOf) {
   }
   kept <- lapply(given, withoutTreatmentTerms, reads, treated$terms)
   for (argument in names(given)) {
-    without <- kept[[argument]]
+    without <- swapTerms(kept[[argument]], asWritten[names(treated$other)])
     if (!identical(without, given[[argument]])) {
       ## an intercept is no confounder
       hasTerms <- argument != "confounders" || length(all.vars(without)) > 0L

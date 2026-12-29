@@ -3040,10 +3040,12 @@ test_that("the propensity model leaves out the confounders that read the treatme
     arm = ifelse(z == 1, "drug", "none"),
     dose = z * 3 + x2^2 / 100,
     site = rep(1:2, each = handN / 2),
-    limit = 1
+    limit = 1,
+    gap = replace(rep_len(1, handN), 3, NA)
   )
+  X <- cbind(x1 = data$x1, x2 = data$x2, z = data$z)
   pop <- data.frame(z = c(0.4, 3, 1, 2))
-  data$ofPop <- pop$z[data$g]
+  data$ofPop <- data$ofPopTwo <- pop$z[data$g]
   data$f <- factor(data$arm)
   data$half <- ifelse(data$site == 1, data$z, 1 - data$z)
   cutoff <- 1
@@ -3105,10 +3107,26 @@ test_that("the propensity model leaves out the confounders that read the treatme
       quote(bartc(y, dose > limit, x1 + x2, data = data)),
       "bart"
     ),
+    list(
+      quote(bartc(y, dose > gap, x1 + dose, data = data, subset = !is.na(gap))),
+      quote(bartc(y, dose > gap, x1, data = data, subset = !is.na(gap))),
+      "bart"
+    ),
+    ## the matrix that the treatment is a column of is not the treatment
+    list(
+      quote(bartc(data$y, X[, 3], X[, 1:2])),
+      quote(bartc(data$y, data$z, X[, 1:2])),
+      c("glm", "bart")
+    ),
+    list(
+      quote(bartc(data$y, X[, 3], cbind(x1 = X[, 1], b = X[, 3] * X[, 1]))),
+      quote(bartc(data$y, data$z, cbind(x1 = data$x1))),
+      "bart"
+    ),
     ## nor is a column of another table with the name of the treatment
     list(
-      quote(bartc(y, z, x1 + pop$z[g] + x2, data = data)),
-      quote(bartc(y, z, x1 + ofPop + x2, data = data)),
+      quote(bartc(y, z, x1 + pop$z[g] + with(pop, z)[g] + x2, data = data)),
+      quote(bartc(y, z, x1 + ofPop + ofPopTwo + x2, data = data)),
       c("glm", "bart")
     ),
     list(
@@ -3179,7 +3197,7 @@ test_that("the propensity model leaves out the confounders that read the treatme
       c("glm", "bart")
     )
   )
-  new <- data[1:9, c("x1", "x2", "g", "ofPop")]
+  new <- data[1:9, c("x1", "x2", "g", "ofPop", "ofPopTwo")]
   new$p <- new$ofPop
   new$x1 <- new$x1 + 0.1
   for (form in forms) {
@@ -3196,12 +3214,13 @@ test_that("the propensity model leaves out the confounders that read the treatme
     }
   }
 
+  ## the data's own column is the treatment however it is taken out of them
   scoresWith <- function(term) {
     handFit(bquote(bartc(y, z, x1 + .(term) + x2, data = data)))$p.score
   }
-  expect_equal(scoresWith(quote(with(pop, z)[g])), scoresWith(quote(ofPop)))
-  ## the data's own column is the treatment by any name of the data
-  expect_equal(scoresWith(quote(I(with(data, z) * x1))), scoresWith(quote(x1)))
+  for (term in alist(with(data, z), data[["z"]], data[, "z"])) {
+    expect_equal(scoresWith(bquote(I(.(term) * x1))), scoresWith(quote(x1)))
+  }
 
   ## a function's own argument has the name of one of several variables that the
   ## treatment is computed from

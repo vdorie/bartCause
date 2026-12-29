@@ -195,9 +195,11 @@ bartc <- function(
   ## predict to code newdata by
   codedTreatment <- treatmentCodedInData(matchedCall, callingEnv)
   ## the variables that the treatment is computed from: one that has a single
-  ## value, as the cutoff of dose > cutoff can, is none
+  ## value, as the cutoff of dose > cutoff can, is none, nor is the X of X[, 3]
   treatmentVars <- Filter(
-    function(value) length(unique(value)) != 1L,
+    function(value) {
+      is.null(dim(value)) && length(unique(value[!is.na(value)])) > 1L
+    },
     variablesReadBy(
       matchedCall[["treatment"]],
       eval(matchedCall[["data"]], callingEnv),
@@ -223,6 +225,9 @@ bartc <- function(
   )
   matchedCall <- treated$call
   callingEnv <- treated$env
+  ## d[["z"]] beside data = d is a column by that name
+  held <- besideData$beside$args.trt$held
+  treated$terms[held] <- lapply(held, str2lang)
   if (!isListCall(matchedCall[["args.rsp"]])) {
     args.rsp <- treated$args$args.rsp
   }
