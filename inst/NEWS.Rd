@@ -518,6 +518,10 @@
             \code{I(z * x1)}, is worked out at both treatments. 1.0-10 left it
             at the treatment each row got, which gave wrong individual effects.
             With \code{treatment = z == 1}, so is a term that reads \code{z}.
+      \item The propensity score model leaves out a confounder that reads the
+            treatment, such as \code{I(z * x1)}. 1.0-10 gave the treatment's
+            model that term, which has the treatment in it, so a BART model's
+            scores came out near 0 and 1.
       \item A \code{parametric} equation with missing responses fit, and
             \code{summary} then stopped with \dQuote{non-conformable
             arrays}; the rows are predicted at both treatments, as without a

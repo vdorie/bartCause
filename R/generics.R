@@ -314,8 +314,7 @@ predict.bartcFit <-
     if (
       (type %in%
         c("mu", "y") ||
-        !is.null(object$levels.trt) ||
-        length(object[["treated"]]$read$args.trt) > 0L) &&
+        !is.null(object$levels.trt)) &&
         is.call(treatmentExpr) &&
         is.null(x.new[[object$name.trt]])
     ) {
@@ -358,30 +357,6 @@ predict.bartcFit <-
       is.logical(stored) && is.numeric(given) && all(given %in% c(0, 1))
     ) {
       x.new[[object$name.trt]] <- as.logical(given)
-    }
-
-    ## the terms of a treatment model that read the treatment are at the one that
-    ## a row got; without a model the refusal below says so
-    if (
-      (type == "p.score" || p.scoreAsCovariate) &&
-        object$method.trt %not_in% c("given", "none") &&
-        length(object[["treated"]]$read$args.trt) > 0L
-    ) {
-      z <- x.new[[object$name.trt]]
-      if (is.null(z) || anyNA(z)) {
-        stop(
-          "the treatment model has terms that read the treatment, so newdata must have '",
-          object$name.trt,
-          "' column filled",
-          call. = FALSE
-        )
-      }
-      x.new <- withTreatedColumns(
-        x.new,
-        asRowsHaveIt(object[["treated"]], x.new),
-        "args.trt",
-        as.numeric(z)
-      )
     }
 
     ## a stan4bart fit made without data names its columns itself, and its model
@@ -481,7 +456,7 @@ predict.bartcFit <-
     atTreatment <- function(x, z) {
       ## FALSE or TRUE where the treatment was fit as a logical
       x[[object$name.trt]] <- if (is.logical(object$trt)) as.logical(z) else z
-      x <- withTreatedColumns(x, object[["treated"]], "args.rsp", z)
+      x <- withTreatedColumns(x, object[["treated"]], z)
       if (!inherits(object$fit.rsp, "stan4bartFit")) {
         return(x)
       }

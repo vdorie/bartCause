@@ -278,14 +278,20 @@ splitProbsWithout <- function(split.probs, columns, num.vars) {
 ## names of columns leave out the columns that the outcome model alone has: those
 ## that 'isTreatment' says, and the propensity score. 'shared' names the arguments
 ## that the outcome model reads from the same call, and so checks those names.
-withoutOutcomeColumns <- function(call, env, data, isTreatment, shared) {
+withoutOutcomeColumns <- function(
+  call,
+  env,
+  data,
+  confounders,
+  isTreatment,
+  shared
+) {
   outcomeOwn <- function(given) {
     named <- if (is.numeric(given)) names(given)
     named <- unique(named[isTreatment(named) | grepl("^(ps)+$", named)])
     if (length(named) == 0L) {
       return(named)
     }
-    confounders <- call[["confounders"]]
     own <- readAhead(eval(confounders, data, env))
     setdiff(named, c(all.vars(confounders), colnames(own)))
   }

@@ -94,7 +94,10 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     \code{parametric}: compute \code{mean(z)} before the call and write the
     number. A term that reads the treatment, as \code{I(z * x)} does, is worked
     out at both treatments, and reads a factor by its levels, as in
-    \code{I((arm == "drug") * x)}. The treatment in a term is what
+    \code{I((arm == "drug") * x)}. The propensity score model, which predicts
+    the treatment, leaves such a term out: write \code{x + I(z * x)} for the
+    scores to adjust for \code{x}. It leaves out the columns that the treatment
+    is computed from as well, where all of them are confounders. The treatment in a term is what
     \code{treatment} says, written the same way, or a variable in it that has
     one value for the treated and one for the untreated; everything else keeps
     the value each row has, a copy of the treatment under another name as well.
@@ -440,7 +443,7 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   grouping structures. \pkg{stan4bart}, and so the response model, has
   \code{us()} and \code{diag()} but not \code{cs()} or \code{ar1()}.
   The equation enters the response model as written and the propensity score
-  model without the terms that read the treatment, its response.
+  model without the terms that read the treatment.
 
   \code{group.by} with \code{use.ranef} equal to \code{TRUE} is fit the same
   way: the grouping factor becomes a \code{(1 | group.by)} term added to

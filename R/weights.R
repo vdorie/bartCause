@@ -570,13 +570,12 @@ withTreatedTerms <- function(call, env, coded, stan4bartRoute, args, seed) {
   result[c("call", "env")] <- bound
   result$columns <- setdiff(names(newData), names(data))
   result$other <- lapply(columns, `[[`, "other")
-  result$read <- sapply(names(args), simplify = FALSE, function(name) {
-    ## an equation in a model's list is read in the place of the call's
-    own <- c(equations[[name]], equations$call)
-    own <- termsIn(own[!duplicated(names(own))])
-    isRead <- vapply(columns, function(of) isAmong(of$term, own), NA)
-    lapply(columns[isRead], `[[`, "read")
-  })
+  result$terms <- lapply(columns, `[[`, "term")
+  ## an equation in the response model's list is read in the place of the call's
+  ofResponse <- c(equations$args.rsp, equations$call)
+  ofResponse <- termsIn(ofResponse[!duplicated(names(ofResponse))])
+  isRead <- vapply(columns, function(of) isAmong(of$term, ofResponse), NA)
+  result$read <- lapply(columns[isRead], `[[`, "read")
   result$treatment <- treatment[c("expr", "values", "variables")]
   result
 }
@@ -719,12 +718,12 @@ envReadBy <- function(e, data, env) {
 }
 
 ## New rows 'x' with the columns that 'treated', what withTreatedTerms has of a
-## fit, says the 'model' has of the terms that read the treatment, worked out with
+## fit, has of the response model's terms that read the treatment, worked out with
 ## each row at the treatment 'arm', 0 or 1
-withTreatedColumns <- function(x, treated, model, arm) {
+withTreatedColumns <- function(x, treated, arm) {
   given <- x
-  for (name in names(treated$read[[model]])) {
-    of <- treated$read[[model]][[name]]
+  for (name in names(treated$read)) {
+    of <- treated$read[[name]]
     lacking <- setdiff(of$columns, names(given))
     if (length(lacking) > 0L) {
       stop(
@@ -1278,35 +1277,96 @@ parametricEquation <- function(expr, data, env) {
   tryCatch(equationOf(expr, data, env, value), error = function(e) expr)
 }
 
-## The variables of a treatment expression that a parametric equation would
-## name: those of the expression, or the column it takes out of a list.
-treatmentVariables <- function(expr) {
-  if (is.call(expr) && identical(expr[[1L]], as.name("$"))) {
-    as.character(expr[[3L]])
-  } else {
+## The variables of the rows in a treatment expression whose data are not a data
+## frame: neither one that has a single value, as a cutoff has, nor a list or a
+## matrix that the treatment is taken from.
+treatmentVariables <- function(expr, env) {
+  Filter(
+    function(name) {
+      value <- get0(name, env)
+      is.null(value) ||
+        is.function(value) ||
+        is.atomic(value) && is.null(dim(value)) && length(value) != 1L
+    },
     all.vars(expr)
-  }
+  )
 }
 
-## The parametric equation 'expr' without its terms that read any of the
-## variables 'treatment': its fixed terms, by their expansion, and the varying
-## terms of each group, a group left with no varying term or itself read from
-## the treatment dropped. NULL where no term remains.
-withoutTreatmentTerms <- function(expr, treatment) {
-  reads <- function(e) any(all.vars(e) %in% treatment)
+## The variables that 'e' reads, with a column taken out of a list, but for those
+## that are a function's own
+namesReadBy <- function(e) {
+  found <- character()
+  mapTerms(e, function(e, hidden, mode) {
+    if (mode == "any" && is.symbol(e)) {
+      found <<- c(found, setdiff(as.character(e), hidden))
+    } else if (is.call(e) && identical(e[[1L]], quote(`$`))) {
+      found <<- c(found, as.character(e[[3L]]))
+    }
+    NULL
+  })
+  found
+}
+
+## The terms of the sum 'e', by its expansion as a formula, and whether it has an
+## intercept. Without data an argument is arithmetic, which can be no formula and
+## is then one term.
+expandedTerms <- function(e) {
+  expanded <- tryCatch(
+    stats::terms(eval(call("~", e), baseenv())),
+    error = function(error) NULL
+  )
+  if (is.null(expanded)) {
+    return(structure(list(e), intercept = TRUE))
+  }
+  structure(
+    lapply(attr(expanded, "term.labels"), str2lang),
+    intercept = attr(expanded, "intercept") == 1L
+  )
+}
+
+## The equation 'expr' without its terms that read the treatment, written as
+## 'given' or by any of the variables 'treatment': its fixed terms, by their
+## expansion, and the varying terms of each group, a group left with no varying
+## term or itself read from the treatment dropped. A cbind() or data.frame() keeps
+## its columns that do not read it; 'terms' has by name the terms that are columns
+## of the data. NULL where no term remains.
+withoutTreatmentTerms <- function(
+  expr,
+  treatment,
+  given = NULL,
+  terms = list()
+) {
+  reads <- function(e) {
+    any(namesReadBy(e) %in% treatment) ||
+      is.call(given) && readsTerm(e, given)
+  }
   if (is.null(expr) || !reads(expr)) {
     return(expr)
+  }
+  withoutColumns <- function(e) {
+    if (!reads(e)) {
+      return(e)
+    }
+    if (is.symbol(e) && as.character(e) %in% names(terms)) {
+      e <- terms[[as.character(e)]]
+    }
+    isBound <- is.call(e) &&
+      (identical(e[[1L]], quote(cbind)) ||
+        identical(e[[1L]], quote(data.frame)))
+    if (isBound) {
+      kept <- Filter(Negate(reads), as.list(e)[-1L])
+      isWhole <- length(kept) == length(e) - 1L
+      if (!isWhole && length(unlist(lapply(kept, all.vars))) > 0L) {
+        as.call(c(e[[1L]], kept))
+      }
+    }
   }
   ## the terms of a sum that do not read the treatment, with its intercept:
   ## NULL where none remains but an intercept that 'implied' adds by itself
   keptTerms <- function(e, implied) {
-    expanded <- terms(eval(call("~", e), baseenv()))
-    labels <- attr(expanded, "term.labels")
-    kept <- lapply(
-      labels[!vapply(labels, function(label) reads(str2lang(label)), FALSE)],
-      str2lang
-    )
-    intercept <- attr(expanded, "intercept") == 1L
+    expanded <- expandedTerms(e)
+    kept <- Filter(Negate(is.null), lapply(expanded, withoutColumns))
+    intercept <- attr(expanded, "intercept")
     if (length(kept) == 0L) {
       return(
         if (intercept && !implied) {
@@ -1350,21 +1410,50 @@ withoutTreatmentTerms <- function(expr, treatment) {
   if (length(kept) == 0L) NULL else sumOf(kept)
 }
 
-## The propensity model's call, whose parametric equation is the response
-## model's without the terms that read the treatment, the model's response;
-## the call as it is where the equation reads no treatment.
-withPropensityEquation <- function(call, env, treatment) {
-  expr <- parametricEquation(
-    call[["parametric"]],
-    eval(call[["data"]], env),
-    env
-  )
-  kept <- withoutTreatmentTerms(expr, treatment)
-  if (identical(kept, expr)) {
-    return(call)
+## The propensity model's 'call' with its equations without the terms that read
+## the treatment, that model's response. 'treated' is what withTreatedTerms has of
+## the treatment, and 'madeOf' the variables it is computed from: with all of them
+## among its predictors the model has its answer there, and with some it does not.
+## 'lost' names the variables that no equation has any longer.
+withPropensityEquations <- function(call, env, treated, madeOf) {
+  data <- eval(call[["data"]], env)
+  treatment <- call[["treatment"]]
+  readBy <- function(expr) {
+    if (!is.language(expr)) {
+      return(character())
+    }
+    read <- unlist(lapply(expandedTerms(withoutBars(expr)), all.vars))
+    isTerm <- read %in% names(treated$terms)
+    c(read[!isTerm], unlist(lapply(treated$terms[read[isTerm]], all.vars)))
   }
-  call[["parametric"]] <- kept
-  call
+  arguments <- c("confounders", "parametric")
+  given <- lapply(call[arguments[arguments %in% names(call)]], function(expr) {
+    parametricEquation(expr, data, env)
+  })
+  read <- unlist(lapply(given, readBy))
+  ofTreatment <- c(
+    if (is.symbol(treatment)) as.character(treatment),
+    names(treated$terms),
+    names(treated$treatment$variables),
+    if (all(madeOf %in% read)) madeOf
+  )
+  kept <- lapply(given, function(expr) {
+    withoutTreatmentTerms(expr, ofTreatment, treatment, treated$terms)
+  })
+  for (argument in names(given)) {
+    without <- kept[[argument]]
+    if (!identical(without, given[[argument]])) {
+      ## an intercept is no confounder
+      hasTerms <- argument != "confounders" || length(all.vars(without)) > 0L
+      call[[argument]] <- if (hasTerms) without
+    }
+  }
+  has <- c(unlist(lapply(kept, readBy)), all.vars(call[["group.by"]]))
+  lost <- setdiff(read, c(ofTreatment, has))
+  if (!is.null(data)) {
+    lost <- intersect(lost, names(data))
+  }
+  list(call = call, lost = lost)
 }
 
 ## For each of 'exprs', a named list of expressions read within data first,

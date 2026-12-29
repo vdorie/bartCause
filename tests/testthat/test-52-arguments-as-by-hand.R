@@ -2606,8 +2606,8 @@ test_that("a term is of the variables that the treatment is made of, as they are
   ## one that arms share is no treatment, and one of other rows stops
   data$dose <- data$dose + data$g / 10
   expect_by_hand(
-    quote(bartc(y, dose > 5, x1 + dose, data = data)),
-    quote(bartc(y, l, x1 + dose, data = data))
+    quote(bartc(y, dose > 5, x1 + dose, data = data, method.trt = "none")),
+    quote(bartc(y, l, x1 + dose, data = data, method.trt = "none"))
   )
   expect_error(
     handFit(quote(bartc(y, z == 1, I((z - mean(z)) * x1), data = data))),
@@ -2871,8 +2871,14 @@ test_that("a term follows the treatment as 'treatment' has it, and is a row's ow
     quote(bartc(y, l, x2 + I(l * x1), data = data))
   )
   expect_by_hand(
-    quote(bartc(y, arm == "t", x2 + ifelse(arm != "t", 0, x1), data = data)),
-    quote(bartc(y, l, x2 + own, data = data))
+    quote(bartc(
+      y,
+      arm == "t",
+      x2 + ifelse(arm != "t", 0, x1),
+      data = data,
+      method.trt = "none"
+    )),
+    quote(bartc(y, l, x2 + own, data = data, method.trt = "none"))
   )
   ## and so is a copy of the treatment under another name
   expect_by_hand(
@@ -3022,4 +3028,205 @@ test_that("a propensity score that no model has is refused as that", {
     "predict(type = 'p.score', ...) requires method.trt to specify a model",
     fixed = TRUE
   )
+})
+
+test_that("the propensity model leaves out the confounders that read the treatment", {
+  data <- transform(
+    handData,
+    arm = ifelse(z == 1, "drug", "none"),
+    dose = z * 3 + x2^2 / 100,
+    site = rep(1:2, each = handN / 2)
+  )
+  data$f <- factor(data$arm)
+  data$half <- ifelse(data$site == 1, data$z, 1 - data$z)
+  cutoff <- 1
+  held <- ~ x1 + x2 + I(z * x1)
+  inList <- list(confounders = quote(x1 + x2 + ifelse(z == 1, x2, 0)))
+  routes <- list(
+    glm = list(method.trt = "glm"),
+    bart = list(method.trt = "bart"),
+    crossvalidated = list(method.trt = "bart", crossvalidate = "trt"),
+    p.weight = list(method.trt = "bart", method.rsp = "p.weight"),
+    bcf = list(method.trt = "glm", method.rsp = "bcf"),
+    group = list(method.trt = "bart", group.by = quote(g), use.ranef = FALSE)
+  )
+  forms <- list(
+    list(
+      quote(bartc(y, z, x1 + x2 + I(z * x1), data = data)),
+      quote(bartc(y, z, x1 + x2, data = data)),
+      names(routes)
+    ),
+    list(
+      quote(bartc(y, z, held, data = data)),
+      quote(bartc(y, z, x1 + x2, data = data)),
+      c("glm", "bart")
+    ),
+    list(
+      quote(bartc(y, z, x1 + I(get("z") * x1), data = data)),
+      quote(bartc(y, z, x1, data = data)),
+      "bart"
+    ),
+    list(
+      quote(bartc(y, z == 1, x1 + z, data = data)),
+      quote(bartc(y, z == 1, x1, data = data)),
+      c("glm", "bart")
+    ),
+    list(
+      quote(bartc(y, f, x1 + ifelse(f == "drug", x1, 0), data = data)),
+      quote(bartc(y, f, x1, data = data)),
+      c("glm", "bart")
+    ),
+    list(
+      quote(bartc(y, arm == "drug", x1 + arm, data = data)),
+      quote(bartc(y, arm == "drug", x1, data = data)),
+      "bart"
+    ),
+    list(
+      quote(bartc(y, z, cbind(x1, x2, z * x1), data = data)),
+      quote(bartc(y, z, cbind(x1, x2), data = data)),
+      c("glm", "bart")
+    ),
+    ## a cutoff in the treatment is no variable of the rows
+    list(
+      quote(bartc(y, dose > cutoff, x1 + dose + I(x2 > cutoff), data = data)),
+      quote(bartc(y, dose > cutoff, x1 + I(x2 > cutoff), data = data)),
+      "bart"
+    ),
+    ## nor is a function's own argument, which the model keeps
+    list(
+      quote(bartc(y, z, x1 + sapply(x2, function(z) z^2), data = data)),
+      quote(bartc(y, z, x1 + I(x2^2), data = data)),
+      "bart"
+    ),
+    ## the model of the scores has its own confounders
+    list(
+      quote(bartc(y, z, x1, data = data, args.trt = inList)),
+      quote(bartc(
+        y,
+        z,
+        x1,
+        data = data,
+        args.trt = list(confounders = x1 + x2)
+      )),
+      c("glm", "bart")
+    ),
+    list(
+      quote(bartc(
+        y,
+        z,
+        x1,
+        data = data,
+        args.trt = list(confounders = x1 * z + x2)
+      )),
+      quote(bartc(
+        y,
+        z,
+        x1,
+        data = data,
+        args.trt = list(confounders = x1 + x2)
+      )),
+      "glm"
+    ),
+    ## what the call says of the column is the response model's alone
+    list(
+      quote(bartc(
+        y,
+        z,
+        x1 + x2 + I(z * x1),
+        data = data,
+        split.probs = c("I(z * x1)" = 2, x1 = 3, .default = 1)
+      )),
+      quote(bartc(
+        y,
+        z,
+        x1 + x2,
+        data = data,
+        split.probs = c(x1 = 3, .default = 1)
+      )),
+      "bart"
+    ),
+    list(
+      quote(bartc(
+        data$y,
+        data$z == 1,
+        cbind(x1 = data$x1, zx = data$z * data$x1)
+      )),
+      quote(bartc(data$y, data$z == 1, cbind(x1 = data$x1))),
+      c("glm", "bart")
+    )
+  )
+  new <- data[1:9, c("x1", "x2", "g")]
+  new$x1 <- new$x1 + 0.1
+  for (form in forms) {
+    for (route in form[[3L]]) {
+      scoresOf <- function(expr) {
+        expr[names(routes[[route]])] <- routes[[route]]
+        expr$keepTrees <- TRUE
+        fit <- handFit(expr)
+        list(
+          as.vector(fit$p.score),
+          as.vector(predict(fit, new, type = "p.score"))
+        )
+      }
+      expect_equal(
+        scoresOf(form[[1L]]),
+        scoresOf(form[[2L]]),
+        info = paste(route, deparse1(form[[1L]]))
+      )
+    }
+  }
+
+  ## a variable that is only part of what the treatment is computed from is a
+  ## confounder like another
+  treatment <- quote(ifelse(site == 1, half, 1 - half))
+  labelsOf <- function(confounders) {
+    fit <- handFit(call(
+      "bartc",
+      quote(y),
+      treatment,
+      confounders,
+      data = quote(data),
+      method.trt = "glm"
+    ))
+    attr(terms(fit$fit.trt), "term.labels")
+  }
+  expect_equal(labelsOf(quote(x1 + site)), c("x1", "site"))
+  expect_equal(labelsOf(quote(x1 + site + half)), "x1")
+})
+
+test_that("a confounder that the propensity model lacks with its term is named", {
+  messagesOf <- function(confounders, ...) {
+    said <- character()
+    withCallingHandlers(
+      bartc(
+        y,
+        z,
+        confounders,
+        data = handData,
+        ...,
+        n.samples = 6L,
+        n.burn = 4L,
+        n.chains = 1L,
+        n.threads = 1L,
+        n.trees = 7L,
+        verbose = FALSE
+      ),
+      message = function(m) {
+        said <<- c(said, conditionMessage(m))
+        invokeRestart("muffleMessage")
+      }
+    )
+    said
+  }
+  expect_match(
+    messagesOf(~ x2 + I(z * x1)),
+    "propensity score model does not have 'x1', since .* add it as a term"
+  )
+  expect_length(messagesOf(~ x1 + x2 + I(z * x1)), 0L)
+  expect_length(messagesOf(~ x2 + I(z * x1), method.trt = "none"), 0L)
+  expect_error(
+    messagesOf(~ I(z * x1)),
+    "the propensity score model has no confounders"
+  )
+  expect_length(messagesOf(~ I(z * x1), method.trt = "none"), 0L)
 })

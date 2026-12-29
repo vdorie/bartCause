@@ -193,7 +193,11 @@ bartc <- function(
   ## a two-level factor treatment is fit as 0/1, its second level treated, so
   ## every route and sampler reads the same numbers; its levels are kept for
   ## predict to code newdata by
-  treatmentVars <- treatmentVariables(matchedCall[["treatment"]])
+  treatmentVars <- if (is.null(data)) {
+    treatmentVariables(matchedCall[["treatment"]], callingEnv)
+  } else {
+    madeOf$treatment
+  }
   codedTreatment <- treatmentCodedInData(matchedCall, callingEnv)
   ## stan4bart fits a parametric part or a varying intercept
   stan4bartRoute <- method.rsp[1L] %not_in%
@@ -652,18 +656,12 @@ bartc <- function(
 
     trtEnv <- callingEnv
     if (!is.null(treatmentCall)) {
-      ## the treatment is the propensity model's response, not a term of its
-      ## equation
-      treatmentCall <- withPropensityEquation(
-        withDot(treatmentCall, callingEnv, TRUE),
-        callingEnv,
-        unique(c(
-          treatmentVars,
-          treatmentVariables(matchedCall[["treatment"]]),
-          madeOf$treatment,
-          names(treated$other)
-        ))
-      )
+      ## the treatment is the propensity model's response, not among its
+      ## predictors
+      withoutTreatment <- function(call, env) {
+        withPropensityEquations(call, env, treated, treatmentVars)
+      }
+      treatmentCall <- withDot(treatmentCall, callingEnv, TRUE)
       ## weights.type says how the response fit reads its weights; the
       ## propensity fit is not given them
       if (!is.null(treatmentCall[["weights.type"]])) {
@@ -702,7 +700,11 @@ bartc <- function(
           treatmentCall,
           trtEnv,
           data,
-          namesTreatment,
+          withoutTreatment(treatmentCall, trtEnv)$call[["confounders"]],
+          function(names) {
+            namesTreatment(names) |
+              names %in% c(names(treated$terms), treatmentVars)
+          },
           setdiff(
             c("split.probs", "n.cuts", if (stan4bartRoute) "bart_args"),
             c(argsRspNames, responseBartArgs)
@@ -746,6 +748,25 @@ bartc <- function(
         }
       }
       treatmentCall <- withDot(treatmentCall, trtEnv, TRUE)
+      lost <- NULL
+      massign[treatmentCall, lost] <- withoutTreatment(treatmentCall, trtEnv)
+      if (is.null(treatmentCall[["confounders"]])) {
+        stop(
+          "the propensity score model has no confounders: it leaves out the terms that read the ",
+          "treatment, and all of them do; add a confounder that does not, or use method.trt = \"none\"",
+          call. = FALSE
+        )
+      }
+      if (length(lost) > 0L) {
+        several <- length(lost) > 1L
+        message(
+          "the propensity score model does not have ",
+          paste0("'", lost, "'", collapse = ", "),
+          ", since it leaves out the terms that read the treatment; add ",
+          if (several) "each as a term" else "it as a term",
+          " of its own to have it there"
+        )
+      }
       treatmentCall <- dropRngSeed(treatmentCall)
       treatmentCall <- withoutNaAction(treatmentCall, trtEnv, FALSE)
 
