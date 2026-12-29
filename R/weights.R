@@ -539,7 +539,8 @@ withTreatedTerms <- function(call, env, coded, stan4bartRoute, args, seed) {
     observed <- c("response", "subset", "group.by", "weights", "weights.rsp")
     for (argument in if (is.symbol(coded$given)) observed) {
       expr <- lists[[label]][[argument]]
-      if (!is.call(expr) || !readsTerm(expr, coded$given)) {
+      factorName <- as.character(coded$given)
+      if (!is.call(expr) || factorName %not_in% namesAndStrings(expr)) {
         next
       }
       name <- freeName(written(expr))
@@ -689,11 +690,23 @@ refuseNoValue <- function(
   }
 }
 
+## The names in 'e' and its strings, which get("v") and sapply(x, "f") read as names
+namesAndStrings <- function(e) {
+  strings <- character()
+  mapTerms(e, function(e, hidden, mode) {
+    if (is.character(e)) {
+      strings <<- c(strings, e)
+    }
+    NULL
+  })
+  c(all.names(e), strings)
+}
+
 ## The environment to evaluate 'e' in on new rows: the one that variableRoles has
 ## for it where a name in it is the caller's, outside of 'data', and otherwise the
 ## workspace or the package that calls, so that a fit does not keep what is there
 envReadBy <- function(e, data, env) {
-  read <- setdiff(all.names(e), names(data))
+  read <- setdiff(namesAndStrings(e), names(data))
   top <- topenv(env)
   frame <- env
   while (!identical(frame, top)) {

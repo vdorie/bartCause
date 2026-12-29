@@ -2651,6 +2651,90 @@ test_that("a number of newdata that is a label of the treatment is that label", 
   ## others are 0 and 1
   new$k <- data$z[1:7]
   expect_equal(predict(fit, new, type = "mu"), own)
+
+  skip_if_not_installed("lme4")
+  skip_if_not_installed("stan4bart")
+  ## and what a group reads
+  data$gf <- factor(data$g)
+  data$f <- factor(data$z, labels = c("c", "t"))
+  for (group in alist(paste(f, g), interaction(f, g), f:gf)) {
+    fit <- handFit(bquote(bartc(
+      y,
+      f,
+      x1 + x2,
+      data = data,
+      group.by = .(group),
+      method.trt = "none",
+      keepTrees = TRUE
+    )))
+    for (given in list(data$z, data$z == 1, as.character(data$f))) {
+      expect_equal(
+        unname(predict(fit, transform(data, f = given), type = "mu")),
+        unname(extract(fit, "mu.obs")),
+        info = deparse1(group)
+      )
+    }
+  }
+})
+
+test_that("what a term or an argument names by a string is the caller's", {
+  half <- function(a) stop("not this one")
+  data <- transform(handData, l = z == 1)
+  data$f <- factor(data$l, labels = c("c", "t"))
+  fitBeside <- function(term) {
+    val <- 0.5
+    half <- function(a) a * val
+    handFit(bquote(bartc(
+      y,
+      z,
+      x2 + .(term),
+      data = data,
+      method.trt = "none",
+      keepTrees = TRUE
+    )))
+  }
+  for (term in alist(
+    I(z * x1 * get("val")),
+    I(z * sapply(x1, "half")),
+    I(do.call("half", list(z * x1)))
+  )) {
+    fit <- fitBeside(term)
+    byHand <- handFit(quote(
+      bartc(y, z, x2 + I(z * x1 / 2), data = data, method.trt = "none")
+    ))
+    expect_equal(handDraws(fit), handDraws(byHand), info = deparse1(term))
+    expect_equal(
+      unname(predict(fit, data[1:9, ], type = "icate")),
+      unname(extract(byHand, "icate"))[, 1:9],
+      info = deparse1(term)
+    )
+  }
+  expect_by_hand(
+    quote(bartc(y, f, x2, data = data, subset = get("f") == "t" | x1 > 0)),
+    quote(bartc(y, f, x2, data = data, subset = l | x1 > 0))
+  )
+  expect_by_hand(
+    quote(bartc(y, f, x2, data = data, weights = 1 + (get("f") == "t"))),
+    quote(bartc(y, f, x2, data = data, weights = 1 + l))
+  )
+  expect_by_hand(
+    quote(bartc(
+      y,
+      f,
+      x2,
+      data = data,
+      group.by = paste(get("f"), g > 2),
+      use.ranef = FALSE
+    )),
+    quote(bartc(
+      y,
+      f,
+      x2,
+      data = data,
+      group.by = paste(f, g > 2),
+      use.ranef = FALSE
+    ))
+  )
 })
 
 test_that("individual effects on new rows are the difference of the two treatments'", {
@@ -2755,13 +2839,18 @@ test_that("a term that needs both treatments among the rows has them in newdata"
     fit <- handFit(form)
     for (type in c("icate", "mu")) {
       own <- unname(extract(fit, if (type == "mu") "mu.obs" else type))
-      ## several rows, and those of one treatment, but not one
+      ## several rows, and those of one treatment, but not one. That one twice has
+      ## both treatments, but not both values of x1 > 0
       expect_error(
         predict(fit, handData[4L, ], type = type),
-        "it reads all of the rows, and there is one; give newdata more rows",
+        "it reads all of the rows, and there is one; give newdata more rows, or the row twice if it reads only the treatment of the others",
         fixed = TRUE
       )
-      for (rows in list(1:10, c(2L, 4L, 6L))) {
+      isOfTreatment <- "interaction" %not_in% all.names(form)
+      for (rows in c(
+        list(1:10, c(2L, 4L, 6L)),
+        if (isOfTreatment) list(c(4L, 4L))
+      )) {
         expect_equal(
           unname(predict(fit, handData[rows, ], type = type)),
           own[, rows, drop = FALSE],
@@ -2785,7 +2874,12 @@ test_that("a term follows the treatment as 'treatment' has it, and is a row's ow
     quote(bartc(y, arm == "t", x2 + ifelse(arm != "t", 0, x1), data = data)),
     quote(bartc(y, l, x2 + own, data = data))
   )
-  ## a variable with one value in each arm says it by itself
+  ## and so is a copy of the treatment under another name
+  expect_by_hand(
+    quote(bartc(y, z, x2 + I(l * x1), data = data)),
+    quote(bartc(y, z, x2 + own, data = data))
+  )
+  ## a variable of 'treatment' with one value in each arm says it by itself
   expect_by_hand(
     quote(bartc(y, ten > 5, x2 + ifelse(ten != 10, 0, x1), data = data)),
     quote(bartc(y, l, x2 + I(l * x1), data = data))

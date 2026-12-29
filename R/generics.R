@@ -270,13 +270,16 @@ predict.bartcFit <-
         newdata
       }
     )
-    ## numbers given for a factor treatment are its labels where they all are
+    ## what is given for a factor treatment is its labels where it all is, and
+    ## numbers are 0 and 1 where they are not
     given <- x.new[[object$name.trt]]
     labels <- object$levels.trt
-    if (
-      is.numeric(given) && !is.null(labels) && all(given %in% c(labels, NA))
-    ) {
-      x.new[[object$name.trt]] <- as.character(given)
+    if (!is.null(labels) && !is.null(given) && !is.factor(given)) {
+      if (all(given %in% c(labels, NA))) {
+        x.new[[object$name.trt]] <- factor(given, labels)
+      } else if (!is.character(given) && all(given %in% c(0, 1, NA))) {
+        x.new[[object$name.trt]] <- factor(+given, 0:1, labels)
+      }
     }
     ## what each model that is asked read beside the data
     beside <- object[["besideData"]]

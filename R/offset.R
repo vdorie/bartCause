@@ -254,7 +254,7 @@ needsBothArms <- function(valueAt, arm) {
   ))
 }
 
-needsMoreRows <- "it reads all of the rows, and there is one; give newdata more rows"
+needsMoreRows <- "it reads all of the rows, and there is one; give newdata more rows, or the row twice if it reads only the treatment of the others"
 
 ## The value on each row of 'newdata' at the treatment 'arm', 0 or 1, of 'valueAt', a
 ## function of the treatments of rows and of the rows. One that needs both

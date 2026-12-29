@@ -95,11 +95,12 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     number. A term that reads the treatment, as \code{I(z * x)} does, is worked
     out at both treatments, and reads a factor by its levels, as in
     \code{I((arm == "drug") * x)}. The treatment in a term is what
-    \code{treatment} says, written the same way, or a variable that says it by
-    itself, with one value for the treated and one for the untreated; everything
-    else keeps the value each row has. With \code{treatment = arm == "drug"} and
-    three arms, \code{ifelse(arm != "drug", 0, x)} is each row's own: for a term
-    that changes with the treatment write \code{ifelse(arm == "drug", x, 0)}.
+    \code{treatment} says, written the same way, or a variable in it that has
+    one value for the treated and one for the untreated; everything else keeps
+    the value each row has, a copy of the treatment under another name as well.
+    With \code{treatment = arm == "drug"} and three arms,
+    \code{ifelse(arm != "drug", 0, x)} is each row's own: for a term that changes
+    with the treatment write \code{ifelse(arm == "drug", x, 0)}.
   }
   \item{parametric}{
     The right-hand-side of a formula (e.g. \code{x1 + x2 + (1 | g) ...}) giving the
