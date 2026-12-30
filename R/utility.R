@@ -732,6 +732,18 @@ addDimsToSubset <- function(e) {
   result
 }
 
+## The draws 'x' at 'rows', which are the last margin of draws, and the only one
+## of a vector
+onRows <- function(x, rows) {
+  if (is.null(dim(x))) {
+    x[rows]
+  } else if (length(dim(x)) > 2L) {
+    x[,, rows, drop = FALSE]
+  } else {
+    x[, rows, drop = FALSE]
+  }
+}
+
 ## dbarts >= 1.0-0 keeps a leading n.chains margin from extract()/predict()
 ## even when n.chains == 1 (chain x samples for a scalar draw, chain x
 ## samples x obs for a per-observation one); older dbarts dropped that

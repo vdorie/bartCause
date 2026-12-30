@@ -166,21 +166,7 @@ test_that("a BART propensity model refuses a family that is not probit or logist
 
 test_that("the glmer propensity model refuses a family that is not binomial and reads the others", {
   skip_if_not_installed("lme4")
-  trtData <- formData
-  trtData$g <- factor(rep(letters[1:4], length.out = nrow(trtData)))
-  formData$g <- trtData$g
-  expect_error(
-    bartCause:::getGLMTreatmentFit(
-      y,
-      z,
-      x1 + x2,
-      data = trtData,
-      group.by = g,
-      family = gaussian()
-    ),
-    binaryHint,
-    fixed = TRUE
-  )
+  formData$g <- factor(rep(letters[1:4], length.out = nrow(formData)))
   expect_error(
     fit(
       method.trt = "glm",
@@ -191,16 +177,14 @@ test_that("the glmer propensity model refuses a family that is not binomial and 
     binaryHint,
     fixed = TRUE
   )
-  grouped <- suppressMessages(bartCause:::getGLMTreatmentFit(
-    y,
-    z,
-    x1 + x2,
-    data = trtData,
-    group.by = g,
-    family = binomial("probit")
+  grouped <- suppressMessages(fit(
+    method.trt = "glm",
+    group.by = quote(g),
+    args.trt = quote(list(family = binomial("probit"))),
+    seed = 3L
   ))
-  expect_true(inherits(grouped$fit, "glmerMod"))
-  expect_identical(grouped$fit@call[["family"]], quote(binomial("probit")))
+  expect_true(inherits(grouped$fit.trt, "glmerMod"))
+  expect_identical(grouped$fit.trt@call[["family"]], quote(binomial("probit")))
 })
 
 test_that("a treatment that is not binary is refused as it was, whatever the family", {

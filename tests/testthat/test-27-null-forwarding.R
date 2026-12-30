@@ -26,70 +26,55 @@ s4bResponse <- function(...) {
   )
 }
 
+## the call has what groupedFit is given as it is written
+groupedFit <- function(...) {
+  call <- quote(bartc(
+    y,
+    z,
+    x,
+    data = testData,
+    group.by = g,
+    verbose = FALSE,
+    chains = 1L,
+    iter = 16L,
+    warmup = 8L,
+    bart_args = list(n.trees = 7L)
+  ))
+  given <- as.list(substitute(list(...)))[-1L]
+  suppressWarnings(eval(as.call(c(as.list(call), given))))
+}
+
 test_that("a NULL prior reaches stan4bart's response fit as a flat prior", {
   skip_if_not_installed("stan4bart")
   ## stan4bart takes prior as an argument from 0.0-14 (stan_args before)
   skip_if_not("prior" %in% names(formals(stan4bart::stan4bart)))
 
   set.seed(22)
-  res <- bartCause:::getBartResponseFit(
-    y,
-    z,
-    x,
-    data = testData,
-    estimand = "ate",
-    group.by = g,
-    commonSup.rule = "none",
-    commonSup.cut = NA,
-    chains = 1L,
-    iter = 16L,
-    warmup = 8L,
-    bart_args = list(n.trees = 7L),
+  res <- groupedFit(
+    method.trt = "none",
     prior = NULL
   )
-  expect_true("prior" %in% names(res$fit$call))
-  expect_null(res$fit$call$prior)
+  expect_true("prior" %in% names(res$fit.rsp$call))
+  expect_null(res$fit.rsp$call$prior)
   expect_equal(res$mu.hat.obs, s4bResponse(prior = NULL))
 
   set.seed(22)
-  res <- bartCause:::getBartResponseFit(
-    y,
-    z,
-    x,
-    data = testData,
-    estimand = "ate",
-    group.by = g,
-    commonSup.rule = "none",
-    commonSup.cut = NA,
-    chains = 1L,
-    iter = 16L,
-    warmup = 8L,
-    bart_args = list(n.trees = 7L),
+  res <- groupedFit(
+    method.trt = "none",
     prior = normal(0, 1)
   )
-  expect_equal(res$fit$call$prior, quote(normal(0, 1)))
+  expect_equal(res$fit.rsp$call$prior, quote(normal(0, 1)))
   expect_equal(res$mu.hat.obs, s4bResponse(prior = normal(0, 1)))
 
   # the other prior argument, and an argument that follows a NULL one
   set.seed(22)
-  res <- bartCause:::getBartResponseFit(
-    y,
-    z,
-    x,
-    data = testData,
-    estimand = "ate",
-    group.by = g,
-    commonSup.rule = "none",
-    commonSup.cut = NA,
-    chains = 1L,
-    iter = 16L,
-    warmup = 8L,
-    bart_args = list(n.trees = 7L),
+  res <- groupedFit(
+    method.trt = "none",
     prior_aux = NULL,
     QR = FALSE
   )
-  expect_true("prior_aux" %in% names(res$fit$call))
-  expect_false(isTRUE(res$fit$call$QR))
+  expect_true("prior_aux" %in% names(res$fit.rsp$call))
+  expect_false(isTRUE(res$fit.rsp$call$QR))
   expect_equal(res$mu.hat.obs, s4bResponse(prior_aux = NULL, QR = FALSE))
 })
 
@@ -113,20 +98,10 @@ test_that("a NULL prior reaches stan4bart's treatment fit", {
     apply(dbarts::extract(fit, combine_chains = FALSE), 1L, mean)
   }
   set.seed(22)
-  res <- bartCause:::getBartTreatmentFit(
-    y,
-    z,
-    x,
-    data = testData,
-    chains = 1L,
-    iter = 16L,
-    warmup = 8L,
-    bart_args = list(n.trees = 7L),
-    group.by = g,
-    use.ranef = TRUE,
+  res <- groupedFit(
     prior = NULL
   )
-  expect_true("prior" %in% names(res$fit$call))
+  expect_true("prior" %in% names(res$fit.trt$call))
   expect_equal(res$p.score, s4bTreatment(prior = NULL))
 })
 
@@ -176,62 +151,25 @@ test_that("bartc passes a NULL prior from its dots and from args.rsp and args.tr
 })
 
 test_that("an argument written NULL that a dbarts or glm fit leaves out is left out", {
-  args <- list(
-    data = testData,
-    n.chains = 1L,
-    n.threads = 1L,
-    n.burn = 3L,
-    n.samples = 13L,
-    n.trees = 7L
-  )
-
-  set.seed(22)
-  base <- do.call(
-    bartCause:::getBartTreatmentFit,
-    c(list(quote(y), quote(z), quote(x)), args)
-  )
-  set.seed(22)
-  res <- do.call(
-    bartCause:::getBartTreatmentFit,
-    c(list(quote(y), quote(z), quote(x)), args, list(monotone = NULL))
-  )
-  expect_equal(res$p.score, base$p.score)
-
-  set.seed(22)
-  base <- do.call(
-    bartCause:::getBartResponseFit,
-    c(
-      list(quote(y), quote(z), quote(x)),
-      args,
-      list(
-        estimand = "ate",
-        group.by = NULL,
-        commonSup.rule = "none",
-        commonSup.cut = NA
-      )
+  glmFit <- function(...) {
+    bartc(
+      y,
+      z,
+      x,
+      data = testData,
+      method.trt = "glm",
+      verbose = FALSE,
+      n.chains = 1L,
+      n.threads = 1L,
+      n.burn = 1L,
+      n.samples = 2L,
+      n.trees = 2L,
+      ...
     )
-  )
-  set.seed(22)
-  res <- do.call(
-    bartCause:::getBartResponseFit,
-    c(
-      list(quote(y), quote(z), quote(x)),
-      args,
-      list(
-        estimand = "ate",
-        group.by = NULL,
-        commonSup.rule = "none",
-        commonSup.cut = NA,
-        monotone = NULL
-      )
-    )
-  )
-  expect_equal(res$mu.hat.obs, base$mu.hat.obs)
-
-  res <- bartCause:::getGLMTreatmentFit(y, z, x, data = testData, start = NULL)
+  }
   expect_equal(
-    res$p.score,
-    bartCause:::getGLMTreatmentFit(y, z, x, data = testData)$p.score
+    glmFit(args.trt = list(start = NULL))$p.score,
+    glmFit()$p.score
   )
 
   set.seed(22)

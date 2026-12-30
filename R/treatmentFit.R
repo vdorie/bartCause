@@ -5,18 +5,13 @@ glmTreatmentUsesLmer <- function(matchedCall, use.ranef) {
       hasBarTerm(matchedCall[["parametric"]]))
 }
 
-## the arguments a glm propensity model reads: its own fit function's, and the
-## ones the fitter that builds the call takes
+## the arguments a glm propensity model reads: its own fit function's, and those
+## that say what the model is
 glmTreatmentArguments <- function(matchedCall, use.ranef) {
-  fn <- if (
-    glmTreatmentUsesLmer(matchedCall, use.ranef) &&
-      requireNamespace("lme4", quietly = TRUE)
-  ) {
-    lme4::glmer
-  } else {
-    stats::glm
-  }
-  setdiff(c(names(formals(fn)), names(formals(getGLMTreatmentFit))), "...")
+  usesLmer <- glmTreatmentUsesLmer(matchedCall, use.ranef) &&
+    requireNamespace("lme4", quietly = TRUE)
+  fn <- if (usesLmer) lme4::glmer else stats::glm
+  setdiff(c(names(formals(fn)), modelArguments), "...")
 }
 
 ## the arguments a BART propensity model reads, written in a call to bartc
@@ -25,129 +20,66 @@ bartTreatmentArguments <- function() {
     c(
       names(formals(dbarts::bart)),
       names(formals(dbarts::dbartsControl)),
-      names(formals(getBartTreatmentFit))
+      modelArguments,
+      "crossvalidate"
     ),
     "..."
   )
 }
 
-getGLMTreatmentFit <- function(
-  response,
-  treatment,
-  confounders,
-  parametric,
-  data,
-  subset,
-  weights,
-  group.by = NULL,
-  use.ranef = TRUE,
-  ...
-) {
-  treatmentIsMissing <- missing(treatment)
-  confoundersAreMissing <- missing(confounders)
-  dataAreMissing <- missing(data)
-
-  matchedCall <- match.call()
-  callingEnv <- parent.frame(1L)
-
-  if (treatmentIsMissing) {
-    stop("'treatment' variable must be specified")
+## The propensity model of bartc by 'method', "glm" or "bart", of 'call', which has
+## its arguments as expressions of 'env': the 'fit', each row's 'p.score' and, for
+## BART, their draws, 'samples'
+fitPropensity <- function(method, call, env, offset = NULL) {
+  if (method == "bart" && !is.null(call[["weights"]])) {
+    ## a probit has no weighted form; the weights carry the design into the
+    ## estimators of the treatment effect
+    call[["weights"]] <- NULL
+    message(
+      "propensity score model is fit unweighted: BART's probit has no weighted form"
+    )
   }
-  if (confoundersAreMissing) {
-    stop("'confounders' variable must be specified")
+  model <- readModel(call, env, isOutcome = FALSE, offset = offset)
+  if (method == "bart" && isSemiparametric(model)) {
+    model <- stan4bartModel(model)
   }
+  fitModel <- if (method == "glm") fitPropensityGLM else fitPropensityBART
+  result <- fitModel(model, call, env)
+  if (!is.null(model$group)) {
+    result$groupName <- as.character(model$group)
+  }
+  result
+}
 
-  useLmer <- glmTreatmentUsesLmer(matchedCall, use.ranef)
-
-  if (!useLmer) {
-    fn <- quote(stats::glm)
-  } else {
-    if (requireNamespace("lme4", quietly = TRUE) == FALSE) {
+fitPropensityGLM <- function(model, call, env) {
+  fn <- quote(stats::glm)
+  if (glmTreatmentUsesLmer(call, model$isRandom)) {
+    if (!requireNamespace("lme4", quietly = TRUE)) {
       stop(
         "random effect model for glm treatment requires lme4 package to be available"
       )
     }
     fn <- quote(lme4::glmer)
   }
-
-  glmCall <- evalEnv <- NULL
-  if (!dataAreMissing && is.data.frame(data)) {
-    evalEnv <- NULL
-    dataCall <- addCallArgument(
-      redirectCall(matchedCall, quoteInNamespace(getTreatmentDataCall)),
-      "fn",
-      fn
-    )
-    dataCall <- addCallDefaults(
-      dataCall,
-      eval(quoteInNamespace(getGLMTreatmentFit))
-    )
-    ## a glm or glmer formula takes every term as it is, with no bart() term
-    dataCall[["use.lmer"]] <- TRUE
-
-    grouped <- resolveGroupColumn(
-      matchedCall,
-      dataCall,
-      data,
-      callingEnv,
-      use.ranef
-    )
-    dataCall <- grouped$call
-
-    massign[glmCall, evalEnv] <- eval(dataCall, envir = grouped$env)
-
-    if (!identical(grouped$env, callingEnv)) {
-      evalEnv <- grouped$env
-    }
-  } else {
-    df <- NULL
-    literalCall <- addCallArgument(
-      redirectCall(matchedCall, quoteInNamespace(getTreatmentLiteralCall)),
-      "fn",
-      fn
-    )
-    literalCall <- addCallDefaults(
-      literalCall,
-      eval(quoteInNamespace(getGLMTreatmentFit))
-    )
-
-    dataEnv <- if (dataAreMissing) {
-      callingEnv
-    } else {
-      list2env(data, parent = callingEnv)
-    }
-    literalCall[["use.lmer"]] <- TRUE
-
-    massign[glmCall, df] <- eval(literalCall, envir = dataEnv)
-
-    evalEnv <- new.env(parent = callingEnv)
-    evalEnv[["df"]] <- df
-    if (!is.null(matchedCall[["offset"]])) {
-      ## the fit reads its offset where its formula was written
-      environment(glmCall[[2L]]) <- evalEnv
-    }
-  }
-
-  extraArgs <- matchedCall[
-    names(matchedCall) %not_in% names(glmCall) | names(matchedCall) == ""
-  ]
-
-  glmCall <- addCallArguments(glmCall, extraArgs)
+  glmCall <- withSettings(
+    modelCall(model, fn),
+    call,
+    names(formals(eval(fn)))
+  )
   shownFamily <- NULL
   if (is.null(glmCall[["family"]])) {
     glmCall[["family"]] <- quote(stats::binomial)
   } else {
-    read <- readGLMFamily(glmCall[["family"]], evalEnv)
+    read <- readGLMFamily(glmCall[["family"]], env)
     glmCall[["family"]] <- read$fit
     shownFamily <- read$shown
   }
-
-  refuseMissingInGLMFrame(glmCall, evalEnv)
+  refuseMissingForGLM(model)
 
   ## weights that are not counts are a binomial glm's pseudo-likelihood, as a
   ## survey's are, and glm's complaint of non-integer successes does not apply
-  glmFit <- withCallingHandlers(
-    eval(glmCall, envir = evalEnv),
+  fit <- withCallingHandlers(
+    eval(glmCall, model$env),
     warning = function(w) {
       if (
         !is.null(glmCall[["weights"]]) &&
@@ -157,28 +89,17 @@ getGLMTreatmentFit <- function(
       }
     }
   )
-
-  if (!is.null(glmCall[["data"]])) {
-    glmFit <- withNewRowsRead(glmFit, eval(glmCall[["data"]], evalEnv))
-  }
-
+  fit <- withNewRowsRead(fit, model$data)
   ## the fit's call reads as the user wrote the family, where it was not
   ## translated
   if (!is.null(shownFamily)) {
-    if (isS4(glmFit)) {
-      glmFit@call[["family"]] <- shownFamily
+    if (isS4(fit)) {
+      fit@call[["family"]] <- shownFamily
     } else {
-      glmFit$call[["family"]] <- shownFamily
+      fit$call[["family"]] <- shownFamily
     }
   }
-
-  list(
-    fit = glmFit,
-    p.score = fitted(glmFit),
-    samples = NULL,
-    groupColumns = NULL,
-    groupName = if (!is.null(matchedCall[["group.by"]])) groupName(glmCall)
-  )
+  list(fit = fit, p.score = fitted(fit))
 }
 
 ## A glm or glmer 'fit' to 'data' whose predict evaluates its terms on new rows
@@ -414,44 +335,20 @@ readGLMFamily <- function(family, evalEnv, shown = family) {
 
 ## glm and glmer leave out a row with a missing value and score the rest, so
 ## the scores would not line up with the rows; the variables are named before
-## the fit. The model frame is read as the fit's, evaluated where the fit is,
-## a random-effect term by its variables; a row a missing value in 'subset'
-## drops is dropped, as the fit's frame drops it.
-refuseMissingInGLMFrame <- function(glmCall, evalEnv) {
-  fitEnv <- parent.frame()
+## the fit, a random-effect term by its own.
+refuseMissingForGLM <- function(model) {
+  formula <- modelFormula(model)
+  formula[[3L]] <- withoutBars(formula[[3L]])
   ## a frame that cannot be read is the fit's to report
   frame <- tryCatch(
-    {
-      formula <- glmCall[[2L]]
-      formula[[3L]] <- withoutBars(formula[[3L]])
-      mfCall <- quote(stats::model.frame(
-        formula = formula,
-        na.action = stats::na.pass
-      ))
-      mfCall$formula <- formula
-      if (!is.null(glmCall[["data"]])) {
-        mfCall$data <- glmCall[["data"]]
-      }
-      frame <- eval(mfCall, envir = evalEnv, enclos = fitEnv)
-      terms <- as.list(attr(attr(frame, "terms"), "variables"))[-1L]
-      if (!is.null(glmCall[["subset"]])) {
-        data <- if (!is.null(glmCall[["data"]])) {
-          eval(glmCall[["data"]], envir = evalEnv, enclos = fitEnv)
-        }
-        subset <- eval(glmCall[["subset"]], data, environment(formula))
-        frame <- frame[
-          normalizeBCFSubset(subset, nrow(frame), rownames(frame)),
-          ,
-          drop = FALSE
-        ]
-      }
-      frame
-    },
+    stats::model.frame(formula, model$data, na.action = stats::na.pass),
     error = function(e) NULL
   )
   if (is.null(frame)) {
     return(invisible(NULL))
   }
+  terms <- as.list(attr(attr(frame, "terms"), "variables"))[-1L]
+  frame <- frame[model$rows, , drop = FALSE]
   incomplete <- !stats::complete.cases(frame)
   if (!any(incomplete)) {
     return(invisible(NULL))
@@ -470,253 +367,71 @@ refuseMissingInGLMFrame <- function(glmCall, evalEnv) {
   )
 }
 
-getBartTreatmentFit <- function(
-  response,
-  treatment,
-  confounders,
-  parametric,
-  data,
-  subset,
-  weights,
-  group.by = NULL,
-  use.ranef = TRUE,
-  crossvalidate = FALSE,
-  ...
-) {
-  treatmentIsMissing <- missing(treatment)
-  confoundersAreMissing <- missing(confounders)
-  dataAreMissing <- missing(data)
-
-  matchedCall <- match.call()
-  callingEnv <- parent.frame(1L)
-
-  if (treatmentIsMissing) {
-    stop("'treatment' variable must be specified")
-  }
-  if (confoundersAreMissing) {
-    stop("'confounders' variable must be specified")
+## A propensity model by BART: by stan4bart, the only sampler that fits one, where
+## the model is semiparametric. The family is a probit unless args.trt gives one.
+fitPropensityBART <- function(model, call, env) {
+  byStan4bart <- isSemiparametric(model)
+  crossvalidate <- getDotsArgument(call, "crossvalidate", env, FALSE)
+  if (crossvalidate && byStan4bart) {
+    refuseCrossvalidation()
   }
 
-  ## a parametric equation or a modeled group intercept both make the propensity
-  ## model semiparametric, and stan4bart is the only sampler that fits one; its
-  ## binary family is probit, matching the dbarts binary route
-  bartMethod <- "bart"
-  fn <- quote(dbarts::bart)
-  if (
-    !is.null(matchedCall[["parametric"]]) ||
-      (!is.null(matchedCall[["group.by"]]) && use.ranef)
-  ) {
-    requireStan4bart()
-    fn <- quote(stan4bart::stan4bart)
-    bartMethod <- "stan4bart"
-  }
-
-  if (crossvalidate && bartMethod %not_in% "bart") {
-    stop(
-      "crossvalidation not yet supported for varying intercept or semiparametric BART models"
-    )
-  }
-
-  bartCall <- NULL
-  if (!dataAreMissing && is.data.frame(data)) {
-    dataCall <- addCallArgument(
-      redirectCall(matchedCall, quoteInNamespace(getTreatmentDataCall)),
-      "fn",
-      fn
-    )
-    dataCall <- addCallDefaults(
-      dataCall,
-      eval(quoteInNamespace(getBartTreatmentFit))
-    )
-    dataCall[["use.lmer"]] <- FALSE
-
-    grouped <- resolveGroupColumn(
-      matchedCall,
-      dataCall,
-      data,
-      callingEnv,
-      use.ranef
-    )
-    dataCall <- grouped$call
-
-    massign[bartCall, evalEnv] <- eval(dataCall, envir = grouped$env)
-
-    if (!identical(grouped$env, callingEnv)) {
-      evalEnv <- grouped$env
-    }
-  } else {
-    df <- NULL
-    literalCall <- addCallArgument(
-      redirectCall(matchedCall, quoteInNamespace(getTreatmentLiteralCall)),
-      "fn",
-      fn
-    )
-    literalCall <- addCallDefaults(
-      literalCall,
-      eval(quoteInNamespace(getBartTreatmentFit))
-    )
-    literalCall[["use.lmer"]] <- FALSE
-
-    dataEnv <- if (dataAreMissing) {
-      callingEnv
-    } else {
-      list2env(data, parent = callingEnv)
-    }
-
-    massign[bartCall, df] <- eval(literalCall, envir = dataEnv)
-
-    evalEnv <- new.env(parent = callingEnv)
-    evalEnv[["df"]] <- df
-    if (!is.null(matchedCall[["offset"]])) {
-      ## the fit reads its offset where its formula was written
-      environment(bartCall[[2L]]) <- evalEnv
-    }
-  }
-  extraArgs <- matchedCall[
-    names(matchedCall) %not_in% names(bartCall) | names(matchedCall) == ""
-  ]
-
-  ## the treatment is binary, so its model's family must be
   ## a function or a call that is not a name dbarts reads is evaluated here once,
   ## its value checked and given to the fit, and the expression put back in the
   ## fit's call afterward
   shownFamily <- NULL
-  ## the treatment has two values, where a two-category ordinal model is the
-  ## probit one; stan4bart reads no "ordinal" and is handed it written out
-  if (
-    !is.null(extraArgs[["family"]]) &&
-      identical(
-        bartTreatmentFamilyName(extraArgs[["family"]], callingEnv),
-        "ordinal"
-      )
-  ) {
-    extraArgs[["family"]] <- if (bartMethod %in% "stan4bart") {
-      quote(binomial("probit"))
-    } else {
-      "probit"
+  family <- call[["family"]]
+  if (!is.null(family)) {
+    ## a two-category ordinal model is the probit one, which stan4bart, having no
+    ## "ordinal", is handed written out
+    if (identical(bartTreatmentFamilyName(family, env), "ordinal")) {
+      family <- if (byStan4bart) quote(binomial("probit")) else "probit"
     }
-  }
-  if (!is.null(extraArgs[["family"]])) {
-    read <- readBartFamily(extraArgs[["family"]], callingEnv)
-    if (!is.null(read$shown)) {
-      extraArgs[["family"]] <- read$value
-      shownFamily <- read$shown
-    }
+    read <- readBartFamily(family, env)
+    call[["family"]] <- read$value
+    shownFamily <- read$shown
   }
 
-  bartCall$verbose <- if (bartMethod %in% "stan4bart") -1L else FALSE
-
-  ## the dbarts fit takes the spellings of 1.0-0; a retired one is rewritten,
-  ## and an argument it has no place for is said so rather than dropped. A
-  ## propensity model is binary, so sigdf and sigquant have nothing to prior.
-  notUsed <- character()
-  if (bartMethod %in% "bart") {
-    translated <- translateRetiredBartArguments(extraArgs, binary = TRUE)
-    extraArgs <- translated$call
+  if (byStan4bart) {
+    fit <- withCutsRefused(
+      fitStan4bart(model, call, env),
+      !is.null(model$group)
+    )
+  } else {
+    given <- withBartSettings(
+      modelCall(model, quote(dbarts::bart)),
+      call,
+      binary = TRUE,
+      names(formals(dbarts::bart))
+    )
     ## bartc's '...' reaches the response and the propensity fits alike, and the
     ## response's sigdf and sigquant are not the propensity model's to report
-    notUsed <- translated$notUsed[
-      names(translated$notUsed) %not_in% c("sigdf", "sigquant")
-    ]
-
-    extraNames <- names(extraArgs)
-    ## dbartsControl's arguments reach the sampler through bart's '...'
-    dropped <- extraNames[-1L][
-      extraNames[-1L] != "" &
-        extraNames[-1L] %not_in% names(formals(dbarts::bart)) &
-        extraNames[-1L] %not_in% names(formals(dbarts::dbartsControl)) &
-        extraNames[-1L] %not_in%
-          c(names(formals(getBartTreatmentFit)), responseMethodArguments())
-    ]
-    notUsed[dropped] <- "not an argument of dbarts::bart or dbartsControl"
-    warnArgumentsNotUsed(notUsed)
-  }
-  bartCall <- addCallArguments(bartCall, extraArgs)
-
-  if (bartMethod %in% "stan4bart") {
-    bartCall <- addStan4BartSamplingArguments(
-      bartCall,
-      matchedCall,
-      callingEnv,
-      ownFormals = c(
-        names(formals(getBartTreatmentFit)),
-        responseMethodArguments()
+    warnArgumentsNotUsed(given$notUsed[
+      names(given$notUsed) %not_in% c("sigdf", "sigquant")
+    ])
+    fit <- withCutsRefused(
+      eval(
+        if (crossvalidate) {
+          optimizeBARTCall(given$call, model$env)
+        } else {
+          given$call
+        },
+        model$env
       ),
-      residualScale = FALSE
-    )
-    bartCall <- withTreeSettings(bartCall, matchedCall, callingEnv)
-  } else if (is.null(bartCall[["n.chains"]])) {
-    bartCall[["n.chains"]] <- 10L
-  }
-
-  ## a propensity model has no counterfactual surface, so the treatment name the
-  ## redirect carries over is dropped rather than fit as a test set
-  if (bartMethod %in% "stan4bart") {
-    bartCall[["treatment"]] <- NULL
-  }
-
-  ## the treatment is binary, so a BART-backed propensity model is a probit
-  ## unless args.trt gives it another family, and dbarts refuses a weighted
-  ## probit (no tractable latent form) whether it is reached directly or
-  ## through stan4bart; the weights carry the design information in the treatment-effect estimators (p.weights, tmle).
-  if (
-    bartMethod %in% c("bart", "stan4bart") && !is.null(bartCall[["weights"]])
-  ) {
-    bartCall[["weights"]] <- NULL
-    message(
-      "propensity score model is fit unweighted: BART's probit has no weighted form"
+      !is.null(model$group)
     )
   }
-
-  if (crossvalidate) {
-    bartCall <- withCutsRefused(
-      optimizeBARTCall(bartCall, evalEnv),
-      !is.null(matchedCall[["group.by"]])
-    )
+  if (!is.null(shownFamily) && !is.null(fit[["call"]])) {
+    fit[["call"]][["family"]] <- shownFamily
   }
-
-  ## a row missing its group is fit at a group of its own, its treatment, the
-  ## model's response, informing that group's effect
-  groupColumns <- NULL
-  if (bartMethod %in% "stan4bart") {
-    withOutcome <- withOutcomeAsColumn(bartCall, evalEnv)
-    own <- withOwnGroups(withOutcome$call, withOutcome$env)
-    bartCall <- own$call
-    evalEnv <- own$env
-    groupColumns <- own$columns
-  }
-
-  bartFit <- withSecondInterceptRefused(
-    withCutsRefused(
-      eval(bartCall, envir = evalEnv),
-      !is.null(matchedCall[["group.by"]])
-    ),
-    if (use.ranef && !is.null(matchedCall[["group.by"]])) groupName(bartCall)
+  samples <- treatmentDraws(
+    fit,
+    getDotsArgument(call, "combineChains", env, FALSE)
   )
-  if (!is.null(shownFamily) && !is.null(bartFit[["call"]])) {
-    bartFit[["call"]][["family"]] <- shownFamily
-  }
-  combineChains <- getDotsArgument(
-    matchedCall,
-    "combineChains",
-    callingEnv,
-    FALSE
+  list(
+    fit = fit,
+    p.score = apply(samples, length(dim(samples)), mean),
+    samples = samples,
+    groupColumns = model$groupColumns
   )
-
-  samples <- treatmentDraws(bartFit, combineChains)
-
-  result <-
-    list(
-      fit = bartFit,
-      p.score = apply(samples, length(dim(samples)), mean),
-      samples = samples,
-      groupColumns = groupColumns,
-      groupName = if (!is.null(matchedCall[["group.by"]])) groupName(bartCall)
-    )
-
-  if (crossvalidate) {
-    result[["k"]] <- bartCall[["k"]]
-  }
-
-  result
 }

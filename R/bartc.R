@@ -574,12 +574,12 @@ bartc <- function(
   ## fit and the group-level estimands all see the same levels; the call keeps
   ## the user's expression, which is what the model formulas name
   group.by <- if (!is.null(matchedCall[["group.by"]])) {
-    eval(
-      redirectCall(matchedCall, quoteInNamespace(getGroupBy)),
-      envir = callingEnv
+    getGroupBy(
+      matchedCall[["group.by"]],
+      eval(matchedCall[["data"]], callingEnv),
+      callingEnv,
+      matchedCall[["subset"]]
     )
-  } else {
-    NULL
   }
 
   ## the treatment is checked over the rows subset keeps, on every route: the
@@ -682,12 +682,14 @@ bartc <- function(
     if (method.trt == "none") {
       reportUnusedArgsTrt("method.trt = \"none\" fits no propensity model")
     }
-    treatmentCall <- switch(
-      method.trt,
-      glm = redirectCall(matchedCall, quoteInNamespace(getGLMTreatmentFit)),
-      bart = redirectCall(matchedCall, quoteInNamespace(getBartTreatmentFit)),
-      none = NULL
-    )
+    treatmentCall <- if (method.trt != "none") {
+      ## what bartc has beside the model's arguments is the outcome's
+      matchedCall[
+        names(matchedCall) %in%
+          c("", modelArguments, "crossvalidate") |
+          names(matchedCall) %not_in% names(formals(bartc))
+      ]
+    }
 
     trtEnv <- callingEnv
     if (!is.null(treatmentCall)) {
@@ -814,21 +816,20 @@ bartc <- function(
         treatmentCall$seed <- sample.int(.Machine$integer.max, 1L)
       }
       offsets$trt <- offsetOf("trt", args.trt)
-      trtEnv <- new.env(parent = trtEnv)
-      treatmentCall <- withOffset(treatmentCall, offsets$trt, trtEnv)
 
       if (verbose) {
         cat("fitting treatment model via method '", method.trt, "'\n", sep = "")
       }
 
-      massign[
-        fit.trt,
-        p.score,
-        samples.p.score,
-        groupColumns.trt,
-        groupName.trt
-      ] <-
-        withBartcCall(eval(treatmentCall, envir = trtEnv), sysCall)
+      propensity <- withBartcCall(
+        fitPropensity(method.trt, treatmentCall, trtEnv, offsets$trt),
+        sysCall
+      )
+      fit.trt <- propensity$fit
+      p.score <- propensity$p.score
+      samples.p.score <- propensity$samples
+      groupColumns.trt <- propensity$groupColumns
+      groupName.trt <- propensity$groupName
     }
   } else {
     stop(
@@ -852,7 +853,8 @@ bartc <- function(
     }
     stop("p.scoreAsCovariate must be a single TRUE or FALSE", hint)
   }
-  if (method.rsp %in% c("p.weight", "tmle") && method.trt == "none") {
+  readsScores <- method.rsp %in% c("p.weight", "tmle")
+  if (readsScores && method.trt == "none") {
     stop(
       "response method '",
       method.rsp,
@@ -879,25 +881,12 @@ bartc <- function(
     warning("p.scoreAsCovariate == TRUE requires method.trt != 'none'")
   }
 
-  responseCall <- switch(
-    method.rsp,
-    bcf = redirectCall(matchedCall, quoteInNamespace(getBCFResponseFit)),
-    bart = redirectCall(matchedCall, quoteInNamespace(getBartResponseFit)),
-    p.weight = redirectCall(
-      matchedCall,
-      quoteInNamespace(getPWeightResponseFit)
-    ),
-    tmle = redirectCall(matchedCall, quoteInNamespace(getTMLEResponseFit))
-  )
-
-  argsToAdd <- names(matchedCall) %in%
-    names(formals(getBartResponseFit)) &
-    names(matchedCall) %not_in% names(responseCall)
-  if (any(argsToAdd)) {
-    for (argName in names(matchedCall)[argsToAdd]) {
-      responseCall[[argName]] <- matchedCall[[argName]]
-    }
-  }
+  responseCall <- matchedCall[
+    names(matchedCall) %in%
+      c("", modelArguments, outcomeArguments) |
+      names(matchedCall) %not_in% names(formals(bartc))
+  ]
+  responseCall$estimand <- estimand
 
   if (!is.null(matchedCall$commonSup.rule)) {
     if (is.null(matchedCall$commonSup.cut)) {
@@ -913,38 +902,11 @@ bartc <- function(
     responseCall$commonSup.cut <- NA_real_
   }
 
-  responseCall <- addCallDefaults(responseCall, bartCause::bartc)
-  if ("verbose" %in% names(responseCall)) {
-    responseCall[[which(names(responseCall) == "verbose")]] <- verbose
-  }
-
   ## the response fit takes weights.rsp, and is unweighted without it
   if (!is.null(matchedCall[["weights.rsp"]])) {
     responseCall[["weights"]] <- matchedCall[["weights.rsp"]]
   } else if (!is.null(responseCall[["weights"]])) {
     responseCall[["weights"]] <- NULL
-  }
-
-  ## what is bound here is seen before the variables of the caller's that the
-  ## response fit reads, so it goes by names that no caller writes
-  evalEnv <- new.env(parent = callingEnv)
-  ## the propensity-weighted estimators average with the population weights,
-  ## handed over on the rows modeled
-  if (method.rsp %in% c("tmle", "p.weight") && !is.null(popWeights)) {
-    evalEnv$.bartc.pop.weights <- popWeights$value
-    responseCall$pop.weights <- quote(.bartc.pop.weights)
-  }
-  if (
-    (p.scoreAsCovariate || method.rsp %in% c("tmle", "p.weight")) &&
-      !is.null(p.score)
-  ) {
-    evalEnv$.bartc.p.score <- p.score
-    responseCall$p.score <- quote(.bartc.p.score)
-
-    if ("samples.p.score" %in% names(formals(eval(responseCall[[1L]])))) {
-      evalEnv$.bartc.samples.p.score <- samples.p.score
-      responseCall$samples.p.score <- quote(.bartc.samples.p.score)
-    }
   }
 
   if (hasArgsList(matchedCall[["args.rsp"]], args.rsp)) {
@@ -955,18 +917,13 @@ bartc <- function(
       "args.rsp"
     ))
   }
-  responseCall <- withDot(responseCall, evalEnv)
+  responseCall <- withDot(responseCall, callingEnv)
   ## an args.rsp weights of NULL gives nothing: the response fit's weights are weights.rsp's
   if ("weights" %in% argsRspNames) {
     responseCall[["weights"]] <- NULL
     if (!is.null(matchedCall[["weights.rsp"]])) {
       responseCall[["weights"]] <- matchedCall[["weights.rsp"]]
     }
-  }
-  responseCall <- withOffset(responseCall, offsets$rsp, evalEnv, TRUE)
-  if (length(treated$other) > 0L) {
-    evalEnv$.bartc.columns.other <- treated$other
-    responseCall[["columns.other"]] <- quote(.bartc.columns.other)
   }
   ## stan4bart reads the family as written and follows the response without
   ## one, which is what "auto" says
@@ -980,7 +937,7 @@ bartc <- function(
     responseCall[["family"]] <- NULL
   }
   responseCall <- dropRngSeed(responseCall)
-  responseCall <- withoutNaAction(responseCall, evalEnv)
+  responseCall <- withoutNaAction(responseCall, callingEnv)
   ## a value written in the call that a list takes the place of in the response
   ## fit reaches no fit where the propensity fit does not read it either: a glm
   ## fit, which reads only glm's arguments, or a BART fit whose own list names it
@@ -1076,9 +1033,29 @@ bartc <- function(
     cat("fitting response model via method '", method.rsp, "'\n", sep = "")
   }
 
-  fit <- data <- mu.hat.obs <- name.trt <- name.p.score <- trt <- sd.obs <-
-    sd.cf <- commonSup.sub <- missingRows <- newGroup <- groupColumns <- groupName <- est <- fitPars <- NULL
-  assignAll(withBartcCall(eval(responseCall, envir = evalEnv), sysCall))
+  outcome <- withBartcCall(
+    fitOutcome(
+      method.rsp,
+      responseCall,
+      callingEnv,
+      if (p.scoreAsCovariate || readsScores) p.score,
+      offsets$rsp,
+      treated$other
+    ),
+    sysCall
+  )
+  if (readsScores) {
+    outcome[c("est", "fitPars")] <- adjustedEstimates(
+      method.rsp,
+      outcome,
+      responseCall,
+      callingEnv,
+      scoresToAdjustBy(p.score, samples.p.score, method.trt),
+      popWeights$value,
+      group.effects,
+      verbose
+    )
+  }
   ## each argument is named once for each reason, though both fits dropped it
   reports <- c(
     overridden[!duplicated(paste(names(overridden), overridden))],
@@ -1102,13 +1079,13 @@ bartc <- function(
   ## which no fit holds. combineChains records how the fits' draws were laid out.
   if (!is.null(popWeights)) {
     stopIfNoWeight(
-      popWeights$value[commonSup.sub],
-      trt[commonSup.sub],
+      popWeights$value[outcome$commonSup.sub],
+      outcome$trt[outcome$commonSup.sub],
       estimand
     )
   }
-  combineChains <- combineChainsRecord(mu.hat.obs, samples.p.score)
-  fit <- restoreGeneratedNames(fit, forwarded$generated)
+  combineChains <- combineChainsRecord(outcome$mu.hat.obs, samples.p.score)
+  fit <- restoreGeneratedNames(outcome$fit, forwarded$generated)
   fit.trt <- restoreGeneratedNames(fit.trt, forwarded$generated)
   if (inherits(fit.trt, "glm")) {
     ## a coefficient has the name of its term, as in a glm of the term itself
@@ -1120,7 +1097,7 @@ bartc <- function(
   }
   result <- namedList(
     fit.rsp = fit,
-    data.rsp = data,
+    data.rsp = outcome$data,
     fit.trt,
     p.score,
     method.rsp,
@@ -1128,15 +1105,15 @@ bartc <- function(
     estimand,
     commonSup.rule,
     commonSup.cut,
-    name.trt,
-    name.p.score,
-    trt,
-    sd.obs,
-    sd.cf,
-    commonSup.sub,
-    missingRows,
-    est,
-    fitPars,
+    name.trt = outcome$name.trt,
+    name.p.score = outcome$name.p.score,
+    trt = outcome$trt,
+    sd.obs = outcome$sd.obs,
+    sd.cf = outcome$sd.cf,
+    commonSup.sub = outcome$commonSup.sub,
+    missingRows = outcome$missingRows,
+    est = outcome$est,
+    fitPars = outcome$fitPars,
     weights = if (!is.null(popWeights)) popWeights$value else NULL,
     weights.rsp = if (!is.null(rspWeights)) rspWeights$value else NULL,
     combineChains,
@@ -1179,8 +1156,8 @@ bartc <- function(
   }
   ## the draws at a new group of the rows missing both a group stan4bart fits
   ## and a response, made once and kept (newGroupDraws)
-  if (!is.null(newGroup)) {
-    result[["newGroup.rsp"]] <- newGroup
+  if (!is.null(outcome$newGroup)) {
+    result[["newGroup.rsp"]] <- outcome$newGroup
   }
   ## what predict reads of the models' offsets
   if (length(offsets) > 0L) {
@@ -1188,7 +1165,7 @@ bartc <- function(
   }
   ## the copies of the grouping variables that the stan4bart fits' groups read,
   ## holding a group of its own for each row missing one (withOwnGroups)
-  groupColumns <- c(groupColumns, groupColumns.trt)
+  groupColumns <- c(outcome$groupColumns, groupColumns.trt)
   if (length(groupColumns) > 0L) {
     result[["groupColumns"]] <- groupColumns[!duplicated(names(groupColumns))]
   }
@@ -1220,13 +1197,13 @@ bartc <- function(
   ## the column that predict puts new rows' groups in, for each model but where it
   ## works them out at both treatments, and the models that it is a predictor of
   groupNames <- c(
-    rsp = if (!any(groupName %in% names(treated$read))) groupName,
+    rsp = setdiff(outcome$groupName, names(treated$read)),
     trt = groupName.trt
   )
   if (length(groupNames) > 0L) {
     result[["groupNames"]] <- groupNames
     isFixed <- c(
-      rsp = groupIsFixed(responseCall, responseCall, evalEnv),
+      rsp = groupIsFixed(responseCall, responseCall, callingEnv),
       trt = !is.null(groupName.trt) &&
         groupIsFixed(treatmentCall, treatmentCall, trtEnv)
     )
@@ -1246,8 +1223,8 @@ bartc <- function(
   ## guess only when a fit object does not carry one
   result$n.chains <- if (!is.null(fit[["n.chains"]])) {
     fit[["n.chains"]]
-  } else if (length(dim(mu.hat.obs)) > 2L) {
-    dim(mu.hat.obs)[1L]
+  } else if (length(dim(outcome$mu.hat.obs)) > 2L) {
+    dim(outcome$mu.hat.obs)[1L]
   } else {
     1L
   }

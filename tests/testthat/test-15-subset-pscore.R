@@ -1,9 +1,7 @@
 context("subset propensity score alignment")
 
-## Regression tests for: data = <data.frame>, subset = <...>, and a
-## p.score-producing method.trt. Before the fix, getResponseDataCall assigned
-## the subset-length score into the FULL-length data.frame column, which
-## errors when the lengths don't divide and silently recycles when they do.
+## data = <data.frame>, subset = <...>, and scores for the rows of subset alone,
+## which go to those rows of the data.
 
 test_that("a p.score-producing method.trt aligns to subset when lengths divide (bug1, silent)", {
   n <- 120L

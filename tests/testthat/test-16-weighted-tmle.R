@@ -224,7 +224,7 @@ test_that("weighted tmle stops before any model is fit when the tmle package is 
       getTMLEFunction(weighted, version = package_version("1.5.0"))
     },
     ## errors if the fit gets as far as the treatment model
-    getBartTreatmentFit = function(...) stop("the treatment model was fit"),
+    fitPropensity = function(...) stop("the treatment model was fit"),
     .package = "bartCause"
   )
   expect_error(

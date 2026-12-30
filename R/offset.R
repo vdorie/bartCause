@@ -694,23 +694,6 @@ columnsRead <- function(expr, columns) {
   )
 }
 
-## A fit's call given the values of an offset that resolveOffset returned, or
-## none, by names bound in 'env'. An outcome's fit takes both.
-withOffset <- function(call, offset, env, isOutcome = FALSE) {
-  if ("offset" %in% names(call)) {
-    call[["offset"]] <- NULL
-  }
-  if (!is.null(offset)) {
-    env$.bartc.offset <- offset$is
-    call[["offset"]] <- quote(.bartc.offset)
-    if (isOutcome) {
-      env$.bartc.offset.other <- offset$other
-      call[["offset.other"]] <- quote(.bartc.offset.other)
-    }
-  }
-  call
-}
-
 ## The offset of a response fit's test rows: those modeled, 'rows', at the
 ## treatment they did not get, then those of them with a missing response at the
 ## one they got. Of each part, where a hurdle fit's has parts.

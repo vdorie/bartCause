@@ -52,11 +52,6 @@ averageDifferences <- function(
   commonSup.sub,
   emptyIsNA = FALSE
 ) {
-  if (!is.character(estimand) || estimand[1L] %not_in% c("ate", "att", "atc")) {
-    stop("estimand must be one of 'ate', 'att', or 'atc'")
-  }
-  estimand <- estimand[1L]
-
   origDims <- dim(samples.indiv.diff)
   rows <- switch(
     estimand,
@@ -1453,13 +1448,6 @@ refit.bartcFit <- function(
   )
   commonSup.sub <- object$commonSup.sub
 
-  # nolint next: object_usage_linter. read by name inside with(object, ...) below
-  treatmentRows <- object$trt > 0
-  ## the estimators below run over every row, as in the response fits, the
-  ## response of a row out of the fit missing
-  # nolint next: object_usage_linter. read by name inside with(object, ...) below
-  y.rsp <- observedResponse(object)
-  ## not 'weights', which with(object, ...) below would shadow
   pop <- populationWeights(object)
 
   ## a fit made before the population weights were stored kept them for the
@@ -1480,287 +1468,41 @@ refit.bartcFit <- function(
     )
   }
 
-  group.effects <- if (!is.null(object[["group.effects"]])) {
-    object[["group.effects"]]
-  } else {
-    FALSE
+  indiv <- function(type) {
+    extractBartcFit(object, type, sample = "all", combineChains = FALSE)
   }
-  # nolint next: object_usage_linter. read by name inside with(object, ...) below
-  group.by <- if (!is.null(object[["group.by"]])) object[["group.by"]] else NULL
-
   if (object$method.rsp %in% c("bart", "bcf")) {
-    # nolint next: object_usage_linter. read by name inside with(object, ...) below
-    samples.indiv.diff <- extractBartcFit(
-      object,
-      "icate",
-      sample = "all",
-      combineChains = FALSE
+    object$est <- getEstimateSamples(
+      indiv("icate"),
+      object$trt > 0,
+      pop,
+      object$estimand,
+      object[["group.by"]],
+      isTRUE(object[["group.effects"]]),
+      commonSup.sub
     )
-
-    object$est <- with(
-      object,
-      getEstimateSamples(
-        samples.indiv.diff,
-        treatmentRows,
-        pop,
-        estimand,
-        group.by,
-        group.effects,
-        commonSup.sub
-      )
+  } else {
+    mu.0 <- indiv("mu.0")
+    mu.1 <- indiv("mu.1")
+    object$est <- estimatesByScore(
+      object$method.rsp,
+      object$fitPars,
+      ## as in the response fits, over every row, the response of a row out of
+      ## the fit missing
+      observedResponse(object),
+      object$trt,
+      mu.0,
+      mu.1,
+      scoresToAdjustBy(
+        object[["p.score"]],
+        object[["samples.p.score"]],
+        object$method.trt
+      ),
+      commonSup.sub,
+      pop,
+      object$estimand,
+      if (isTRUE(object[["group.effects"]])) object[["group.by"]]
     )
-  } else if (object$method.rsp == "p.weight") {
-    mu.hat.0 <- extractBartcFit(
-      object,
-      "mu.0",
-      sample = "all",
-      combineChains = FALSE
-    )
-    mu.hat.1 <- extractBartcFit(
-      object,
-      "mu.1",
-      sample = "all",
-      combineChains = FALSE
-    )
-    if (length(dim(mu.hat.0)) > 2L) {
-      mu.hat.0 <- aperm(mu.hat.0, c(3L, 1L, 2L))
-      mu.hat.1 <- aperm(mu.hat.1, c(3L, 1L, 2L))
-    } else {
-      mu.hat.0 <- t(mu.hat.0)
-      mu.hat.1 <- t(mu.hat.1)
-    }
-
-    ## NB: the local variable cannot be named 'p.score' -- object$p.score also
-    ## exists (the flat, posterior-averaged score), and with(object, ...) below
-    ## would have this local shadowed by that field, silently reusing the
-    ## averaged score for every posterior draw instead of the per-draw samples
-    samples.p.score <- object[["samples.p.score"]]
-    p.score.samples <- if (!is.null(samples.p.score)) {
-      samples.p.score
-    } else {
-      object$p.score
-    }
-    if (
-      !is.null(dim(p.score.samples)) &&
-        length(dim(p.score.samples)) < length(dim(mu.hat.0))
-    ) {
-      # chains were collapsed. The chain count is the fit's own record, as in
-      # bartc(); mu.hat.0's second extent agrees with it only while the
-      # response fit kept its chains apart, which a combineChains = TRUE fit
-      # does not
-      n.chains <- if (!is.null(object$n.chains)) {
-        object$n.chains
-      } else {
-        dim(mu.hat.0)[2L]
-      }
-      n.samples <- dim(mu.hat.0)[3L]
-      n.obs <- dim(mu.hat.0)[1L]
-      p.score.samples <- aperm(
-        array(p.score.samples, c(n.chains, n.obs, n.samples)),
-        c(3L, 1L, 2L)
-      )
-    } else {
-      if (!is.null(dim(p.score.samples))) {
-        p.score.samples <- if (length(dim(p.score.samples)) > 2L) {
-          aperm(p.score.samples, c(3L, 1L, 2L))
-        } else {
-          t(p.score.samples)
-        }
-      }
-    }
-
-    if (is.null(object$group.by) || !group.effects) {
-      if (any(object$commonSup.sub != TRUE)) {
-        addDimsToSubset(mu.hat.0 <- mu.hat.0[commonSup.sub, drop = FALSE])
-        addDimsToSubset(mu.hat.1 <- mu.hat.1[commonSup.sub, drop = FALSE])
-
-        p.score.samples <- addDimsToSubset(p.score.samples[
-          commonSup.sub,
-          drop = FALSE
-        ])
-
-        if (!is.null(pop)) pop <- pop[commonSup.sub]
-      }
-      stopIfNoWeight(pop, object$trt[object$commonSup.sub], object$estimand)
-
-      object$est <- with(
-        object,
-        getPWeightEstimates(
-          y.rsp[commonSup.sub],
-          trt[commonSup.sub],
-          pop,
-          estimand,
-          mu.hat.0,
-          mu.hat.1,
-          p.score.samples,
-          fitPars$yBounds,
-          fitPars$p.scoreBounds
-        )
-      )
-    } else {
-      object$est <- lapply(levels(object$group.by), function(level) {
-        levelRows <- object$group.by %in% level & object$commonSup.sub
-
-        addDimsToSubset(mu.hat.0 <- mu.hat.0[levelRows, drop = FALSE])
-        addDimsToSubset(mu.hat.1 <- mu.hat.1[levelRows, drop = FALSE])
-        addDimsToSubset(
-          p.score.samples <- p.score.samples[levelRows, drop = FALSE]
-        )
-
-        if (!is.null(pop)) {
-          pop <- pop[levelRows]
-        }
-        if (groupHasNoWeight(pop, object$trt[levelRows], object$estimand)) {
-          return(NULL)
-        }
-
-        with(
-          object,
-          getPWeightEstimates(
-            y.rsp[levelRows],
-            trt[levelRows],
-            pop,
-            estimand,
-            mu.hat.0,
-            mu.hat.1,
-            p.score.samples,
-            fitPars$yBounds,
-            fitPars$p.scoreBounds
-          )
-        )
-      })
-      object$est <- fillEmptyGroups(object$est)
-      names(object$est) <- levels(object$group.by)
-    }
-  } else if (object$method.rsp == "tmle") {
-    mu.hat.0 <- extractBartcFit(
-      object,
-      "mu.0",
-      sample = "all",
-      combineChains = FALSE
-    )
-    mu.hat.1 <- extractBartcFit(
-      object,
-      "mu.1",
-      sample = "all",
-      combineChains = FALSE
-    )
-    if (length(dim(mu.hat.0)) > 2L) {
-      mu.hat.0 <- aperm(mu.hat.0, c(3L, 1L, 2L))
-      mu.hat.1 <- aperm(mu.hat.1, c(3L, 1L, 2L))
-    } else {
-      mu.hat.0 <- t(mu.hat.0)
-      mu.hat.1 <- t(mu.hat.1)
-    }
-
-    ## see the p.weight branch above: keep this off the name 'p.score' so it
-    ## isn't shadowed by object$p.score inside with(object, ...) below
-    samples.p.score <- object[["samples.p.score"]]
-    p.score.samples <- if (!is.null(samples.p.score)) {
-      samples.p.score
-    } else {
-      object$p.score
-    }
-    if (
-      !is.null(dim(p.score.samples)) &&
-        length(dim(p.score.samples)) < length(dim(mu.hat.0))
-    ) {
-      # chains were collapsed. The chain count is the fit's own record, as in
-      # bartc(); mu.hat.0's second extent agrees with it only while the
-      # response fit kept its chains apart, which a combineChains = TRUE fit
-      # does not
-      n.chains <- if (!is.null(object$n.chains)) {
-        object$n.chains
-      } else {
-        dim(mu.hat.0)[2L]
-      }
-      n.samples <- dim(mu.hat.0)[3L]
-      n.obs <- dim(mu.hat.0)[1L]
-      p.score.samples <- aperm(
-        array(p.score.samples, c(n.chains, n.obs, n.samples)),
-        c(3L, 1L, 2L)
-      )
-    } else {
-      if (!is.null(dim(p.score.samples))) {
-        p.score.samples <- if (length(dim(p.score.samples)) > 2L) {
-          aperm(p.score.samples, c(3L, 1L, 2L))
-        } else {
-          t(p.score.samples)
-        }
-      }
-    }
-
-    if (is.null(object$group.by) || !group.effects) {
-      if (any(object$commonSup.sub != TRUE)) {
-        addDimsToSubset(mu.hat.0 <- mu.hat.0[commonSup.sub, drop = FALSE])
-        addDimsToSubset(mu.hat.1 <- mu.hat.1[commonSup.sub, drop = FALSE])
-
-        addDimsToSubset(
-          p.score.samples <- p.score.samples[commonSup.sub, drop = FALSE]
-        )
-
-        if (!is.null(pop)) pop <- pop[commonSup.sub]
-      }
-      stopIfNoWeight(pop, object$trt[object$commonSup.sub], object$estimand)
-
-      ## fitPars doesn't carry the n.threads originally used to fit; re-derive
-      ## single-threaded rather than spawn a fresh parallel cluster as a side
-      ## effect of what should be a lightweight commonSup.rule recompute
-      object$est <- with(
-        object,
-        getTMLEEstimates(
-          y.rsp[commonSup.sub],
-          trt[commonSup.sub],
-          pop,
-          estimand,
-          mu.hat.0,
-          mu.hat.1,
-          p.score.samples,
-          fitPars$yBounds,
-          fitPars$p.scoreBounds,
-          fitPars$depsilon,
-          fitPars$maxIter,
-          n.threads = 1L
-        )
-      )
-    } else {
-      object$est <- lapply(levels(object$group.by), function(level) {
-        levelRows <- object$group.by %in% level & object$commonSup.sub
-
-        addDimsToSubset(mu.hat.0 <- mu.hat.0[levelRows, drop = FALSE])
-        addDimsToSubset(mu.hat.1 <- mu.hat.1[levelRows, drop = FALSE])
-        addDimsToSubset(
-          p.score.samples <- p.score.samples[levelRows, drop = FALSE]
-        )
-
-        if (!is.null(pop)) {
-          pop <- pop[levelRows]
-        }
-        if (groupHasNoWeight(pop, object$trt[levelRows], object$estimand)) {
-          return(NULL)
-        }
-
-        with(
-          object,
-          getTMLEEstimates(
-            y.rsp[levelRows],
-            trt[levelRows],
-            pop,
-            estimand,
-            mu.hat.0,
-            mu.hat.1,
-            p.score.samples,
-            fitPars$yBounds,
-            fitPars$p.scoreBounds,
-            fitPars$depsilon,
-            fitPars$maxIter,
-            n.threads = 1L
-          )
-        )
-      })
-      object$est <- fillEmptyGroups(object$est)
-      names(object$est) <- levels(object$group.by)
-    }
   }
 
   invisible(object)

@@ -1,6 +1,6 @@
 ## Bayesian causal forest.
 ##
-## bcf() and the internal getBCFResponseFit (R/responseFit.R) are two front
+## bcf() and the internal fitOutcomeBCF (R/responseFit.R) are two front
 ## doors over one engine-facing core, fitBCF, which is the only place in the
 ## package that touches a dbarts multi-forest sampler. It builds the treatment
 ## basis, installs the two column masks, drives the sampler with four calls and

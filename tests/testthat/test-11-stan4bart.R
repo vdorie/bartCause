@@ -674,7 +674,7 @@ test_that("frequency weights for a stan4bart response model are refused before t
 
   weighted <- cbind(test.df, wt = rep(1:2, length.out = nrow(test.df)))
   local_mocked_bindings(
-    getBartTreatmentFit = function(...) stop("the treatment model was fit"),
+    fitPropensity = function(...) stop("the treatment model was fit"),
     .package = "bartCause"
   )
   expect_error(

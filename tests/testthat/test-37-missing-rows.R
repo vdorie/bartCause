@@ -104,26 +104,24 @@ test_that("method.trt = \"glm\" refuses a missing value before any fit, naming t
 })
 
 test_that("method.trt = \"glm\" fits a parametric equation as glm terms", {
-  fit <- bartCause:::getGLMTreatmentFit(
-    treatment = z,
-    confounders = x1,
-    parametric = x2,
-    data = mvData
+  skip_if_not_installed("stan4bart")
+  fit <- mvFit(
+    quote(x1),
+    parametric = quote(x2),
+    data = quote(mvData),
+    method.trt = "glm"
   )
-  expect_is(fit$fit, "glm")
-  expect_equal(names(coef(fit$fit)), c("(Intercept)", "x2", "x1"))
+  expect_is(fit$fit.trt, "glm")
+  expect_equal(names(coef(fit$fit.trt)), c("(Intercept)", "x2", "x1"))
   expect_equal(length(fit$p.score), mvN)
-  ## the literal route
+  ## vectors without data
+  y <- mvData$y
   x1 <- mvData$x1
   x2 <- mvData$x2
   z <- mvData$z
-  fit <- bartCause:::getGLMTreatmentFit(
-    treatment = z,
-    confounders = x1,
-    parametric = x2
-  )
-  expect_is(fit$fit, "glm")
-  expect_equal(length(coef(fit$fit)), 3L)
+  fit <- mvFit(quote(x1), parametric = quote(x2), method.trt = "glm")
+  expect_is(fit$fit.trt, "glm")
+  expect_equal(length(coef(fit$fit.trt)), 3L)
 })
 
 test_that("a missing covariate of a parametric equation is refused before any fit, naming it", {

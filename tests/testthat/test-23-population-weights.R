@@ -194,7 +194,7 @@ test_that("NULL weights are absent, as written or as a variable's value", {
 test_that("population weights are refused by name", {
   ## nothing is fit before the refusal
   local_mocked_bindings(
-    getBartTreatmentFit = function(...) stop("the treatment model was fit"),
+    fitPropensity = function(...) stop("the treatment model was fit"),
     .package = "bartCause"
   )
   refuse <- function(..., pattern) {
@@ -289,8 +289,8 @@ test_that("a row out of a continuous response fit cannot be in the average", {
   ## refused before any model is fit, in the singular for one row
   local({
     local_mocked_bindings(
-      getBartTreatmentFit = function(...) stop("the treatment model was fit"),
-      getBartResponseFit = function(...) stop("the response model was fit"),
+      fitPropensity = function(...) stop("the treatment model was fit"),
+      fitOutcome = function(...) stop("the response model was fit"),
       .package = "bartCause"
     )
     expect_error(
@@ -979,12 +979,8 @@ test_that("bcf takes weights.rsp and averages with the population weights", {
 ## nothing is fit before a refusal: a fit that is reached stops the test
 noFit <- function(code) {
   local_mocked_bindings(
-    getBartTreatmentFit = function(...) stop("the treatment model was fit"),
-    getBartResponseFit = function(...) stop("the response model was fit"),
-    getBCFResponseFit = function(...) stop("the response model was fit"),
-    getPWeightResponseFit = function(...) stop("the response model was fit"),
-    getTMLEResponseFit = function(...) stop("the response model was fit"),
-    getGLMTreatmentFit = function(...) stop("the treatment model was fit"),
+    fitPropensity = function(...) stop("the treatment model was fit"),
+    fitOutcome = function(...) stop("the response model was fit"),
     .package = "bartCause",
     .env = parent.frame()
   )

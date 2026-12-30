@@ -43,35 +43,16 @@ bartResponseDraws <- function(
     ## the counterfactual rows are the observed ones, so they share their names
     dimnames(mu.hat.cf) <- dimnames(mu.hat.obs)
   } else {
+    ## the rows with a missing response follow the counterfactual ones
     n <- length(missingRows)
-    n.mis <- sum(missingRows)
-    # input dims are n.chains x n.samples x n.obs
-    # perm to n.obs x n.chains x n.samples and then perm back
-    if (length(dim(mu.hat.train)) > 2L) {
-      mu.hat.train <- aperm(mu.hat.train, c(3L, 1L, 2L))
-      mu.hat.test <- aperm(mu.hat.test, c(3L, 1L, 2L))
-    } else {
-      mu.hat.train <- t(mu.hat.train)
-      mu.hat.test <- t(mu.hat.test)
-    }
-    mu.hat.obs <- array(0, c(n, dim(mu.hat.train)[-1L]))
-    addDimsToSubset(mu.hat.obs[!missingRows] <- mu.hat.train)
-    addDimsToSubset(
-      mu.hat.obs[missingRows] <- mu.hat.test[
-        seq.int(n + 1L, n + n.mis),
-        drop = FALSE
-      ]
+    size <- dim(mu.hat.train)
+    size[length(size)] <- n
+    own <- onRows(mu.hat.test, n + seq_len(sum(missingRows)))
+    mu.hat.obs <- onRows(
+      array(c(mu.hat.train, own), size),
+      order(c(which(!missingRows), which(missingRows)))
     )
-
-    addDimsToSubset(mu.hat.cf <- mu.hat.test[seq_len(n)])
-
-    if (length(dim(mu.hat.train)) > 2L) {
-      mu.hat.obs <- aperm(mu.hat.obs, c(2L, 3L, 1L))
-      mu.hat.cf <- aperm(mu.hat.cf, c(2L, 3L, 1L))
-    } else {
-      mu.hat.obs <- t(mu.hat.obs)
-      mu.hat.cf <- t(mu.hat.cf)
-    }
+    mu.hat.cf <- onRows(mu.hat.test, seq_len(n))
   }
 
   list(mu.hat.obs = mu.hat.obs, mu.hat.cf = mu.hat.cf)

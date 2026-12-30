@@ -42,16 +42,6 @@ refuseFrequencyWeightsForStan4Bart <- function(hasParametric) {
   )
 }
 
-## The treatment that a fit's call names 'treatmentName', as an expression: a
-## variable, whatever its name, or one written as an expression.
-treatmentExpression <- function(treatmentName, data, env) {
-  if (treatmentName %in% names(data) || exists(treatmentName, envir = env)) {
-    as.symbol(treatmentName)
-  } else {
-    str2lang(treatmentName)
-  }
-}
-
 ## A stan4bart fit's call whose outcome is a column of data where it was written
 ## with a string, as d[["z"]], which stan4bart does not find, and the
 ## environment to read it in.
@@ -74,41 +64,6 @@ withOutcomeAsColumn <- function(call, env) {
   withValueBound(call, env, "data", data)
 }
 
-## A treatment is set by its column of data: stan4bart takes the counterfactual
-## rows' treatment from one, and predict sets it in newdata. A treatment given
-## beside data becomes a column of a copy of it, and one written as an
-## expression of the columns (z > 0) a column of its own, which the formula
-## reads in its place.
-treatmentAsColumn <- function(call, env, treatmentName) {
-  dataValue <- eval(call$data, envir = env)
-  if (!is.data.frame(dataValue) || treatmentName %in% names(dataValue)) {
-    return(NULL)
-  }
-  treatment <- treatmentExpression(
-    treatmentName,
-    dataValue,
-    environment(call[[2L]])
-  )
-  columnName <- if (is.symbol(treatment)) {
-    treatmentName
-  } else {
-    make.names(treatmentName)
-  }
-  while (
-    !is.symbol(treatment) && columnName %in% c(names(dataValue), all.vars(call))
-  ) {
-    columnName <- paste0(columnName, "_")
-  }
-  formula <- call[[2L]]
-  dataValue[[columnName]] <- oneColumn(
-    eval(treatment, dataValue, environment(formula))
-  )
-  swap <- list(from = treatment, to = as.symbol(columnName))
-  formula[[3L]] <- swapTerms(formula[[3L]], list(swap))
-  call[[2L]] <- formula
-  c(withValueBound(call, env, "data", dataValue), name = columnName)
-}
-
 ## The rows 'modeled', those 'at' of the data, with the treatment each did not
 ## get, in its own column and in 'other', those of the terms that read it
 atOtherTreatment <- function(modeled, treatmentName, other, at) {
@@ -119,874 +74,305 @@ atOtherTreatment <- function(modeled, treatmentName, other, at) {
   modeled
 }
 
-getStan4BartResponseFit <- function(
-  response,
-  treatment,
-  confounders,
-  parametric,
-  data,
-  subset,
-  weights,
+refuseCrossvalidation <- function() {
+  stop(
+    "crossvalidation not yet supported for varying intercept or semiparametric BART models"
+  )
+}
+
+## The outcome model of bartc by 'method', its method.rsp, of 'call', which has its
+## arguments as expressions of 'env'; the rest are as readModel has them
+fitOutcome <- function(
+  method,
+  call,
+  env,
+  p.score = NULL,
   offset = NULL,
-  offset.other = NULL,
-  columns.other = NULL,
-  estimand,
-  group.by = NULL,
-  use.ranef = TRUE,
-  commonSup.rule,
-  commonSup.cut,
-  p.score,
-  calculateEstimates = TRUE,
-  ...,
-  treatment.split.prob = NULL
+  columns.other = NULL
 ) {
-  treatmentIsMissing <- missing(treatment)
-  responseIsMissing <- missing(response)
-  confoundersAreMissing <- missing(confounders)
-  weightsAreMissing <- missing(weights)
-  dataAreMissing <- missing(data)
-
-  matchedCall <- match.call()
-  callingEnv <- parent.frame(1L)
-
-  if (treatmentIsMissing) {
-    stop("'treatment' variable must be specified")
-  }
-  if (responseIsMissing) {
-    stop("'response' variable must be specified")
-  }
-  if (confoundersAreMissing) {
-    stop("'confounders' variable must be specified")
-  }
-
-  requireStan4bart()
-
-  if (!is.character(estimand) || estimand[1L] %not_in% c("ate", "att", "atc")) {
-    stop("estimand must be one of 'ate', 'att', or 'atc'")
-  }
-  estimand <- estimand[1L]
-
-  ## stan4bart's model-frame builder reaches back into its caller's frame for
-  ## 'weights', which is this one, so the promise is resolved against the data
-  ## here rather than forced where the user's expression cannot be evaluated
-  if (weightsAreMissing) {
-    weights <- NULL
-  } else if (!dataAreMissing) {
-    weights <- eval(matchedCall$weights, envir = data, enclos = callingEnv)
-  }
-
-  ## stan4bart reads its weights as precisions, and has no reading of them as
-  ## counts
-  weightsType <- getDotsArgument(matchedCall, "weights.type", callingEnv, NULL)
-  if (identical(weightsType, "frequency")) {
-    refuseFrequencyWeightsForStan4Bart(!is.null(matchedCall[["parametric"]]))
-  }
-  if (!is.null(matchedCall[["weights.type"]])) {
-    matchedCall[["weights.type"]] <- NULL
-  }
-
-  stan4bartCall <- NULL
-  treatmentName <- NULL
-  missingRows <- NULL
-  p.scoreName <- NULL
-  if (!dataAreMissing && is.data.frame(data)) {
-    evalEnv <- NULL
-    dataCall <- addCallArgument(
-      redirectCall(matchedCall, quoteInNamespace(getResponseDataCall)),
-      "fn",
-      quote(stan4bart::stan4bart)
-    )
-    dataCall <- addCallDefaults(
-      dataCall,
-      eval(quoteInNamespace(getStan4BartResponseFit))
-    )
-
-    grouped <- resolveGroupColumn(
-      matchedCall,
-      dataCall,
-      data,
-      callingEnv,
-      use.ranef
-    )
-
-    massign[
-      stan4bartCall,
-      evalEnv,
-      treatmentName,
-      missingRows,
-      p.scoreName
-    ] <- eval(grouped$call, envir = grouped$env)
+  model <- readModel(
+    call,
+    env,
+    isOutcome = TRUE,
+    offset = offset,
+    p.score = p.score,
+    columns.other = columns.other
+  )
+  fitModel <- if (method == "bcf") {
+    fitOutcomeBCF
+  } else if (isSemiparametric(model)) {
+    model <- stan4bartModel(model)
+    fitOutcomeStan4bart
   } else {
-    df <- NULL
-    literalCall <- addCallArgument(
-      redirectCall(matchedCall, quoteInNamespace(getResponseLiteralCall)),
-      "fn",
-      quote(stan4bart::stan4bart)
-    )
-    literalCall <- addCallDefaults(
-      literalCall,
-      eval(quoteInNamespace(getStan4BartResponseFit))
-    )
-
-    dataEnv <- if (dataAreMissing) {
-      callingEnv
-    } else {
-      list2env(data, parent = callingEnv)
-    }
-
-    massign[stan4bartCall, df, treatmentName, missingRows, p.scoreName] <- eval(
-      literalCall,
-      envir = dataEnv
-    )
-
-    ## stan4bart names the weights variable by deparsing its own call, so a
-    ## literal vector has to reach it as a named column of the frame instead
-    if (
-      !is.null(stan4bartCall[["weights"]]) &&
-        !is.language(stan4bartCall[["weights"]])
-    ) {
-      weightsName <- "wts"
-      while (weightsName %in% colnames(df)) {
-        weightsName <- paste0(weightsName, "wts")
-      }
-      df[[weightsName]] <- stan4bartCall[["weights"]]
-      stan4bartCall[["weights"]] <- str2lang(weightsName)
-    }
-
-    ## stan4bart reads the caller's variables in 'bart_args' from here
-    evalEnv <- new.env(parent = callingEnv)
-    evalEnv[["df"]] <- df
+    fitOutcomeBART
   }
-  asColumn <- treatmentAsColumn(stan4bartCall, evalEnv, treatmentName)
-  if (!is.null(asColumn)) {
-    stan4bartCall <- asColumn$call
-    evalEnv <- asColumn$env
-    treatmentName <- asColumn$name
-  }
-  withOutcome <- withOutcomeAsColumn(stan4bartCall, evalEnv)
-  stan4bartCall <- withOutcome$call
-  evalEnv <- withOutcome$env
-  ## a row missing its group is at a group of its own
-  own <- withOwnGroups(stan4bartCall, evalEnv)
-  stan4bartCall <- own$call
-  evalEnv <- own$env
-  groupColumns <- own$columns
-  ## the rows modeled are those of the subset, and the missing responses are
-  ## counted among them alone
-  dataValue <- eval(stan4bartCall$data, envir = evalEnv)
-  rows <- callRows(stan4bartCall, dataValue, evalEnv)
-  missingRows <- missingRows[rows]
-  if (!any(missingRows) && length(columns.other) == 0L) {
-    stan4bartCall$treatment <- as.symbol(treatmentName)
-  } else {
-    ## stan4bart does not have the 'columns.other', and drops a row with a
-    ## missing response from the fit, and with it the counterfactual its
-    ## 'treatment' argument would give; as on the dbarts route, the test rows are
-    ## every row modeled with the treatment flipped, then the rows with a missing
-    ## response at the treatment they got
-    modeled <- dataValue[rows, , drop = FALSE]
-    flipped <- atOtherTreatment(modeled, treatmentName, columns.other, rows)
-    testEnv <- new.env(parent = evalEnv)
-    testName <- "test"
-    while (testName %in% c(names(dataValue), all.vars(stan4bartCall))) {
-      testName <- paste0(testName, "_")
-    }
-    testEnv[[testName]] <- rbind(flipped, modeled[missingRows, , drop = FALSE])
-    stan4bartCall$test <- as.symbol(testName)
-    evalEnv <- testEnv
-  }
-  if (!is.null(offset)) {
-    evalEnv <- new.env(parent = evalEnv)
-    evalEnv$.bartc.offset.test <- offsetOfTestRows(
-      offset,
-      offset.other,
-      rows,
-      missingRows
-    )
-    stan4bartCall$offset_test <- quote(.bartc.offset.test)
-  }
+  result <- fitModel(model, call, env)
 
-  extraArgs <- matchedCall[
-    names(matchedCall) %not_in% names(stan4bartCall) | names(matchedCall) == ""
-  ]
-
-  stan4bartCall$verbose <- -1L
-  stan4bartCall <- addCallArguments(stan4bartCall, extraArgs)
-  ## stan4bart takes the counterfactual rows from 'treatment' or 'test', not both
-  if (!is.null(stan4bartCall$test)) {
-    stan4bartCall$treatment <- NULL
-  }
-
-  stan4bartCall <- addStan4BartSamplingArguments(
-    stan4bartCall,
-    matchedCall,
-    callingEnv,
-    ownFormals = responseMethodArguments()
+  sdOfRows <- function(mu) apply(mu, length(dim(mu)), sd)
+  result$sd.obs <- sdOfRows(result$mu.hat.obs)
+  result$sd.cf <- sdOfRows(result$mu.hat.cf)
+  result$commonSup.sub <- getCommonSupportSubset(
+    result$sd.obs,
+    result$sd.cf,
+    eval(call[["commonSup.rule"]], env),
+    eval(call[["commonSup.cut"]], env),
+    result$trt,
+    model$missingRows
   )
-  stan4bartCall <- withTreeSettings(
-    stan4bartCall,
-    matchedCall,
-    callingEnv,
-    added = c(treatmentName, p.scoreName),
-    prob = treatmentSplitProbOf(treatment.split.prob),
-    treatment = treatmentName
-  )
-
-  bartFit <- withSecondInterceptRefused(
-    eval(stan4bartCall, envir = evalEnv),
-    if (use.ranef && !is.null(matchedCall[["group.by"]])) {
-      groupName(stan4bartCall)
-    }
-  )
-
-  trt <- bartFit$frame[[treatmentName]]
-  combineChains <- getDotsArgument(
-    matchedCall,
-    "combineChains",
-    callingEnv,
-    FALSE
-  )
-
-  newGroup <- if (any(missingRows)) newGroupDraws(bartFit, combineChains)
-  draws <- stan4bartResponseDraws(bartFit, combineChains, missingRows, newGroup)
-  mu.hat.obs <- draws$mu.hat.obs
-  mu.hat.cf <- draws$mu.hat.cf
-
-  sd.obs <- apply(mu.hat.obs, length(dim(mu.hat.obs)), sd)
-  sd.cf <- apply(mu.hat.cf, length(dim(mu.hat.obs)), sd)
-
-  commonSup.sub <- getCommonSupportSubset(
-    sd.obs,
-    sd.cf,
-    commonSup.rule,
-    commonSup.cut,
-    trt,
-    missingRows
-  )
-
-  result <- namedList(
-    fit = bartFit,
-    data = bartFit$frame,
-    mu.hat.obs,
-    mu.hat.cf,
-    name.trt = treatmentName,
-    name.p.score = p.scoreName,
-    trt,
-    sd.obs,
-    sd.cf,
-    commonSup.sub,
-    missingRows,
-    est = NULL,
-    fitPars = NULL
-  )
-  if (!is.null(newGroup)) {
-    result$newGroup <- newGroup
+  result$missingRows <- model$missingRows
+  result$name.trt <- model$treatment
+  result$name.p.score <- model$p.score
+  if (!is.null(model$group)) {
+    result$groupName <- as.character(model$group)
   }
-  if (!is.null(groupColumns)) {
-    result$groupColumns <- groupColumns
-  }
-  if (!is.null(matchedCall[["group.by"]])) {
-    result$groupName <- groupName(stan4bartCall)
-  }
-
   result
 }
 
-getBartResponseFit <- function(
-  response,
-  treatment,
-  confounders,
-  parametric,
-  data,
-  subset,
-  weights,
-  offset = NULL,
-  offset.other = NULL,
-  columns.other = NULL,
-  estimand,
-  group.by = NULL,
-  use.ranef = TRUE,
-  commonSup.rule,
-  commonSup.cut,
-  p.score,
-  crossvalidate = FALSE,
-  calculateEstimates = TRUE,
-  ...,
-  treatment.split.prob = NULL
-) {
-  treatmentIsMissing <- missing(treatment)
-  responseIsMissing <- missing(response)
-  confoundersAreMissing <- missing(confounders)
-  dataAreMissing <- missing(data)
-
-  matchedCall <- match.call()
-  callingEnv <- parent.frame(1L)
-
-  if (treatmentIsMissing) {
-    stop("'treatment' variable must be specified")
-  }
-  if (responseIsMissing) {
-    stop("'response' variable must be specified")
-  }
-  if (confoundersAreMissing) {
-    stop("'confounders' variable must be specified")
-  }
-
-  ## a parametric equation or a modeled group intercept both make the response
-  ## surface semiparametric, and stan4bart is the only sampler that fits one
-  bartMethod <- "bart"
-  if (
-    !is.null(matchedCall[["parametric"]]) ||
-      (!is.null(matchedCall[["group.by"]]) && use.ranef)
-  ) {
-    requireStan4bart()
-    bartMethod <- "stan4bart"
-  }
-
-  if (crossvalidate && bartMethod %not_in% "bart") {
-    stop(
-      "crossvalidation not yet supported for varying intercept or semiparametric BART models"
-    )
-  }
-
-  if (!is.character(estimand) || estimand[1L] %not_in% c("ate", "att", "atc")) {
-    stop("estimand must be one of 'ate', 'att', or 'atc'")
-  }
-  estimand <- estimand[1L]
-
-  if (bartMethod == "stan4bart") {
-    stan4bartCall <- redirectCall(
-      matchedCall,
-      quoteInNamespace(getStan4BartResponseFit)
-    )
-    return(eval(stan4bartCall, envir = callingEnv))
-  }
-
-  dbartsDataCall <- NULL
-  treatmentName <- NULL
-  missingRows <- NULL
-  p.scoreName <- NULL
-  if (!dataAreMissing && is.data.frame(data)) {
-    evalEnv <- NULL
-    dataCall <- addCallArgument(
-      redirectCall(matchedCall, quoteInNamespace(getResponseDataCall)),
-      "fn",
-      quote(dbarts::dbartsData)
-    )
-    dataCall <- addCallDefaults(
-      dataCall,
-      eval(quoteInNamespace(getBartResponseFit))
-    )
-    massign[
-      dbartsDataCall,
-      evalEnv,
-      treatmentName,
-      missingRows,
-      p.scoreName
-    ] <- eval(dataCall, envir = callingEnv)
-  } else {
-    df <- NULL
-    literalCall <- addCallArgument(
-      redirectCall(matchedCall, quoteInNamespace(getResponseLiteralCall)),
-      "fn",
-      quote(dbarts::dbartsData)
-    )
-    literalCall <- addCallDefaults(
-      literalCall,
-      eval(quoteInNamespace(getBartResponseFit))
-    )
-
-    dataEnv <- if (dataAreMissing) {
-      callingEnv
-    } else {
-      list2env(data, parent = callingEnv)
-    }
-
-    massign[
-      dbartsDataCall,
-      df,
-      treatmentName,
-      missingRows,
-      p.scoreName
-    ] <- eval(literalCall, envir = dataEnv)
-
-    evalEnv <- sys.frame(sys.nframe())
-  }
-  ## as on the stan4bart routes, so the design's treatment column can be set
-  ## at prediction beside a factor, which dbarts reads from a data frame only
-  asColumn <- treatmentAsColumn(dbartsDataCall, evalEnv, treatmentName)
-  if (!is.null(asColumn)) {
-    dbartsDataCall <- asColumn$call
-    evalEnv <- asColumn$env
-    treatmentName <- asColumn$name
-  }
-
-  ## dbarts >= 1.0-0 no longer silently drops rows with a missing response, so
-  ## restrict the training data to the complete cases ourselves; the missing rows
-  ## are carried through the test set below to recover their counterfactuals
-  n <- length(missingRows)
-  ## subset is read as the model frame reads it, within data first
-  dataValue <- eval(dbartsDataCall$data, envir = evalEnv)
-  callSubset <- if (is.null(dbartsDataCall$subset)) {
-    seq_len(n)
-  } else {
-    eval(dbartsDataCall$subset, dataValue, evalEnv)
-  }
-  ## the rows modeled are those of the subset, as positions (a logical subset
-  ## is not), and the missing ones are counted among them alone, as the
-  ## treatment and the draws are
-  callSubset <- normalizeBCFSubset(callSubset, n, rownames(dataValue))
-  missingRows <- missingRows[callSubset]
-  n <- length(callSubset)
-  if (any(missingRows)) {
-    dbartsDataCall$subset <- callSubset[!missingRows]
-  }
-  dbartsDataCall$keep.data <- FALSE
-  dbartsDataCall$factors <- getDotsArgument(
-    matchedCall,
-    "factors",
-    callingEnv,
-    NULL
-  )
-  ## the test rows are every row modeled with the treatment flipped, then the
-  ## rows with a missing response at the treatment they got; dbarts reads the
-  ## missing rows' predictors from them, where the fit has no training row
-  modeled <- dataValue[callSubset, , drop = FALSE]
+## The rows that the fit of an outcome predicts: every row modeled, at the treatment
+## it did not get, then those with a missing response, at the one they got
+testRows <- function(model) {
+  modeled <- model$data[model$rows, , drop = FALSE]
   flipped <- atOtherTreatment(
     modeled,
-    treatmentName,
-    columns.other,
-    callSubset
+    model$treatment,
+    model$columns.other,
+    model$rows
   )
-  testEnv <- new.env(parent = evalEnv)
-  ## dbarts looks for the test rows where the formula was written before it
-  ## looks here, so the name is also of no variable seen from there
-  testName <- "test"
-  while (
-    testName %in%
-      c(names(dataValue), all.vars(dbartsDataCall)) ||
-      exists(testName, envir = environment(dbartsDataCall[[2L]]))
-  ) {
-    testName <- paste0(testName, "_")
-  }
-  ## a confounder observed in every row with a response but missing in some
-  ## row without one has no route for its missing values in the trees, so that
-  ## row's counterfactual cannot be predicted
-  if (any(missingRows)) {
-    predictors <- intersect(
-      all.vars(dbartsDataCall[[2L]][[3L]]),
-      names(modeled)
-    )
-    noRoute <- predictors[vapply(
-      predictors,
-      function(name) {
-        anyNA(modeled[[name]][missingRows]) &&
-          !anyNA(modeled[[name]][!missingRows])
-      },
-      NA
-    )]
-    if (length(noRoute) > 0L) {
-      stop(
-        "the confounder",
-        if (length(noRoute) > 1L) "s",
-        " ",
-        paste0("'", noRoute, "'", collapse = ", "),
-        if (length(noRoute) > 1L) " are" else " is",
-        " missing in rows whose responses are missing and observed in every row with a response, ",
-        "so the trees learn no route for missing values and those rows' counterfactuals cannot be ",
-        "predicted; drop those rows or impute the confounder",
-        call. = FALSE
-      )
-    }
-  }
-  testRows <- rbind(flipped, modeled[missingRows, , drop = FALSE])
-  ## the test rows carry the data's row names, as the training rows do, the
-  ## missing-response rows' repeated after the others' made unique
-  rownames(testRows) <- make.unique(c(
+  rows <- rbind(flipped, modeled[model$missingRows, , drop = FALSE])
+  rownames(rows) <- make.unique(c(
     rownames(flipped),
-    rownames(modeled)[missingRows]
+    rownames(modeled)[model$missingRows]
   ))
-  testEnv[[testName]] <- testRows
-  dbartsDataCall$test <- as.symbol(testName)
-  ## dbarts reads an offset for each part of a hurdle fit from a formula and its
-  ## data, and holds the positive part's alone in a data object
-  offset.test <- if (!is.null(offset)) {
-    offsetOfTestRows(offset, offset.other, callSubset, missingRows)
-  }
-  if (!is.null(offset)) {
-    dbartsDataCall$offset <- NULL
-    dbartsDataCall$offset <- asParts(offset)[["positive"]]
-    dbartsDataCall$offset.test <- asParts(offset.test)[["positive"]]
-  }
-  responseData <- eval(dbartsDataCall, envir = testEnv)
-
-  ## redirect to pull in any args passed
-  bartCall <- redirectCall(matchedCall, dbarts::bart)
-
-  ## names 1.0-10's dbarts took that 1.0-0 spells another way go into that
-  ## spelling; whatever is left that dbarts has no argument for is said so
-  translated <- translateRetiredBartArguments(
-    bartCall,
-    binary = all(responseData@y %in% c(0, 1))
-  )
-  bartCall <- translated$call
-  notUsed <- translated$notUsed
-
-  invalidArgs <- names(bartCall)[-1L] %not_in%
-    names(eval(formals(eval(bartCall[[1L]])))) &
-    names(bartCall)[-1L] %not_in% names(eval(formals(dbarts::dbartsControl)))
-  ## bartc's own arguments, and those of the other response methods, ride the
-  ## same call and are not for dbarts
-  dropped <- names(bartCall)[-1L][invalidArgs]
-  dropped <- dropped[dropped != "" & dropped %not_in% responseMethodArguments()]
-  notUsed[dropped] <- "not an argument of dbarts::bart or dbartsControl"
-  notUsed[intersect("test", names(bartCall))] <- testUnused
-  warnArgumentsNotUsed(notUsed)
-
-  bartCall <- bartCall[c(1L, 1L + which(!invalidArgs))]
-  bartCall$test <- NULL
-
-  bartCall$formula <- quote(responseData)
-  bartCall$data <- NULL
-  ## arguments already carried by responseData are used from it alone
-  bartCall$factors <- NULL
-  for (argName in c("subset", "weights", "offset")) {
-    if (!is.null(dbartsDataCall[[argName]]) && !is.null(bartCall[[argName]])) {
-      bartCall[[argName]] <- NULL
-    }
-  }
-  bartCall$verbose <- FALSE
-  if (is.null(bartCall[["n.chains"]])) {
-    bartCall[["n.chains"]] <- 10L
-  }
-
-  evalEnv <- new.env(parent = callingEnv)
-  evalEnv[["responseData"]] <- responseData
-
-  if (is.list(offset)) {
-    dataName <- uniqueName("data", matchedCall, callingEnv)
-    testName <- uniqueName("test", matchedCall, callingEnv)
-    evalEnv[[dataName]] <- dataValue
-    evalEnv[[testName]] <- testRows
-    evalEnv$.bartc.offset <- offset
-    evalEnv$.bartc.offset.test <- offset.test
-    bartCall$formula <- dbartsDataCall[[2L]]
-    bartCall$data <- as.symbol(dataName)
-    bartCall$test <- as.symbol(testName)
-    if (!is.null(dbartsDataCall$subset)) {
-      bartCall$subset <- callSubset[!missingRows]
-    }
-    bartCall$weights <- dbartsDataCall$weights
-    bartCall$factors <- dbartsDataCall$factors
-    ## by a name, which keeps the values out of the call
-    bartCall$offset <- quote(.bartc.offset)
-    bartCall$offset.test <- quote(.bartc.offset.test)
-  }
-
-  #responseIsBinary <- unique(responseData@y)
-  #responseIsBinary <- length(responseIsBinary) == 2L && min(responseIsBinary) == 0 && max(responseIsBinary) == 1
-
-  if (!is.null(bartCall[["n.cuts"]])) {
-    bartCall[["n.cuts"]] <- cutsWithAddedColumns(
-      eval(bartCall[["n.cuts"]], evalEnv),
-      colnames(responseData@x),
-      c(treatmentName, p.scoreName),
-      !is.null(matchedCall[["group.by"]])
-    )
-  }
-
-  treatment.split.prob <- treatmentSplitProbOf(treatment.split.prob)
-  if (!is.null(treatment.split.prob)) {
-    x <- responseData@x
-    bartCall[["split.probs"]] <- splitProbsWithTreatment(
-      treatment.split.prob,
-      readSplitProbs(bartCall[["split.probs"]], ncol(x), evalEnv),
-      x,
-      treatmentName
-    )
-  }
-
-  if (crossvalidate) {
-    bartCall <- optimizeBARTCall(bartCall, evalEnv)
-  }
-
-  bartFit <- eval(bartCall, envir = evalEnv)
-
-  trt <- responseData@x[, treatmentName]
-  if (any(missingRows)) {
-    ## the training rows leave out the missing ones, whose treatment is read
-    ## from the rows of the test set that kept it
-    trt <- numeric(n)
-    trt[!missingRows] <- responseData@x[, treatmentName]
-    trt[missingRows] <- responseData@x.test[
-      n + seq_len(sum(missingRows)),
-      treatmentName
-    ]
-  }
-  combineChains <- getDotsArgument(
-    matchedCall,
-    "combineChains",
-    callingEnv,
-    FALSE
-  )
-  draws <- bartResponseDraws(bartFit, combineChains, missingRows)
-  mu.hat.obs <- draws$mu.hat.obs
-  mu.hat.cf <- draws$mu.hat.cf
-
-  sd.obs <- apply(mu.hat.obs, length(dim(mu.hat.obs)), sd)
-  sd.cf <- apply(mu.hat.cf, length(dim(mu.hat.obs)), sd)
-
-  commonSup.sub <- getCommonSupportSubset(
-    sd.obs,
-    sd.cf,
-    commonSup.rule,
-    commonSup.cut,
-    trt,
-    missingRows
-  )
-
-  if (is.null(bartFit[["y"]])) {
-    bartFit[["y"]] <- responseData@y
-  }
-
-  result <- namedList(
-    fit = bartFit,
-    data = responseData,
-    mu.hat.obs,
-    mu.hat.cf,
-    name.trt = treatmentName,
-    name.p.score = p.scoreName,
-    trt,
-    sd.obs,
-    sd.cf,
-    commonSup.sub,
-    missingRows,
-    est = NULL,
-    fitPars = NULL
-  )
-
-  if (crossvalidate) {
-    result[["k"]] <- bartCall[["k"]]
-  }
-  if (!is.null(matchedCall[["group.by"]])) {
-    result$groupName <- groupName(dbartsDataCall)
-  }
-
-  result
+  rows
 }
 
-## The Bayesian causal forest arm of bartc. Mirrors getBartResponseFit's
-## assembly half -- the same data/literal branch, the same two argParse
-## builders, the same subset resolution, trt, common support and y backfill --
-## and skips its test half entirely: a multi-forest sampler refuses a test
-## surface at creation, so fitBCF works the counterfactual out instead (see
-## R/bcf.R) and there is no missing-row bookkeeping riding it.
-getBCFResponseFit <- function(
-  response,
-  treatment,
-  confounders,
-  parametric,
-  data,
-  subset,
-  weights,
-  offset = NULL,
-  offset.other = NULL,
-  columns.other = NULL,
-  estimand,
-  group.by = NULL,
-  use.ranef = TRUE,
-  commonSup.rule,
-  commonSup.cut,
-  p.score,
-  crossvalidate = FALSE,
-  calculateEstimates = TRUE,
-  ...
-) {
-  treatmentIsMissing <- missing(treatment)
-  responseIsMissing <- missing(response)
-  confoundersAreMissing <- missing(confounders)
-  dataAreMissing <- missing(data)
-
-  matchedCall <- match.call()
-  callingEnv <- parent.frame(1L)
-
-  refuseKForBCF(names(matchedCall))
-  if (treatmentIsMissing) {
-    stop("'treatment' variable must be specified")
+## The offset of the testRows of a 'model', NULL without one
+testOffset <- function(model) {
+  if (!is.null(model$offset)) {
+    offsetOfTestRows(
+      model$offset$is,
+      model$offset$other,
+      model$rows,
+      model$missingRows
+    )
   }
-  if (responseIsMissing) {
-    stop("'response' variable must be specified")
+}
+
+fitOutcomeStan4bart <- function(model, call, env) {
+  if (isTRUE(getDotsArgument(call, "crossvalidate", env, FALSE))) {
+    refuseCrossvalidation()
   }
-  if (confoundersAreMissing) {
-    stop("'confounders' variable must be specified")
+  ## stan4bart reads its weights as precisions, and has no reading of them as
+  ## counts
+  if (
+    identical(getDotsArgument(call, "weights.type", env, NULL), "frequency")
+  ) {
+    refuseFrequencyWeightsForStan4Bart(!is.null(call[["parametric"]]))
+  }
+  call <- call[names(call) != "weights.type"]
+
+  rows <- list()
+  if (!any(model$missingRows) && length(model$columns.other) == 0L) {
+    rows$treatment <- as.name(model$treatment)
+  } else {
+    ## stan4bart does not have the 'columns.other', and its own counterfactual
+    ## leaves out a row with a missing response
+    model$env$.bartc.test <- testRows(model)
+    rows$test <- quote(.bartc.test)
+  }
+  if (!is.null(model$offset)) {
+    model$env$.bartc.offset.test <- testOffset(model)
+    rows$offset_test <- quote(.bartc.offset.test)
+  }
+  fit <- fitStan4bart(
+    model,
+    call,
+    env,
+    rows,
+    treatmentSplitProbOf(eval(call[["treatment.split.prob"]], env))
+  )
+
+  combineChains <- getDotsArgument(call, "combineChains", env, FALSE)
+  newGroup <- if (any(model$missingRows)) newGroupDraws(fit, combineChains)
+  c(
+    list(
+      fit = fit,
+      data = fit$frame,
+      trt = fit$frame[[model$treatment]],
+      newGroup = newGroup,
+      groupColumns = model$groupColumns
+    ),
+    stan4bartResponseDraws(fit, combineChains, model$missingRows, newGroup)
+  )
+}
+
+## A confounder observed in every row with a response but missing in some row
+## without one has no route for its missing values in the trees, so that row's
+## counterfactual cannot be predicted
+refuseConfounderWithoutRoute <- function(model) {
+  isMissing <- model$missingRows
+  modeled <- model$data[model$rows, , drop = FALSE]
+  predictors <- intersect(
+    all.vars(modelFormula(model)[[3L]]),
+    names(modeled)
+  )
+  noRoute <- predictors[vapply(
+    predictors,
+    function(name) {
+      anyNA(modeled[[name]][isMissing]) && !anyNA(modeled[[name]][!isMissing])
+    },
+    NA
+  )]
+  if (length(noRoute) > 0L) {
+    stop(
+      "the confounder",
+      if (length(noRoute) > 1L) "s",
+      " ",
+      paste0("'", noRoute, "'", collapse = ", "),
+      if (length(noRoute) > 1L) " are" else " is",
+      " missing in rows whose responses are missing and observed in every row with a response, ",
+      "so the trees learn no route for missing values and those rows' counterfactuals cannot be ",
+      "predicted; drop those rows or impute the confounder",
+      call. = FALSE
+    )
+  }
+}
+
+fitOutcomeBART <- function(model, call, env) {
+  missingRows <- model$missingRows
+  if (any(missingRows)) {
+    ## dbarts reads the rows with a missing response from the test rows alone
+    refuseConfounderWithoutRoute(model)
+    model$arguments$subset <- model$rows[!missingRows]
+  }
+  ## found by dbarts from here, and not kept with the formula
+  fitEnv <- new.env(parent = model$env)
+  fitEnv$.bartc.test <- testRows(model)
+  offset.test <- testOffset(model)
+  dataCall <- modelCall(model, quote(dbarts::dbartsData))
+  dataCall$factors <- getDotsArgument(call, "factors", env, NULL)
+  dataCall$test <- quote(.bartc.test)
+  bartCall <- quote(dbarts::bart(responseData))
+  if (is.list(offset.test)) {
+    ## dbarts reads an offset for each part of a hurdle fit from a formula and
+    ## its data, and holds the positive part's alone in a data object
+    fitEnv$.bartc.offset.test <- offset.test
+    bartCall <- dataCall
+    bartCall[[1L]] <- quote(dbarts::bart)
+    bartCall$offset.test <- quote(.bartc.offset.test)
+  }
+  if (!is.null(offset.test)) {
+    dataCall$offset <- NULL
+    dataCall$offset <- asParts(model$offset$is)[["positive"]]
+    dataCall$offset.test <- asParts(offset.test)[["positive"]]
+  }
+  dataCall$keep.data <- FALSE
+  responseData <- eval(dataCall, fitEnv)
+  fitEnv$responseData <- responseData
+
+  given <- withBartSettings(
+    bartCall,
+    call,
+    binary = all(responseData@y %in% c(0, 1)),
+    setdiff(
+      c(names(formals(dbarts::bart)), names(formals(dbarts::dbartsControl))),
+      c("test", "factors")
+    )
+  )
+  notUsed <- given$notUsed
+  notUsed[intersect("test", names(call))] <- testUnused
+  warnArgumentsNotUsed(notUsed)
+  bartCall <- given$call
+  x <- responseData@x
+  if (!is.null(bartCall[["n.cuts"]])) {
+    bartCall[["n.cuts"]] <- cutsWithAddedColumns(
+      eval(bartCall[["n.cuts"]], fitEnv),
+      colnames(x),
+      c(model$treatment, model$p.score),
+      !is.null(model$group)
+    )
+  }
+  prob <- treatmentSplitProbOf(eval(call[["treatment.split.prob"]], env))
+  if (!is.null(prob)) {
+    bartCall[["split.probs"]] <- splitProbsWithTreatment(
+      prob,
+      readSplitProbs(bartCall[["split.probs"]], ncol(x), fitEnv),
+      x,
+      model$treatment
+    )
+  }
+  if (getDotsArgument(call, "crossvalidate", env, FALSE)) {
+    bartCall <- optimizeBARTCall(bartCall, fitEnv)
+  }
+  fit <- eval(bartCall, fitEnv)
+  if (is.null(fit[["y"]])) {
+    fit[["y"]] <- responseData@y
   }
 
-  if (!is.null(matchedCall[["parametric"]])) {
+  trt <- x[, model$treatment]
+  if (any(missingRows)) {
+    n <- length(missingRows)
+    trt <- numeric(n)
+    trt[!missingRows] <- x[, model$treatment]
+    trt[missingRows] <- responseData@x.test[
+      n + seq_len(sum(missingRows)),
+      model$treatment
+    ]
+  }
+  combineChains <- getDotsArgument(call, "combineChains", env, FALSE)
+  c(
+    list(fit = fit, data = responseData, trt = trt),
+    bartResponseDraws(fit, combineChains, missingRows)
+  )
+}
+
+## The Bayesian causal forest arm of bartc. A multi-forest sampler takes no test
+## rows, so fitBCF works the counterfactual out instead (see R/bcf.R)
+fitOutcomeBCF <- function(model, call, env) {
+  refuseKForBCF(names(call))
+  if (!is.null(call[["parametric"]])) {
     stop(
       "response method 'bcf' does not support 'parametric'; semiparametric surfaces are fit by stan4bart, which has no multi-forest form"
     )
   }
-  if (!is.null(matchedCall[["group.by"]]) && use.ranef) {
+  if (isSemiparametric(model)) {
     stop(
       "response method 'bcf' does not support 'group.by' with use.ranef = TRUE; a varying intercept is fit by stan4bart, which has no multi-forest form, so pass use.ranef = FALSE to enter the grouping factor as a fixed effect"
     )
   }
-  if (isTRUE(crossvalidate)) {
-    stop(
-      "crossvalidation is not supported for response method 'bcf'; the crossvalidation engine has no multi-forest form"
-    )
-  }
-
-  if (!is.character(estimand) || estimand[1L] %not_in% c("ate", "att", "atc")) {
-    stop("estimand must be one of 'ate', 'att', or 'atc'")
-  }
-  estimand <- estimand[1L]
-
-  dbartsDataCall <- NULL
-  treatmentName <- NULL
-  missingRows <- NULL
-  p.scoreName <- NULL
-  if (!dataAreMissing && is.data.frame(data)) {
-    evalEnv <- NULL
-    dataCall <- addCallArgument(
-      redirectCall(matchedCall, quoteInNamespace(getResponseDataCall)),
-      "fn",
-      quote(dbarts::dbartsData)
-    )
-    dataCall <- addCallDefaults(
-      dataCall,
-      eval(quoteInNamespace(getBCFResponseFit))
-    )
-    massign[
-      dbartsDataCall,
-      evalEnv,
-      treatmentName,
-      missingRows,
-      p.scoreName
-    ] <- eval(dataCall, envir = callingEnv)
-  } else {
-    df <- NULL
-    literalCall <- addCallArgument(
-      redirectCall(matchedCall, quoteInNamespace(getResponseLiteralCall)),
-      "fn",
-      quote(dbarts::dbartsData)
-    )
-    literalCall <- addCallDefaults(
-      literalCall,
-      eval(quoteInNamespace(getBCFResponseFit))
-    )
-
-    dataEnv <- if (dataAreMissing) {
-      callingEnv
-    } else {
-      list2env(data, parent = callingEnv)
-    }
-
-    massign[
-      dbartsDataCall,
-      df,
-      treatmentName,
-      missingRows,
-      p.scoreName
-    ] <- eval(literalCall, envir = dataEnv)
-
-    evalEnv <- sys.frame(sys.nframe())
-  }
-
-  responseFrame <- eval(dbartsDataCall$data, evalEnv)
-  if (any(missingRows[callRows(dbartsDataCall, responseFrame, evalEnv)])) {
+  if (any(model$missingRows)) {
     stop(
       "response method 'bcf' cannot fit with missing response values; recovering them rides a counterfactual test surface, which a multi-forest sampler refuses at creation, so drop the incomplete rows or use method.rsp = 'bart'"
     )
   }
-
-  ## the full-length treatment, which the basis is built from before it is subset
-  z <- as.vector(oneColumn(
-    eval(
-      treatmentExpression(treatmentName, responseFrame, evalEnv),
-      responseFrame,
-      evalEnv
-    )
-  ))
-  ## as on the other routes: the masks go by the name of the design's column,
-  ## which for an expression of the treatment need not be the expression
-  asColumn <- treatmentAsColumn(dbartsDataCall, evalEnv, treatmentName)
-  if (!is.null(asColumn)) {
-    dbartsDataCall <- asColumn$call
-    evalEnv <- asColumn$env
-    treatmentName <- asColumn$name
+  ## the whole of the treatment, which the basis is built from before a subset
+  z <- as.vector(oneColumn(model$data[[model$treatment]]))
+  own <- c(modelArguments, outcomeArguments)
+  settings <- as.list(call)[-1L]
+  settings <- lapply(settings[names(settings) %not_in% own], eval, env)
+  if (is.null(settings[["n.chains"]])) {
+    settings[["n.chains"]] <- 10L
   }
-
-  fitArgs <- list(...)
-  if (is.null(fitArgs[["n.chains"]])) {
-    fitArgs[["n.chains"]] <- 10L
-  }
-  ## the response sampler never prints under bartc, as the bart arm's
-  ## bartCall$verbose <- FALSE has it not
-  fitArgs[["verbose"]] <- FALSE
-
-  ## quote = TRUE: the data call and the matched call are language objects, and
-  ## do.call would otherwise splice them into the constructed call as code
+  settings$verbose <- FALSE
+  ## quote = TRUE: a call given to do.call is spliced into the one it makes
   fit <- do.call(
     fitBCF,
     c(
       list(
-        dbartsDataCall = dbartsDataCall,
-        evalEnv = evalEnv,
+        dbartsDataCall = modelCall(model, quote(dbarts::dbartsData)),
+        evalEnv = model$env,
         z = z,
-        treatmentName = treatmentName,
-        p.scoreName = p.scoreName,
-        offset.effect = offsetEffect(offset, offset.other, z),
-        columns.other = columns.other,
-        call = matchedCall
+        treatmentName = model$treatment,
+        p.scoreName = model$p.score,
+        offset.effect = offsetEffect(model$offset$is, model$offset$other, z),
+        columns.other = model$columns.other,
+        call = call
       ),
-      fitArgs
+      settings
     ),
     quote = TRUE
   )
-
-  responseData <- fit$data
-  mu.hat.obs <- fit$mu.hat.obs
-  mu.hat.cf <- fit$mu.hat.cf
-  trt <- fit$trt
-
-  ## missing responses are refused above, so every fitted row is complete; the
-  ## vector is the length of the fitted data rather than of the original frame
-  ## so that the common support cutoffs (and refit's recomputation of them) line
-  ## up with sd.obs under a subset
-  missingRows <- rep_len(FALSE, length(trt))
-
-  sd.obs <- apply(mu.hat.obs, length(dim(mu.hat.obs)), sd)
-  sd.cf <- apply(mu.hat.cf, length(dim(mu.hat.obs)), sd)
-
-  commonSup.sub <- getCommonSupportSubset(
-    sd.obs,
-    sd.cf,
-    commonSup.rule,
-    commonSup.cut,
-    trt,
-    missingRows
-  )
-
-  result <- namedList(
-    fit = fit,
-    data = responseData,
-    mu.hat.obs,
-    mu.hat.cf,
-    name.trt = treatmentName,
-    name.p.score = p.scoreName,
-    trt,
-    sd.obs,
-    sd.cf,
-    commonSup.sub,
-    missingRows,
-    est = NULL,
-    fitPars = NULL
-  )
-  if (!is.null(matchedCall[["group.by"]])) {
-    result$groupName <- groupName(dbartsDataCall)
-  }
-  result
+  c(list(fit = fit), fit[c("data", "mu.hat.obs", "mu.hat.cf", "trt")])
 }
 
 boundValues <- function(x, bounds) {
@@ -1011,18 +397,12 @@ getPWeightEstimates <- function(
   p.scoreBounds
 ) {
   flattenSamples.perm <- function(y) {
-    x <- NULL ## R CMD check
-    if (!is.null(dim(y)) && length(dim(y)) > 2L) {
-      evalx(dim(y), matrix(y, nrow = x[1L], ncol = x[2L] * x[3L]))
+    if (length(dim(y)) > 2L) {
+      matrix(y, nrow(y))
     } else {
       y
     }
   }
-
-  if (!is.character(estimand) || estimand[1L] %not_in% c("ate", "att", "atc")) {
-    stop("estimand must be one of 'ate', 'att', or 'atc'")
-  }
-  estimand <- estimand[1L]
 
   if (!is.null(weights)) {
     weights <- rep_len(weights, length(y))
@@ -1054,13 +434,7 @@ getPWeightEstimates <- function(
 
   p.score <- boundValues(p.score, p.scoreBounds)
 
-  if (!is.null(dim(p.score))) {
-    if (!all(dim(p.score) == origDims)) {
-      stop("dimensions of p.score samples must match that of observations")
-    }
-
-    p.score <- flattenSamples.perm(p.score)
-  }
+  p.score <- flattenSamples.perm(p.score)
 
   getPWeightEstimate <- getPWeightFunction(estimand, weights, icate, p.score)
   tmleFuncs <- getTMLEFunctions(estimand)
@@ -1142,171 +516,176 @@ getPWeightEstimates <- function(
   }
 }
 
-# TODO: rewrite this so it doesn't have to permute/transpose the samples
-getPWeightResponseFit <-
-  function(
-    response,
-    treatment,
-    confounders,
-    data,
-    subset,
-    weights,
-    estimand,
-    group.by = NULL,
-    use.ranef = TRUE,
-    group.effects = FALSE,
-    p.score,
-    samples.p.score,
-    pop.weights = NULL,
-    yBounds = c(.005, .995),
-    p.scoreBounds = c(0.025, 0.975),
-    ...
-  ) {
-    matchedCall <- match.call()
-    callingEnv <- parent.frame(1L)
+## The scores that an estimate is adjusted by: their draws, which end in the rows,
+## as a matrix that was given does not, or one for each row
+scoresToAdjustBy <- function(p.score, samples, method.trt) {
+  if (is.null(samples)) {
+    p.score
+  } else if (method.trt == "given") {
+    t(samples)
+  } else {
+    samples
+  }
+}
 
-    if (is.null(matchedCall$p.score) || is.null(p.score)) {
-      stop(
-        "propensity score weighting only possible if propensity score provided"
-      )
-    }
-
-    ## the estimator averages with the population weights, which bartc hands
-    ## over on the rows modeled; 'weights' are the response fit's own
-    weights <- pop.weights
-
-    bartCall <- redirectCall(matchedCall, quoteInNamespace(getBartResponseFit))
-    bartCall$calculateEstimates <- FALSE
-
-    fit <- data <- mu.hat.obs <- mu.hat.cf <- name.trt <- name.p.score <- trt <- sd.obs <- sd.cf <- commonSup.sub <- missingRows <- newGroup <-
-      groupColumns <- groupName <- NULL
-    assignAll(eval(bartCall, envir = callingEnv))
-
-    ## the estimates, the treatment and the scores run over every row
-    y.all <- responseOnRows(fit, data, missingRows)
-
-    mu.hat.obs.orig <- mu.hat.obs
-    mu.hat.cf.orig <- mu.hat.cf
-    # input dims are n.chains x n.samples x n.obs
-    # permuate to n.obs x n.chains x n.samples
-    if (length(dim(mu.hat.obs)) > 2L) {
-      mu.hat.obs <- aperm(mu.hat.obs, c(3L, 1L, 2L))
-      mu.hat.cf <- aperm(mu.hat.cf, c(3L, 1L, 2L))
-    } else {
-      mu.hat.obs <- t(mu.hat.obs)
-      mu.hat.cf <- t(mu.hat.cf)
-    }
-
-    mu.hat.1 <- mu.hat.obs * trt + mu.hat.cf * (1 - trt)
-    mu.hat.0 <- mu.hat.obs * (1 - trt) + mu.hat.cf * trt
-
-    p.score <- if (
-      !is.null(matchedCall$samples.p.score) && !is.null(samples.p.score)
-    ) {
-      samples.p.score
-    } else {
-      p.score
-    }
-    if (
-      !is.null(dim(p.score)) &&
-        length(dim(p.score)) < length(dim(mu.hat.obs.orig))
-    ) {
-      # chains were collapsed
-      n.chains <- dim(mu.hat.obs.orig)[1L]
-      n.samples <- dim(mu.hat.obs.orig)[2L]
-      n.obs <- dim(mu.hat.obs.orig)[3L]
-      p.score <- aperm(
-        array(p.score, c(n.chains, n.obs, n.samples)),
-        c(3L, 1L, 2L)
-      )
-    } else {
-      if (!is.null(dim(p.score))) {
-        p.score <- if (length(dim(p.score)) > 2L) {
-          aperm(p.score, c(3L, 1L, 2L))
-        } else {
-          t(p.score)
-        }
-      }
-    }
-
-    if (is.null(matchedCall[["group.by"]]) || !group.effects) {
-      if (any(commonSup.sub != TRUE)) {
-        addDimsToSubset(mu.hat.0 <- mu.hat.0[commonSup.sub, drop = FALSE])
-        addDimsToSubset(mu.hat.1 <- mu.hat.1[commonSup.sub, drop = FALSE])
-        addDimsToSubset(p.score <- p.score[commonSup.sub, drop = FALSE])
-
-        if (!is.null(weights)) weights <- weights[commonSup.sub]
-      }
-      stopIfNoWeight(weights, trt[commonSup.sub], estimand)
-
-      est <- getPWeightEstimates(
-        y.all[commonSup.sub],
-        trt[commonSup.sub],
-        weights,
-        estimand,
-        mu.hat.0,
-        mu.hat.1,
-        p.score,
-        yBounds,
-        p.scoreBounds
-      )
-    } else {
-      # we might have been given fixed effects which would live in a data frame, but we need
-      # a literal to estimate within subsets
-      group.by <- eval(
-        redirectCall(matchedCall, quoteInNamespace(getGroupBy)),
-        envir = callingEnv
-      )
-
-      est <- lapply(levels(group.by), function(level) {
-        levelRows <- group.by %in% level & commonSup.sub
-
-        addDimsToSubset(mu.hat.0 <- mu.hat.0[levelRows, drop = FALSE])
-        addDimsToSubset(mu.hat.1 <- mu.hat.1[levelRows, drop = FALSE])
-        addDimsToSubset(p.score <- p.score[levelRows, drop = FALSE])
-
-        if (!is.null(weights)) {
-          weights <- weights[levelRows]
-        }
-        if (groupHasNoWeight(weights, trt[levelRows], estimand)) {
-          return(NULL)
-        }
-
-        getPWeightEstimates(
-          y.all[levelRows],
-          trt[levelRows],
-          weights,
-          estimand,
-          mu.hat.0,
-          mu.hat.1,
-          p.score,
-          yBounds,
-          p.scoreBounds
-        )
-      })
-      est <- fillEmptyGroups(est)
-      names(est) <- levels(group.by)
-    }
-
-    namedList(
-      fit,
-      data,
-      mu.hat.obs = mu.hat.obs.orig,
-      mu.hat.cf = mu.hat.cf.orig,
-      name.trt,
-      name.p.score,
-      trt,
-      sd.obs,
-      sd.cf,
-      commonSup.sub,
-      missingRows,
-      newGroup,
-      groupColumns,
-      groupName,
-      est,
-      fitPars = namedList(yBounds, p.scoreBounds)
+## Propensity scores laid out as the draws of the outcome, 'mu', are: one score for
+## each row stays that, and draws of them are split by chain, or their chains
+## bound together, where those of the outcome are
+scoresAsDraws <- function(p.score, mu) {
+  if (is.null(dim(p.score))) {
+    return(p.score)
+  }
+  if (length(p.score) != length(mu)) {
+    draws <- c(length(p.score), length(mu)) / dim(mu)[length(dim(mu))]
+    stop(
+      gettextf(
+        "the propensity scores have %d draws and the response model has %d; the estimate needs one of each for every draw",
+        draws[1L],
+        draws[2L]
+      ),
+      call. = FALSE
     )
   }
+  size <- dim(mu)
+  if (length(dim(p.score)) == length(size)) {
+    p.score
+  } else if (length(size) > 2L) {
+    aperm(array(p.score, size[c(2L, 1L, 3L)]), c(2L, 1L, 3L))
+  } else {
+    matrix(aperm(p.score, c(2L, 1L, 3L)), size[1L], size[2L])
+  }
+}
+
+## The effect by the response methods "p.weight" and "tmle", in each draw of the
+## expected outcomes 'mu.0' and 'mu.1' and of the propensity scores, over the
+## 'rows' of the common support, or, where 'group.by' has the groups, those of
+## each group. 'pars' are what the method was asked for, its fitPars.
+estimatesByScore <- function(
+  method,
+  pars,
+  y,
+  trt,
+  mu.0,
+  mu.1,
+  p.score,
+  rows,
+  weights,
+  estimand,
+  group.by = NULL,
+  posteriorOfTMLE = TRUE,
+  n.threads = 1L
+) {
+  if (method == "tmle" && !posteriorOfTMLE) {
+    averaged <- function(x) {
+      if (is.null(dim(x))) x else apply(x, length(dim(x)), mean)
+    }
+    p.score <- averaged(p.score)
+    mu.0 <- averaged(mu.0)
+    mu.1 <- averaged(mu.1)
+  }
+  p.score <- scoresAsDraws(p.score, mu.1)
+  ## the estimators have the rows first
+  byRow <- function(x, at) {
+    x <- onRows(x, at)
+    if (length(dim(x)) > 2L) {
+      aperm(x, c(3L, 1L, 2L))
+    } else if (!is.null(dim(x))) {
+      t(x)
+    } else {
+      x
+    }
+  }
+  estimateOn <- function(at) {
+    if (method == "tmle") {
+      at <- at & !is.na(y)
+      pars$n.threads <- n.threads
+    }
+    given <- list(
+      y[at],
+      trt[at],
+      weights[at],
+      estimand,
+      byRow(mu.0, at),
+      byRow(mu.1, at),
+      byRow(p.score, at)
+    )
+    estimate <- if (method == "tmle") getTMLEEstimates else getPWeightEstimates
+    do.call(estimate, c(given, pars))
+  }
+
+  if (is.null(group.by)) {
+    stopIfNoWeight(weights[rows], trt[rows], estimand)
+    return(estimateOn(rows))
+  }
+  est <- lapply(levels(group.by), function(level) {
+    at <- group.by %in% level & rows
+    if (!groupHasNoWeight(weights[at], trt[at], estimand)) estimateOn(at)
+  })
+  est <- fillEmptyGroups(est)
+  names(est) <- levels(group.by)
+  est
+}
+
+## The effect by the response method 'method' from the fit 'of' an outcome, with
+## the settings of 'call', read in 'env', and what they were, as 'fitPars'
+adjustedEstimates <- function(
+  method,
+  of,
+  call,
+  env,
+  p.score,
+  weights,
+  group.effects,
+  verbose
+) {
+  setting <- function(name, default) getDotsArgument(call, name, env, default)
+  pars <- list(
+    yBounds = setting("yBounds", c(.005, .995)),
+    p.scoreBounds = setting("p.scoreBounds", c(0.025, 0.975))
+  )
+  posterior <- FALSE
+  if (method == "tmle") {
+    pars$depsilon <- setting("depsilon", 0.001)
+    pars$maxIter <- round(setting("maxIter", max(1000, 2 / pars$depsilon)), 0)
+    posterior <- setting("posteriorOfTMLE", TRUE)
+    if (setting("verbose", verbose)) {
+      cat("calculating TMLE adjustment\n")
+    }
+  }
+  group.by <- if (
+    setting("group.effects", group.effects) && !is.null(call[["group.by"]])
+  ) {
+    data <- eval(call[["data"]], env)
+    getGroupBy(call[["group.by"]], data, env, call[["subset"]])
+  }
+  ## the estimates, the treatment and the scores run over every row
+  y <- responseOnRows(of$fit, of$data, of$missingRows)
+  if (method == "tmle" && !is.null(group.by)) {
+    ## the common support rule and the missing responses leave rows out
+    isFit <- of$commonSup.sub & !is.na(y)
+    refuseGroupsOfOneArm(group.by[isFit], of$trt[isFit])
+  }
+  est <- estimatesByScore(
+    method,
+    pars,
+    y,
+    of$trt,
+    mu.0 = bcfObsCfToTrtCtl(of$mu.hat.cf, of$mu.hat.obs, of$trt),
+    mu.1 = bcfObsCfToTrtCtl(of$mu.hat.obs, of$mu.hat.cf, of$trt),
+    p.score,
+    rows = of$commonSup.sub,
+    weights,
+    eval(call[["estimand"]], env),
+    group.by,
+    posteriorOfTMLE = posterior,
+    n.threads = if (posterior) {
+      setting("n.threads", dbarts::guessNumCores())
+    } else {
+      1L
+    }
+  )
+  list(est = est, fitPars = pars)
+}
 
 getTMLEEstimates <- function(
   y,
@@ -1322,11 +701,6 @@ getTMLEEstimates <- function(
   maxIter,
   n.threads
 ) {
-  if (!is.character(estimand) || estimand[1L] %not_in% c("ate", "att", "atc")) {
-    stop("estimand must be one of 'ate', 'att', or 'atc'")
-  }
-  estimand <- estimand[1L]
-
   ## The per-draw loop below calls tmle::tmle, which draws on R's rng for its
   ## own nuisance fits, so the order the draws are visited in is part of the
   ## answer rather than a permutation of it. Lay a chain-separated fit out the
@@ -1334,12 +708,8 @@ getTMLEEstimates <- function(
   ## chain block, samples fastest - so the same fit gives the same estimate
   ## whether or not it was fit with the chains combined.
   flattenSamples.perm <- function(y) {
-    x <- NULL ## R CMD check
-    if (!is.null(dim(y)) && length(dim(y)) > 2L) {
-      evalx(
-        dim(y),
-        matrix(aperm(y, c(1L, 3L, 2L)), nrow = x[1L], ncol = x[2L] * x[3L])
-      )
+    if (length(dim(y)) > 2L) {
+      matrix(aperm(y, c(1L, 3L, 2L)), nrow(y))
     } else {
       y
     }
@@ -1350,18 +720,6 @@ getTMLEEstimates <- function(
     result <- aperm(array(result, c(dims[3L], dims[2L], 2L)), c(2L, 1L, 3L))
     dimnames(result) <- list(NULL, NULL, c("est", "se"))
     result
-  }
-
-  if (anyNA(y)) {
-    completeRows <- !is.na(y)
-    y <- y[completeRows]
-    z <- z[completeRows]
-    if (!is.null(weights)) {
-      weights <- weights[completeRows]
-    }
-    addDimsToSubset(mu.hat.0 <- mu.hat.0[completeRows, drop = FALSE])
-    addDimsToSubset(mu.hat.1 <- mu.hat.1[completeRows, drop = FALSE])
-    addDimsToSubset(p.score <- p.score[completeRows, drop = FALSE])
   }
 
   ## equal weights are no weights, however large: tmle normalizes them to sum to
@@ -1561,8 +919,12 @@ getTMLEEstimates <- function(
 
   getPWeightEstimate <- getTMLEPWeightFunction(estimand, numeric(), numeric())
 
-  mu.hat.0.deriv <- mu.hat.1.deriv <- p.score.deriv <- getIC <- calcLoss <- NULL
-  assignAll(getTMLEFunctions(estimand))
+  functions <- getTMLEFunctions(estimand)
+  mu.hat.0.deriv <- functions$mu.hat.0.deriv
+  mu.hat.1.deriv <- functions$mu.hat.1.deriv
+  p.score.deriv <- functions$p.score.deriv
+  getIC <- functions$getIC
+  calcLoss <- functions$calcLoss
 
   result <- t(sapply(seq_len(ncol(mu.hat.0.samp)), function(i) {
     mu.hat.0 <- mu.hat.0.samp[, i]
@@ -1677,229 +1039,3 @@ getTMLEEstimates <- function(
 
   result
 }
-
-getTMLEResponseFit <-
-  function(
-    response,
-    treatment,
-    confounders,
-    data,
-    subset,
-    weights,
-    estimand,
-    group.by = NULL,
-    use.ranef = TRUE,
-    group.effects = FALSE,
-    p.score,
-    samples.p.score,
-    verbose,
-    posteriorOfTMLE = TRUE,
-    pop.weights = NULL,
-    yBounds = c(.005, .995),
-    p.scoreBounds = c(0.025, 0.975),
-    depsilon = 0.001,
-    maxIter = max(1000, 2 / depsilon),
-    ...
-  ) {
-    matchedCall <- match.call()
-    callingEnv <- parent.frame(1L)
-
-    if (is.null(matchedCall$p.score) || is.null(p.score)) {
-      stop("TMLE only possible if propensity score provided")
-    }
-
-    ## the estimator averages with the population weights, which bartc hands
-    ## over on the rows modeled; 'weights' are the response fit's own
-    weights <- pop.weights
-
-    bartCall <- redirectCall(matchedCall, quoteInNamespace(getBartResponseFit))
-    bartCall$calculateEstimates <- FALSE
-
-    fit <- data <- mu.hat.obs <- mu.hat.cf <- name.trt <- name.p.score <- trt <- sd.obs <- sd.cf <- commonSup.sub <- missingRows <- newGroup <-
-      groupColumns <- groupName <- NULL
-    assignAll(eval(bartCall, envir = callingEnv))
-
-    ## the estimates, the treatment and the scores run over every row
-    y.all <- responseOnRows(fit, data, missingRows)
-
-    mu.hat.obs.orig <- mu.hat.obs
-    mu.hat.cf.orig <- mu.hat.cf
-    # input dims are n.chains x n.samples x n.obs
-    if (length(dim(mu.hat.obs)) > 2L) {
-      mu.hat.obs <- aperm(mu.hat.obs, c(3L, 1L, 2L))
-      mu.hat.cf <- aperm(mu.hat.cf, c(3L, 1L, 2L))
-    } else {
-      mu.hat.obs <- t(mu.hat.obs)
-      mu.hat.cf <- t(mu.hat.cf)
-    }
-
-    mu.hat.1 <- mu.hat.obs * trt + mu.hat.cf * (1 - trt)
-    mu.hat.0 <- mu.hat.obs * (1 - trt) + mu.hat.cf * trt
-
-    p.score <- if (
-      !is.null(matchedCall$samples.p.score) && !is.null(samples.p.score)
-    ) {
-      samples.p.score
-    } else {
-      p.score
-    }
-    if (
-      !is.null(dim(p.score)) &&
-        length(dim(p.score)) < length(dim(mu.hat.obs.orig))
-    ) {
-      n.chains <- dim(mu.hat.obs.orig)[1L]
-      n.samples <- dim(mu.hat.obs.orig)[2L]
-      n.obs <- dim(mu.hat.obs.orig)[3L]
-      p.score <- aperm(
-        array(p.score, c(n.samples, n.chains, n.obs)),
-        c(2L, 1L, 3L)
-      )
-    }
-    if (!is.null(dim(p.score))) {
-      p.score <- if (length(dim(p.score)) > 2L) {
-        aperm(p.score, c(3L, 1L, 2L))
-      } else {
-        t(p.score)
-      }
-    }
-
-    maxIter <- round(maxIter, 0)
-
-    if (verbose) {
-      cat("calculating TMLE adjustment\n")
-    }
-
-    if (is.null(matchedCall$group.by) || !group.effects) {
-      if (any(commonSup.sub != TRUE)) {
-        addDimsToSubset(mu.hat.0 <- mu.hat.0[commonSup.sub, drop = FALSE])
-        addDimsToSubset(mu.hat.1 <- mu.hat.1[commonSup.sub, drop = FALSE])
-
-        addDimsToSubset(p.score <- p.score[commonSup.sub, drop = FALSE])
-
-        if (!is.null(weights)) weights <- weights[commonSup.sub]
-      }
-      stopIfNoWeight(weights, trt[commonSup.sub], estimand)
-
-      if (posteriorOfTMLE) {
-        n.threads <- getDotsArgument(
-          matchedCall,
-          "n.threads",
-          callingEnv,
-          dbarts::guessNumCores()
-        )
-        est <- getTMLEEstimates(
-          y.all[commonSup.sub],
-          trt[commonSup.sub],
-          weights,
-          estimand,
-          mu.hat.0,
-          mu.hat.1,
-          p.score,
-          yBounds,
-          p.scoreBounds,
-          depsilon,
-          maxIter,
-          n.threads = n.threads
-        )
-      } else {
-        est <- getTMLEEstimates(
-          y.all[commonSup.sub],
-          trt[commonSup.sub],
-          weights,
-          estimand,
-          apply(mu.hat.0, 1L, mean),
-          apply(mu.hat.1, 1L, mean),
-          if (!is.null(dim(p.score))) apply(p.score, 1L, mean) else p.score,
-          yBounds,
-          p.scoreBounds,
-          depsilon,
-          maxIter,
-          n.threads = 1L
-        )
-      }
-    } else {
-      group.by <- eval(
-        redirectCall(matchedCall, quoteInNamespace(getGroupBy)),
-        envir = callingEnv
-      )
-
-      ## the common support rule and the missing responses leave rows out
-      isFit <- commonSup.sub & !is.na(y.all)
-      refuseGroupsOfOneArm(group.by[isFit], trt[isFit])
-
-      est <- lapply(levels(group.by), function(level) {
-        levelRows <- group.by %in% level & commonSup.sub
-
-        addDimsToSubset(mu.hat.0 <- mu.hat.0[levelRows, drop = FALSE])
-        addDimsToSubset(mu.hat.1 <- mu.hat.1[levelRows, drop = FALSE])
-
-        addDimsToSubset(p.score <- p.score[levelRows, drop = FALSE])
-
-        if (!is.null(weights)) {
-          weights <- weights[levelRows]
-        }
-        if (groupHasNoWeight(weights, trt[levelRows], estimand)) {
-          return(NULL)
-        }
-
-        if (posteriorOfTMLE) {
-          n.threads <- getDotsArgument(
-            matchedCall,
-            "n.threads",
-            callingEnv,
-            dbarts::guessNumCores()
-          )
-          getTMLEEstimates(
-            y.all[levelRows],
-            trt[levelRows],
-            weights,
-            estimand,
-            mu.hat.0,
-            mu.hat.1,
-            p.score,
-            yBounds,
-            p.scoreBounds,
-            depsilon,
-            maxIter,
-            n.threads = n.threads
-          )
-        } else {
-          getTMLEEstimates(
-            y.all[levelRows],
-            trt[levelRows],
-            weights,
-            estimand,
-            apply(mu.hat.0, 1L, mean),
-            apply(mu.hat.1, 1L, mean),
-            if (!is.null(dim(p.score))) apply(p.score, 1L, mean) else p.score,
-            yBounds,
-            p.scoreBounds,
-            depsilon,
-            maxIter,
-            n.threads = 1L
-          )
-        }
-      })
-      est <- fillEmptyGroups(est)
-      names(est) <- levels(group.by)
-    }
-
-    namedList(
-      fit,
-      data,
-      mu.hat.obs = mu.hat.obs.orig,
-      mu.hat.cf = mu.hat.cf.orig,
-      name.trt,
-      name.p.score,
-      trt,
-      sd.obs,
-      sd.cf,
-      commonSup.sub,
-      missingRows,
-      newGroup,
-      groupColumns,
-      groupName,
-      est,
-      fitPars = namedList(yBounds, p.scoreBounds, depsilon, maxIter)
-    )
-  }
