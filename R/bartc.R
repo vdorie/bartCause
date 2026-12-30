@@ -1038,7 +1038,7 @@ bartc <- function(
       responseCall,
       callingEnv,
       if (p.scoreAsCovariate || readsScores) p.score,
-      rows.trt,
+      if (p.scoreAsCovariate || readsScores) rows.trt,
       offsets$rsp,
       treated$other
     ),

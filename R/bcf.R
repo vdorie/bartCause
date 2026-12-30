@@ -30,7 +30,7 @@ normalizeBCFSubset <- function(subset, n, rowNames) {
 
   ## a missing value in a logical subset drops its row, as a model frame does
   if (is.logical(subset)) {
-    return(which(subset))
+    return(unname(which(subset)))
   }
 
   if (is.character(subset)) {

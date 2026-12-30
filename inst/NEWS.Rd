@@ -548,6 +548,10 @@
       \item A \code{subset} or \code{data} in \code{args.trt} or
             \code{args.rsp} that gives the two models different rows is an
             error. 1.0-10 could give an estimate with the scores of other rows.
+      \item An \code{estimand} or a \code{p.score} in \code{args.rsp}, which
+            1.0-10 used, is named in a warning as not used: \code{estimand} is
+            an argument of \code{bartc} itself, and propensity scores are given
+            by \code{method.trt}.
       \item A \code{group.by} that reads the treatment, such as
             \code{paste(z, g)}, is treated as such a term is: worked out at both
             treatments, and left out of the propensity score model. 1.0-10 did

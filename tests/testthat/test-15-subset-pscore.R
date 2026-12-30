@@ -478,6 +478,12 @@ test_that("propensity scores for other rows than the response model's stop", {
       label = method.rsp
     )
   }
+  ## scores that no estimate reads
+  suppressWarnings(
+    alone <- fit(p.scoreAsCovariate = FALSE, args.trt = list(subset = first))
+  )
+  expect_equal(length(alone$p.score), 30L)
+  expect_equal(length(alone$trt), n)
   ## a length that divides that of the data, and scores that are no covariate
   expect_error(
     fit(
@@ -506,6 +512,12 @@ test_that("propensity scores for other rows than the response model's stop", {
   ## the same rows, given to each
   expect_equal(
     fit(args.trt = list(subset = first), args.rsp = list(subset = 1:30))$est,
+    fit(subset = first)$est
+  )
+  ## names are no part of the rows
+  named <- structure(frame$first, names = paste0("p", seq_len(n)))
+  expect_equal(
+    fit(args.trt = list(subset = named), args.rsp = list(subset = 1:30))$est,
     fit(subset = first)$est
   )
 })
