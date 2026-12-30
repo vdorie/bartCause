@@ -1863,11 +1863,16 @@ variableLabel <- function(expr, argument) {
 
 ## The arguments of bartc's, beside those of the model, that an outcome's fit reads
 outcomeArguments <- c(
-  "estimand",
   "commonSup.rule",
   "commonSup.cut",
   "crossvalidate",
   "treatment.split.prob"
+)
+
+## The arguments that args.rsp and args.trt do not give a fit, with where they belong
+notOfLists <- c(
+  estimand = "give it to bartc itself",
+  p.score = "give propensity scores by method.trt"
 )
 
 ## The arguments that a response method has of its own, which no BART fit reads
@@ -1880,6 +1885,7 @@ ownMethodArguments <- function(method) {
       c(
         modelArguments,
         outcomeArguments,
+        names(notOfLists),
         names(formals(dbarts::bart)),
         names(formals(dbarts::dbartsControl))
       )
@@ -1897,6 +1903,7 @@ responseMethodArguments <- function() {
   unique(c(
     modelArguments,
     outcomeArguments,
+    names(notOfLists),
     names(formals(bcf)),
     ownMethodArguments("tmle"),
     "verbose"

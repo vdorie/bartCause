@@ -275,3 +275,39 @@ test_that("the weights of a glm propensity model hide no variable of a held equa
   }
   expect_equal(scores(quote(held)), scores(quote(x1 + w)))
 })
+
+test_that("an estimand or a p.score in args.rsp is not used, with where to give it", {
+  for (method.rsp in c("bart", "bcf", "p.weight", "tmle")) {
+    fitRsp <- function(...) {
+      withCallingHandlers(
+        bartc(
+          y,
+          z,
+          x1 + x2,
+          data = formData,
+          method.rsp = method.rsp,
+          n.samples = 4L,
+          n.burn = 2L,
+          n.trees = 5L,
+          n.chains = 1L,
+          n.threads = 1L,
+          seed = 1L,
+          verbose = FALSE,
+          ...
+        ),
+        warning = function(w) said <<- c(said, conditionMessage(w))
+      )
+    }
+    said <- character()
+    plain <- suppressWarnings(fitRsp())
+    att <- suppressWarnings(fitRsp(args.rsp = list(estimand = "att")))
+    expect_equal(extract(att, "pate"), extract(plain, "pate"))
+    suppressWarnings(fitRsp(args.rsp = list(estimand = "ATT")))
+    told <- "arguments not used: 'estimand' (give it to bartc itself)"
+    expect_equal(sum(said == told), 2L, label = method.rsp)
+    scored <- suppressWarnings(fitRsp(args.rsp = list(p.score = x1)))
+    expect_equal(extract(scored, "pate"), extract(plain, "pate"))
+    told <- "arguments not used: 'p.score' (give propensity scores by method.trt)"
+    expect_true(told %in% said, label = method.rsp)
+  }
+})

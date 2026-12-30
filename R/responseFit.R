@@ -133,7 +133,8 @@ fitOutcome <- function(
 ## The rows that the fit of an outcome predicts: every row modeled, at the treatment
 ## it did not get, then those with a missing response, at the one they got
 testRows <- function(model) {
-  modeled <- model$data[model$rows, , drop = FALSE]
+  ## a tibble takes no row names
+  modeled <- as.data.frame(model$data[model$rows, , drop = FALSE])
   flipped <- atOtherTreatment(
     modeled,
     model$treatment,
@@ -349,7 +350,7 @@ fitOutcomeBCF <- function(model, call, env) {
   }
   ## the whole of the treatment, which the basis is built from before a subset
   z <- as.vector(oneColumn(model$data[[model$treatment]]))
-  own <- c(modelArguments, outcomeArguments)
+  own <- c(modelArguments, outcomeArguments, names(notOfLists))
   settings <- as.list(call)[-1L]
   settings <- lapply(settings[names(settings) %not_in% own], eval, env)
   if (is.null(settings[["n.chains"]])) {
@@ -637,6 +638,7 @@ adjustedEstimates <- function(
   env,
   p.score,
   weights,
+  estimand,
   group.effects,
   verbose
 ) {
@@ -677,7 +679,7 @@ adjustedEstimates <- function(
     p.score,
     rows = of$commonSup.sub,
     weights,
-    eval(call[["estimand"]], env),
+    estimand,
     group.by,
     posteriorOfTMLE = posterior,
     n.threads = if (posterior) {

@@ -888,8 +888,6 @@ bartc <- function(
       c("", modelArguments, outcomeArguments) |
       names(matchedCall) %not_in% names(formals(bartc))
   ]
-  responseCall$estimand <- estimand
-
   if (!is.null(matchedCall$commonSup.rule)) {
     if (is.null(matchedCall$commonSup.cut)) {
       commonSup.cut <- eval(formals(bartCause::bartc)$commonSup.cut)[match(
@@ -966,13 +964,12 @@ bartc <- function(
   }
   ## the propensity fit reads no family written in the call, only args.trt's
   trtReads <- setdiff(trtReads, "family")
+  given <- c(setdiff(names(matchedCall), names(formals(bartc))), argsRspNames)
+  toTrt <- if (method.trt == "bart") argsTrtGiven()
   overridden <- c(
     overridden,
-    methodArgumentsUnused(
-      method.rsp,
-      c(setdiff(names(matchedCall), names(formals(bartc))), argsRspNames),
-      if (method.trt == "bart") argsTrtGiven()
-    )
+    notOfLists[names(notOfLists) %in% c(given, toTrt)],
+    methodArgumentsUnused(method.rsp, given, toTrt)
   )
   for (name in intersect(
     setdiff(names(matchedCall)[-1L], c("", names(formals(bartc)))),
@@ -1055,6 +1052,7 @@ bartc <- function(
       callingEnv,
       scoresToAdjustBy(p.score, samples.p.score, method.trt),
       popWeights$value,
+      estimand,
       group.effects,
       verbose
     )
