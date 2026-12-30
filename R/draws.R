@@ -212,7 +212,7 @@ bartcDraws <- function(object, which = c("mu", "p.score")) {
       result$mu.hat.obs <- .subset2(object, "mu.hat.obs")
       result$mu.hat.cf <- .subset2(object, "mu.hat.cf")
     } else {
-      fit <- .subset2(object, "fit.rsp")
+      fit <- fitOf(object, "fit.rsp")
       combine <- .subset2(object, "combineChains")[["rsp"]]
       draws <-
         if (inherits(fit, "bartBCF")) {
@@ -242,7 +242,7 @@ bartcDraws <- function(object, which = c("mu", "p.score")) {
         list(NULL)
       } else {
         list(treatmentDraws(
-          .subset2(object, "fit.trt"),
+          fitOf(object, "fit.trt"),
           .subset2(object, "combineChains")[["trt"]]
         ))
       }
@@ -262,7 +262,18 @@ withDraws <- function(object, which = c("mu", "p.score")) {
   structure(held, class = oldClass(object))
 }
 
-## One of the three elements, as a plain list would answer for a name it holds
+## The fit 'name' of 'object', with its methods loaded, which a session that read
+## it from a file has not done
+fitOf <- function(object, name) {
+  fit <- .subset2(object, name)
+  if (inherits(fit, "stan4bartFit")) {
+    requireStan4bart()
+  }
+  fit
+}
+
+## One of the three elements or of the fits, as a plain list would answer for a name
+## it holds
 bartcElement <- function(x, name) {
   if (name %in% computedElements && !(name %in% names(unclass(x)))) {
     if (name == "samples.p.score") {
@@ -270,6 +281,8 @@ bartcElement <- function(x, name) {
     } else {
       bartcDraws(x, "mu")[[name]]
     }
+  } else if (name %in% c("fit.rsp", "fit.trt")) {
+    fitOf(x, name)
   } else {
     .subset2(x, name)
   }
@@ -294,7 +307,9 @@ bartcMatch <- function(x, name) {
       i <- bartcMatch(x, i)
       return(if (is.na(i)) NULL else bartcElement(x, i))
     }
-    if (i %in% computedElements) return(bartcElement(x, i))
+    if (i %in% c(computedElements, "fit.rsp", "fit.trt")) {
+      return(bartcElement(x, i))
+    }
   }
   NextMethod()
 }
