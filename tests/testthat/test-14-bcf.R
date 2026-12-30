@@ -678,43 +678,6 @@ test_that("a term that reads the treatment of other rows is refused, as in bartc
   }
 })
 
-test_that("predict refuses on both surfaces (FB5)", {
-  fit <- bcf(
-    y ~ x1 + x2 + x3,
-    data = linearFrame,
-    treatment = z,
-    n.trees = 10L,
-    n.samples = 3L,
-    n.burn = 2L,
-    n.chains = 2L,
-    n.threads = 1L,
-    verbose = FALSE
-  )
-  expect_error(
-    predict(fit, linearFrame),
-    "not available for a Bayesian causal forest fit"
-  )
-
-  bartcBCF <- bartc(
-    y,
-    z,
-    x,
-    data = testData,
-    method.rsp = "bcf",
-    method.trt = "glm",
-    n.trees = 10L,
-    n.samples = 3L,
-    n.burn = 2L,
-    n.chains = 2L,
-    n.threads = 1L,
-    verbose = FALSE
-  )
-  expect_error(
-    predict(bartcBCF, testData$x),
-    "not available for a Bayesian causal forest fit"
-  )
-})
-
 test_that("a binary response is linked last and reports no sigma (FB7)", {
   source(
     system.file("common", "binaryData.R", package = "bartCause"),

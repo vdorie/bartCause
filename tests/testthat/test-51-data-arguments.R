@@ -189,7 +189,13 @@ test_that("a bcf fit of a factor of many rare levels is that with them dense", {
   }
   newRows <- many[1:7, ]
   for (expr in expression(
-    bcf(y ~ x + f, many, treatment = z, factors = "indicators"),
+    bcf(
+      y ~ x + f,
+      many,
+      treatment = z,
+      factors = "indicators",
+      keepTrees = TRUE
+    ),
     bartc(
       y,
       z,
@@ -225,11 +231,10 @@ test_that("a bcf fit of a factor of many rare levels is that with them dense", {
         info = info
       )
     }
-    ## bcf predicts no outcome at new rows, only the propensity score
-    if (!isBCF) {
+    for (type in if (isBCF) "icate" else c("icate", "p.score")) {
       expect_equal(
-        predict(fit, newRows, type = "p.score"),
-        predict(dense, newRows, type = "p.score"),
+        predict(fit, newRows, type = type),
+        predict(dense, newRows, type = type),
         tolerance = 1e-8,
         info = info
       )

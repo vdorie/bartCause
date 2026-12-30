@@ -1964,15 +1964,12 @@ test_that("a confounder that calls a function of the user's is a column of what 
       info <- paste(where, deparse1(term))
       withTerm <- function(term) {
         call <- eval(bquote(substitute(.(calls[[where]]), list(TERM = term))))
-        call$keepTrees <- if (where != "bcf") TRUE
+        call$keepTrees <- TRUE
         call
       }
       fit <- rowsFit(withTerm(term), quote(rowsData))
       byHand <- rowsFit(withTerm(quote(value)), quote(whole))
       expect_equal(handDraws(fit), handDraws(byHand), info = info)
-      if (where == "bcf") {
-        next
-      }
       for (rows in list(lacks, lacks[7:1, ])) {
         withValue <- rows
         withValue$value <- onNew(term, rows)
@@ -2813,12 +2810,9 @@ test_that("a term is of the variables that the treatment is made of, as they are
   rows <- 1:7
   isL <- quote(bartc(y, l, x2 + I(l * x1), data = data))
   drawsOf <- function(expr, env = parent.frame()) {
-    expr$keepTrees <- !identical(expr$method.rsp, "bcf")
+    expr$keepTrees <- TRUE
     expr$method.trt <- "none"
     fit <- handFit(expr, env)
-    if (!expr$keepTrees) {
-      return(handDraws(fit))
-    }
     predicted <- lapply(c("mu", "icate"), function(type) {
       unname(predict(fit, data[rows, ], type = type))
     })
