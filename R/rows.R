@@ -1125,12 +1125,19 @@ changesElsewhere <- function(expr, rows, given, env) {
   after <- .GlobalEnv[[".Random.seed"]]
   on.exit(restoreSeed(after))
   columns <- treatmentColumns(rows)
+  ## the two values that are fit: a missing one and a third arm stay as they are, so
+  ## that rows picked by the treatment are the same ones
+  parts <- rows$table[names(rows$parts)]
+  if (!is.null(rows$z)) {
+    parts[[1L]] <- rows$z$value
+  }
+  isFit <- function(x) as.character(x) %in% unlist(lapply(parts, as.character))
   switched <- function(x, by) {
     for (name in intersect(names(columns), columnNames(x))) {
       was <- columnAt(x, name)
       if (any(vapply(columns[names(columns) == name], goesWith, NA, was))) {
-        values <- unique(was)
-        at <- seq_along(was) %% by == 0L
+        values <- Filter(isFit, stats::na.omit(unique(was)))
+        at <- which(was %in% values & seq_along(was) %% by == 0L)
         was[at] <- values[match(was[at], values) %% length(values) + 1L]
         if (is.list(x)) x[[name]] <- was else x[, name] <- was
       }

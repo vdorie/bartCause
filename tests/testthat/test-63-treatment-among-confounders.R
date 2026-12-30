@@ -499,6 +499,50 @@ test_that("confounders taken from the data by a call are its columns", {
   )
 })
 
+test_that("rows picked by the treatment are those of its confounders", {
+  E <- amongData[c("y", "z", "x1", "x2")]
+  ## a third arm, and a missing treatment
+  E$arm <- replace(c("A", "B")[E$z + 1], c(4, 9, 30), "C")
+  M <- E
+  M$z[c(3, 8, 21)] <- NA
+  forms <- list(
+    list(quote(M), quote(z), quote(!is.na(M$z))),
+    list(quote(M), quote(z), quote(complete.cases(M))),
+    list(quote(M), quote(z), quote(M$z %in% 0:1)),
+    list(quote(E), quote(arm), quote(E$arm != "C"))
+  )
+  for (form in forms) {
+    of <- list(d = form[[1L]], z = form[[2L]], i = form[[3L]])
+    of$treatment <- call("factor", call("[", call("$", of$d, of$z), of$i))
+    fit <- function(confounders) {
+      of$x <- confounders
+      amongFit(do.call(
+        bquote,
+        list(quote(bartc(.(d)$y[.(i)], .(treatment), .(x))), of)
+      ))
+    }
+    info <- deparse1(of$i)
+    ok <- eval(of$i)
+    x1 <- E$x1[ok]
+    x2 <- E$x2[ok]
+    expect_silent(
+      picked <- fit(bquote(.(d)[.(i), c("x1", "x2")], of))
+    )
+    byHand <- fit(quote(data.frame(x1, x2)))
+    expect_equal(givenOf(picked), givenOf(byHand), info = info)
+    ## and a product with it stops as before
+    products <- bquote(
+      model.matrix(~ x1 * .(z), .(d))[, -1][.(i)[!is.na(.(d)$z)], ],
+      of
+    )
+    expect_error(
+      suppressWarnings(fit(products)),
+      "is the same at both treatments",
+      info = info
+    )
+  }
+})
+
 test_that("a call that computes a column from the treatment stops", {
   E <- amongData[c("y", "z", "x1", "x2")]
   ok <- E$x2 < 1
