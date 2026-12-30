@@ -367,6 +367,38 @@ test_that("the caller's z is the treatment where that is written d$z", {
   )
 })
 
+test_that("the rows that a treatment is taken from are no part of it", {
+  d <- amongData
+  rows <- c(5:nrow(d), 1:4)
+  x <- as.matrix(d[c("x1", "x2")])
+  moved <- d[rows, ]
+  byHand <- givenOf(amongFit(quote(
+    bartc(moved$y, moved$z, moved[c("x1", "x2")])
+  )))
+  for (call in list(
+    quote(bartc(d$y[rows], d$z[rows], x[rows, ])),
+    quote(bartc(d[rows, "y"], d[rows, "z"], d[rows, c("x1", "x2")])),
+    quote(bartc(d[rows, ]$y, d[rows, ]$z, d[rows, c("x1", "x2")]))
+  )) {
+    expect_equal(givenOf(expect_silent(amongFit(call))), byHand)
+  }
+  ## but one that says which label a row has is
+  label <- c("no", "yes")
+  z <- d$z
+  coded <- quote(bartc(
+    y,
+    factor(label[z + 1], levels = label),
+    x1 + I(z * x2),
+    data = d
+  ))
+  expect_equal(
+    unname(givenOf(suppressMessages(amongFit(coded)))),
+    unname(givenOf(suppressMessages(amongFit(
+      quote(bartc(y, z, x1 + I(z * x2), data = d))
+    ))))
+  )
+})
+
 test_that("groups in the confounders and groups that are the treatment stop", {
   d <- amongData
   expect_error(

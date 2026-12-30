@@ -991,7 +991,16 @@ withParts <- function(rows, z) {
     name %not_in% rows$given && sameColumn(get0(name, of$env), value)
   }
   add(expr, name, z)
-  for (part in if (!is.symbol(expr)) unique(partsOf(expr))) {
+  ## dose in c(0, 0, 1)[dose] is such a variable; z and i in z[i] are other rows
+  isOfRows <- function(part) {
+    value <- valueIfAny(eval(part, given, of$env))
+    deparse1(part) %in%
+      rows$given ||
+      is.atomic(value) &&
+        length(value) == rows$n &&
+        nrow(unique(data.frame(as.vector(value), z))) == 2L
+  }
+  for (part in if (!is.symbol(expr)) unique(partsOf(expr, isOfRows))) {
     value <- valueIfAny(eval(part, given, of$env))
     if (is.atomic(value) && is.null(dim(value)) && length(value) == rows$n) {
       ## d$z is the column z where 'data' is d, and the caller's z where that has
@@ -1011,7 +1020,7 @@ withParts <- function(rows, z) {
 }
 
 ## The variables that 'expr' has in it, each a name or a part of one, as d$z is
-partsOf <- function(expr) {
+partsOf <- function(expr, isOfRows) {
   if (!is.call(expr)) {
     return(if (is.symbol(expr)) list(expr))
   }
@@ -1023,7 +1032,8 @@ partsOf <- function(expr) {
   if (as.character(expr[[1L]])[1L] %in% c("$", "@")) {
     inside <- inside[1L]
   }
-  c(if (isPart(expr)) expr, unlist(lapply(unname(inside), partsOf)))
+  parts <- unlist(lapply(unname(inside), partsOf, isOfRows))
+  if (isPart(expr)) c(expr, Filter(isOfRows, parts)) else parts
 }
 
 ## 'e' with the column of each part of the treatment in the place of that, as it was
