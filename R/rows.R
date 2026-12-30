@@ -10,9 +10,12 @@
 ##   data's own columns, and 'others', what a list has beside these
 ## - named: the variables from outside the data that the equations name, and the
 ##   values that they have there; no other column has the name of one
+## - taken: the names in the equations, which no generated name may be
 ## - found: the values of the caller's variables from outside the data that are
 ##   columns too, by name
 ## - kept: the positions of the rows that are modeled
+## - isAlone: TRUE where 'na.action' did not say which rows it returned, so that no
+##   variable from outside the data can be matched to them
 ## - response, treatment: the names of their columns
 ## - z: the treatment as it was given (armsOf)
 ## - sets: the values under control and treatment of each variable that changes with
@@ -1112,10 +1115,7 @@ withGroupBy <- function(rows, model) {
   isFixed <- !is.null(use.ranef) && !isTRUE(as.logical(use.ranef))
   written <- rows$written[[argument]]
   ## a term is named without its parentheses
-  while (is.call(written$expr) && identical(written$expr[[1L]], quote(`(`))) {
-    written$expr <- written$expr[[2L]]
-  }
-  expr <- written$expr
+  expr <- written$expr <- unparen(written$expr)
   isColumn <- is.symbol(expr) && as.character(expr) %in% rows$given
   taken <- c(names(rows$table), rows$taken, if (rows$hasData) all.vars(expr))
   ## what is among the terms goes by what was written
