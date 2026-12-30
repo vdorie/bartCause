@@ -769,7 +769,7 @@ bcf <- function(
   }
 
   dataValue <- if (dataAreMissing) NULL else data
-  usesFormula <- is.formula(formula)
+  usesFormula <- is.language(formula) && formula[[1L]] == "~"
 
   if (usesFormula && !dataAreMissing && !is.list(dataValue)) {
     stop(

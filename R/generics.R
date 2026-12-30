@@ -10,13 +10,10 @@ combineChains <- function(samples, n.chains) {
     }
   }
 
-  x <- NULL
-  res <- evalx(
-    dim(samples),
-    matrix(aperm(samples, c(2L, 1L, 3L)), prod(x[1L:2L]), x[3L])
-  )
+  size <- dim(samples)
+  res <- matrix(aperm(samples, c(2L, 1L, 3L)), prod(size[1L:2L]), size[3L])
   if (!is.null(dimnames(samples))) {
-    dimnames(res) <- evalx(dimnames(samples), list(NULL, x[[length(x)]]))
+    dimnames(res) <- list(NULL, dimnames(samples)[[3L]])
   }
   res
 }
@@ -694,11 +691,9 @@ predict.bartcFit <-
       ...
     )
 
-    if (
-      inherits(predictArgs[[1L]], "stan4bartFit") &&
-        any(names(predictArgs) == "combineChains")
-    ) {
-      evalx(names(predictArgs), x[x == "combineChains"] <- "combine_chains")
+    if (inherits(predictArgs[[1L]], "stan4bartFit")) {
+      isCombined <- names(predictArgs) == "combineChains"
+      names(predictArgs)[isCombined] <- "combine_chains"
     }
     ## dbarts draws a hurdle or Student t fit's outcomes itself, in place of the
     ## expected values the draws are otherwise made at; a new row is drawn at
@@ -876,13 +871,13 @@ fittedOnRowsFit <-
           return(mean(result.i))
         }
 
-        ifelse_3(
-          !is.null(dim(result.i)),
-          type != "p.score",
-          apply(result.i, length(dim(result.i)), mean),
-          mean(result.i),
+        if (!is.null(dim(result.i))) {
+          apply(result.i, length(dim(result.i)), mean)
+        } else if (type != "p.score") {
+          mean(result.i)
+        } else {
           result.i
-        )
+        }
       }))
     }
 
@@ -1077,13 +1072,13 @@ extractBartcFit <-
 
       if (type == "pate") {
         pateOf <- function(result) {
-          result <- ifelse_3(
-            is.null(dim(result)),
-            length(dim(result)) == 2L,
-            result["est"],
-            result[, "est"],
+          result <- if (is.null(dim(result))) {
+            result["est"]
+          } else if (length(dim(result)) == 2L) {
+            result[, "est"]
+          } else {
             result[,, "est"]
-          )
+          }
           if (combineChains && length(dim(result)) == 2L) {
             as.vector(t(result))
           } else {

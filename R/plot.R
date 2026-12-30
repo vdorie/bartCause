@@ -419,9 +419,12 @@ plot_support <- function(
 
   trt <- x$trt[subset]
 
-  x.val <- y.val <- NULL
-  massign[x.val, xlab] <- getColumn(xvar, xlab)
-  massign[y.val, ylab] <- getColumn(yvar, ylab)
+  column <- getColumn(xvar, xlab)
+  x.val <- column[[1L]]
+  xlab <- column[[2L]]
+  column <- getColumn(yvar, ylab)
+  y.val <- column[[1L]]
+  ylab <- column[[2L]]
   plot(
     x.val,
     y.val,

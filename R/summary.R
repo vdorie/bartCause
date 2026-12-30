@@ -261,9 +261,8 @@ summaryATEFunctions <- list(
 )
 
 getATEEstimates <- function(object, target, ci.style, ci.level, pate.style) {
-  x <- NULL
   # nolint next: object_usage_linter. read by name through intervalCall below
-  ci.probs <- evalx((1 - ci.level) / 2, c(x, 1 - x))
+  ci.probs <- c((1 - ci.level) / 2, 1 - (1 - ci.level) / 2)
 
   # for R CMD check
   getPATEEstimate.tmle.nosamp <- getPATEIntervalFunction.tmle.nosamp <- getPATEEstimate.tmle.var.exp <-
