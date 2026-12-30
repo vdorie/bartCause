@@ -8,7 +8,16 @@
 ## returns the data as it is: for NULL, na.pass and na.fail, which
 ## withoutNaAction reads.
 naActionToApply <- function(expr, env) {
-  action <- eval(expr, env)
+  action <- asNaAction(eval(expr, env), env)
+  if (identical(action, stats::na.fail) || identical(action, stats::na.pass)) {
+    return(NULL)
+  }
+  action
+}
+
+## The function that an 'na.action' is, which can be given by its name in 'env';
+## NULL is left as it is
+asNaAction <- function(action, env) {
   if (is.null(action)) {
     return(NULL)
   }
@@ -32,10 +41,91 @@ naActionToApply <- function(expr, env) {
       call. = FALSE
     )
   }
-  if (identical(action, stats::na.fail) || identical(action, stats::na.pass)) {
-    return(NULL)
-  }
   action
+}
+
+## The 'action' of predict for the models that it asks, which each leave out the
+## rows missing what they read: 'apply', which keeps the places of those rows, as
+## na.exclude does, so that the rows of one model are those of another; and 'cut',
+## which takes them out of the draws or scores that predict returns, their rows
+## last, where the action itself does not keep their places. One that leaves out
+## no row, or keeps the places, is 'apply' itself, as dbarts tells it by what it is.
+naActionInPlace <- function(action) {
+  isCut <- FALSE
+  inPlace <- function(object, ...) {
+    kept <- action(object, ...)
+    left <- which(rownames(object) %not_in% rownames(kept))
+    if (length(left) > 0L && !inherits(attr(kept, "na.action"), "exclude")) {
+      isCut <<- TRUE
+      names(left) <- rownames(object)[left]
+      attr(kept, "na.action") <- structure(left, class = "exclude")
+    }
+    kept
+  }
+  asItIs <- list(
+    NULL,
+    dbarts::na.keepPredictors,
+    stats::na.exclude,
+    stats::na.pass,
+    stats::na.fail
+  )
+  isAsItIs <- any(vapply(asItIs, identical, NA, action))
+  list(
+    apply = if (isAsItIs) action else inPlace,
+    cut = function(result) {
+      if (!isCut) {
+        result
+      } else if (is.null(dim(result))) {
+        result[!is.na(result)]
+      } else {
+        isKept <- !apply(is.na(result), length(dim(result)), any)
+        if (length(dim(result)) > 2L) {
+          result[,, isKept, drop = FALSE]
+        } else {
+          result[, isKept, drop = FALSE]
+        }
+      }
+    }
+  )
+}
+
+## predict of a stan4bart fit, whose own method has no 'na.action': the rows of
+## 'newdata' missing a variable of the fit are given to it, and have a missing
+## value in each draw where it leaves them out. A group is not such a variable,
+## as a row without one is at a new group.
+predictStan4bart <- function(fit, newdata, offset = NULL, na.action, ...) {
+  terms <- attr(fit$frame, "terms")
+  ## each has the response first
+  variables <- lapply(c("variables.fixed", "variables.bart"), function(part) {
+    lapply(as.list(attr(terms, part))[-(1L:2L)], all.vars)
+  })
+  reads <- intersect(names(newdata), unlist(variables))
+  isIncomplete <- rowSums(is.na(newdata[reads])) > 0L
+  rows <- data.frame(
+    complete = ifelse(isIncomplete, NA, TRUE),
+    row.names = rownames(newdata)
+  )
+  isKept <- rep_len(TRUE, nrow(newdata))
+  if (any(isIncomplete) && !is.null(na.action)) {
+    isKept <- rownames(rows) %in% rownames(na.action(rows))
+  }
+  if (all(isKept)) {
+    return(predict(fit, newdata, offset = offset, ...))
+  }
+  if (length(offset) > 1L) {
+    offset <- offset[isKept]
+  }
+  if (!any(isKept)) {
+    size <- dim(extract(fit, combine_chains = FALSE))
+    return(array(NA_real_, c(length(isKept), size[-1L])))
+  }
+  draws <- predict(
+    fit,
+    newdata[isKept, , drop = FALSE],
+    offset = offset,
+    ...
+  )
+  draws[match(seq_along(isKept), which(isKept)), , , drop = FALSE]
 }
 
 ## The variables of a model, 'exprs' named by their labels for a message, each

@@ -235,7 +235,7 @@ test_that("predict of a bcf fit takes the treatment, the scores and the offset a
     given(type = "mu.0")
   )
   expect_error(
-    predict(fit, bare, "icate", offset = 0),
+    predict(fit, bare, "mu.1", offset = 0),
     "the fit has a propensity score, and predict needs those of the new rows"
   )
   expect_error(
@@ -251,6 +251,10 @@ test_that("predict of a bcf fit takes the treatment, the scores and the offset a
 
   ## a treatment written as an expression is worked out in newdata
   fit <- forestFit(quote(bcf(y ~ x1, forestData, treatment = zf == "yes")))
+  expect_error(
+    predict(fit, forestNew["x1"]),
+    "add 'zf' to 'newdata', which the treatment is computed from"
+  )
   expect_equal(
     predict(fit, forestNew[c("x1", "zf")]),
     predict(fit, forestNew["x1"], treatment = forestNew$z)
@@ -264,6 +268,60 @@ test_that("predict of a bcf fit takes the treatment, the scores and the offset a
     extract(fit, "icate"),
     tolerance = 1e-10
   )
+})
+
+test_that("the effect of a causal forest needs the scores of new rows only where it depends on them", {
+  asks <- "predict needs those of the new rows"
+  rows <- forestData[names(forestData) != "score"]
+  for (call in alist(
+    bcf(y ~ x1 + g, forestData, treatment = z, p.score = score),
+    bcf(b ~ x1 + score, forestData, treatment = z, p.score = score),
+    bcf(y ~ x1, forestData, treatment = z, p.score = score, offset = z * w)
+  )) {
+    fit <- forestFit(call)
+    for (type in c("icate", "tau")) {
+      expect_equal(
+        unname(predict(fit, rows, type)),
+        extract(fit, type),
+        tolerance = 1e-10
+      )
+    }
+    for (type in c("mu.1", "mu")) {
+      expect_error(predict(fit, rows, type), asks)
+    }
+  }
+  ## a term made of the score or of the treatment makes the effect depend on it
+  for (call in alist(
+    bcf(y ~ x1 + I(score^2), forestData, treatment = z, p.score = score),
+    bcf(y ~ x1 + I(z * x1), forestData, treatment = z, p.score = score)
+  )) {
+    fit <- forestFit(call)
+    for (type in c("icate", "tau")) {
+      expect_error(predict(fit, rows, type), asks)
+    }
+  }
+
+  ## scores that bartc was given
+  fitOf <- function(call) {
+    call[c("data", "method.trt")] <- alist(forestData, forestData$score)
+    forestFit(call)
+  }
+  fit <- fitOf(quote(bartc(y, z, x1, method.rsp = "bcf")))
+  expect_equal(
+    unname(predict(fit, rows, type = "icate")),
+    extract(fit, "icate"),
+    tolerance = 1e-10
+  )
+  none <- "no treatment model exists"
+  expect_error(predict(fit, rows, type = "mu.1"), none)
+  expect_error(predict(fit, rows, type = "ite"), none)
+  for (call in alist(
+    bartc(b, z, x1, method.rsp = "bcf"),
+    bartc(y, z, x1 + I(z * w), method.rsp = "bcf"),
+    bartc(y, z, x1, method.rsp = "bart")
+  )) {
+    expect_error(predict(fitOf(call), rows, type = "icate"), none)
+  }
 })
 
 test_that("predict of a bcf fit treats missing values as predict of a bart fit does", {

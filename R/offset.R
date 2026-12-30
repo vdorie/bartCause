@@ -808,15 +808,16 @@ refuseNewRows <- function(record, newdata) {
 }
 
 ## The scores of a glm or glmer propensity model on new rows, with its 'offset'
-## there. predict.glm evaluates that of the fit's call, and predict.merMod reads
-## none given as an argument, which is added here to the link.
+## there added to the link: predict.glm evaluates that of the fit's call, on every
+## row, and predict.merMod reads none given as an argument.
 predictGLMScores <- function(fit, newdata, offset, ...) {
-  if (isS4(fit) && !is.null(offset)) {
-    link <- predict(fit, newdata, type = "link", ...)
-    return(family(fit)$linkinv(link + offset))
+  if (!is.null(offset) && !isS4(fit)) {
+    fit$call["offset"] <- NULL
   }
-  if (!is.null(offset)) {
-    fit$call[["offset"]] <- offset
-  }
-  predict(fit, newdata, type = "response", ...)
+  link <- predict(fit, newdata, type = "link", ...)
+  ## in the places of the rows: glm returns none for a row that an 'na.action'
+  ## leaves out
+  link <- link[match(rownames(newdata), names(link))]
+  names(link) <- rownames(newdata)
+  family(fit)$linkinv(if (is.null(offset)) link else link + offset)
 }

@@ -202,6 +202,7 @@ predict.bartcFit <-
     ),
     combineChains = TRUE,
     offset = NULL,
+    na.action = dbarts::na.keepPredictors,
     ...
   ) {
     stopIfFitIsFromEarlierVersion(object)
@@ -217,6 +218,14 @@ predict.bartcFit <-
       )
     }
     type <- type[1L]
+    naAction <- naActionInPlace(asNaAction(na.action, parent.frame()))
+
+    ## a causal forest's scores cancel out of its effect on a continuous response
+    ## where no term reads the treatment
+    isScoreRead <- !(type == "icate" &&
+      inherits(object$fit.rsp, "bartBCF") &&
+      object$fit.rsp$family == "gaussian" &&
+      is.null(object[["treated"]]))
 
     if (type != "p.score") {
       if (object$method.rsp %not_in% c("bart", "bcf")) {
@@ -251,7 +260,9 @@ predict.bartcFit <-
       ## over the confounder). It is NULL exactly when the response model has no
       ## score column, which is what the membership test used to stand in for.
       p.scoreName <- object$name.p.score
-      p.scoreAsCovariate <- !is.null(object$p.score) && !is.null(p.scoreName)
+      p.scoreAsCovariate <- !is.null(object$p.score) &&
+        !is.null(p.scoreName) &&
+        isScoreRead
       if (p.scoreAsCovariate && object$method.trt == "given") {
         stop(
           "predict requires fitting propensity scores to use in response model, however no treatment model exists"
@@ -493,8 +504,16 @@ predict.bartcFit <-
     ## bartc's draws
     responseDraws <- function(predictArgs) {
       isBCF <- inherits(object$fit.rsp, "bartBCF")
-      mu <- do.call(if (isBCF) "replayBCF" else "predict", predictArgs)
-      if (inherits(object$fit.rsp, "stan4bartFit")) {
+      isGrouped <- inherits(object$fit.rsp, "stan4bartFit")
+      predictRows <- if (isBCF) {
+        "replayBCF"
+      } else if (isGrouped) {
+        "predictStan4bart"
+      } else {
+        "predict"
+      }
+      mu <- do.call(predictRows, predictArgs)
+      if (isGrouped) {
         return(aperm(mu, c(3L, 2L, 1L)))
       }
       ## dbarts >= 1.0-0 keeps the one-chain margin predict() used to drop
@@ -584,6 +603,7 @@ predict.bartcFit <-
             object$fit.trt,
             x.new.g,
             offsetOnNewRows(object$offsets$trt, forOffset(x.new.g)),
+            na.action = naAction$apply,
             ...
           )
         } else {
@@ -591,6 +611,7 @@ predict.bartcFit <-
             object$fit.trt,
             x.new,
             offsetOnNewRows(object$offsets$trt, x.new),
+            na.action = naAction$apply,
             ...
           )
         }
@@ -618,10 +639,11 @@ predict.bartcFit <-
             formula(object$fit.trt),
             fittedGroupLevels(object$fit.trt)
           )
-          p.score <- predict(
+          p.score <- predictStan4bart(
             object$fit.trt,
             x.new.trt,
             offset = offsetOnNewRows(object$offsets$trt, forOffset(x.new.trt)),
+            na.action = naAction$apply,
             combine_chains = FALSE,
             ...
           )
@@ -632,6 +654,7 @@ predict.bartcFit <-
             x.new.trt,
             offset = offsetOnNewRows(object$offsets$trt, forOffset(x.new.trt)),
             combineChains = FALSE,
+            na.action = naAction$apply,
             ...
           )
           ## dbarts >= 1.0-0 keeps the one-chain margin predict() used to drop
@@ -642,7 +665,7 @@ predict.bartcFit <-
 
     n.chains <- object$n.chains
     if (type == "p.score") {
-      return(
+      return(naAction$cut(
         if (object$method.trt %in% "glm") {
           p.score
         } else if (combineChains) {
@@ -652,7 +675,7 @@ predict.bartcFit <-
         } else {
           p.score
         }
-      )
+      ))
     }
 
     if (p.scoreAsCovariate) {
@@ -660,10 +683,18 @@ predict.bartcFit <-
         p.score <- apply(p.score, length(dim(p.score)), mean)
       }
       x.new[[p.scoreName]] <- p.score
+    } else if (!isScoreRead && !is.null(p.scoreName)) {
+      x.new[[p.scoreName]] <- rep_len(0, nrow(x.new))
     }
 
     x.new.g <- withGroups(x.new, object$fit.rsp, "rsp")
-    predictArgs <- list(object$fit.rsp, x.new.g, combineChains = FALSE, ...)
+    predictArgs <- list(
+      object$fit.rsp,
+      x.new.g,
+      combineChains = FALSE,
+      na.action = naAction$apply,
+      ...
+    )
 
     if (
       inherits(predictArgs[[1L]], "stan4bartFit") &&
@@ -749,13 +780,15 @@ predict.bartcFit <-
         ite = y.1 - y.0
       )
 
-    if (combineChains) {
-      combineChains(result, n.chains)
-    } else if (n.chains == 1L) {
-      addSingleChainDim(result, 2L)
-    } else {
-      result
-    }
+    naAction$cut(
+      if (combineChains) {
+        combineChains(result, n.chains)
+      } else if (n.chains == 1L) {
+        addSingleChainDim(result, 2L)
+      } else {
+        result
+      }
+    )
   }
 
 fitted.bartcFit <-
@@ -1329,13 +1362,16 @@ sampleFromPPD <- function(object, ev, scale = NULL) {
     stop("this fit's outcomes are drawn by dbarts, not from expected values")
   }
   if (kind != "continuous") {
-    values <- if (kind == "binary") {
-      rbinom(length(ev), 1L, ev)
+    ## a new row that an 'na.action' left out has no value to draw at
+    values <- rep_len(NA_integer_, length(ev))
+    at <- which(!is.na(ev))
+    values[at] <- if (kind == "binary") {
+      rbinom(length(at), 1L, ev[at])
     } else {
       rnbinom(
-        length(ev),
-        size = rep_len(shapeAlong(object, ev), length(ev)),
-        mu = ev
+        length(at),
+        size = rep_len(shapeAlong(object, ev), length(ev))[at],
+        mu = ev[at]
       )
     }
     if (length(dim(ev)) > 2L) {

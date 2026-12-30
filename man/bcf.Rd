@@ -131,9 +131,10 @@ bcf(formula, data, subset, weights, offset,
     \emph{prognostic-forest-only} column.
 
     For \code{predict}, the scores of the new rows, from the same model as those
-    of the fit. A fit made with scores needs them for every \code{type}. When not
-    given they are the column of \code{newdata} with the score's name, which is
-    \code{name.p.score} of the fit.
+    of the fit. When not given they are the column of \code{newdata} with the
+    score's name, which is \code{name.p.score} of the fit. Types \code{"icate"}
+    and \code{"tau"} need them only where a term of the formula is worked out from
+    the treatment or from the score.
   }
   \item{n.trees, base, power}{
     Number of trees and the tree structure prior for the prognostic forest.
@@ -493,8 +494,7 @@ fitted(fit, "varcount")$tau
 # what the treatment would do for new people
 x.new <- matrix(rnorm(15), 5, 3)
 df.new <- data.frame(x1 = x.new[,1], x2 = x.new[,2], x3 = x.new[,3])
-effects <- predict(fit, df.new, type = "icate",
-                   p.score = as.vector(pnorm(x.new \%*\% beta.z)))
+effects <- predict(fit, df.new, type = "icate")
 colMeans(effects)
 }
 \keyword{causal}

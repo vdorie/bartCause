@@ -14,8 +14,8 @@
             from a fit made with \code{keepTrees = TRUE}.
       \item \code{bartc} accepts \code{method.rsp = "bcf"}, fitting the response
             surface with a Bayesian causal forest and estimating treatment
-            effects as for \code{"bart"}, with \code{predict} for new rows as
-            well. \code{crossvalidate} is not available with it.
+            effects as for \code{"bart"}. \code{predict} gives its draws for
+            new rows too. \code{crossvalidate} is not available with it.
       \item \code{group.by} can be supplied together with \code{parametric};
             the varying intercept is added to the parametric equation.
       \item \code{bartc} gains \code{offset.rsp} and \code{offset.trt}, the

@@ -916,6 +916,16 @@ bcf <- function(
     resolveBCFName(written$p.score, "ps", c(reservedNames, name.trt))
   }
 
+  ## whether a term is worked out from the score's column, as I(ps^2) is; the
+  ## column alone is only the prognostic forest's
+  isScoreInTerm <- usesFormula &&
+    !is.null(name.p.score) &&
+    any(vapply(
+      lapply(attr(stats::terms(formula), "term.labels"), str2lang),
+      function(term) !is.symbol(term) && name.p.score %in% all.vars(term),
+      NA
+    ))
+
   fitEnv <- new.env(parent = callingEnv)
   dbartsDataCall <- quote(dbarts::dbartsData(
     formula = bcf.formula,
@@ -1055,11 +1065,16 @@ bcf <- function(
   }
   ## what predict reads on new rows: the treatment, the columns made of the
   ## values that an 'na.action' returned and of the terms that read the
-  ## treatment, and the offset
+  ## treatment, the offset, and whether a term reads the score
   if (!is.null(result[["fit"]])) {
     result[["newRows"]] <- c(
       newRows,
-      list(columns = naAnswer$read, treated = readTreated, offset = readOffset)
+      list(
+        columns = naAnswer$read,
+        treated = readTreated,
+        offset = readOffset,
+        isScoreInTerm = isScoreInTerm
+      )
     )
   }
   result
@@ -1516,7 +1531,15 @@ predict.bartBCF <-
       rep_len(value, n)
     }
 
-    if (!is.null(object$name.p.score)) {
+    ## the scores are the prognostic forest's, which cancels out of an effect: with
+    ## no other term made of them or of the treatment, neither an effect nor tau
+    ## depends on them
+    readsScore <- !is.null(object$name.p.score) &&
+      (type %not_in%
+        c("icate", "tau") ||
+        !is.null(read$treated) ||
+        read$isScoreInTerm)
+    if (readsScore) {
       if (is.null(p.score)) {
         p.score <- x[[object$name.p.score]]
       }
@@ -1540,13 +1563,26 @@ predict.bartBCF <-
         treatment <- valueOnNewRows(read$treatment, x)
       }
       if (is.null(treatment) || !all(treatment %in% c(0, 1))) {
+        ## the columns that it was written with
+        columns <- read$treatment$columns
+        lacking <- setdiff(columns, names(x))
+        if (length(lacking) > 0L) {
+          columns <- lacking
+        }
         stop(
           "type = \"",
           type,
           "\" needs the treatment of every new row, as 0 or 1: give 'treatment', ",
-          "or add a column '",
-          object$name.trt,
-          "' to 'newdata'",
+          "or add ",
+          if (length(columns) == 0L) {
+            paste0("a column '", object$name.trt, "' to 'newdata'")
+          } else {
+            paste0(
+              "'",
+              paste(columns, collapse = "', '"),
+              "' to 'newdata', which the treatment is computed from"
+            )
+          },
           call. = FALSE
         )
       }
@@ -1559,6 +1595,9 @@ predict.bartBCF <-
       asRead <- function(of) if (isOwn) asRowsHaveIt(of, x) else of
       rows <- x
       rows[[object$name.trt]] <- rep_len(arm, n)
+      if (!is.null(object$name.p.score) && !readsScore) {
+        rows[[object$name.p.score]] <- rep_len(0, n)
+      }
       rows <- withTreatedColumns(rows, asRead(read$treated), rep_len(arm, n))
       replayBCF(
         object,

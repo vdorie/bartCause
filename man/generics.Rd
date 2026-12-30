@@ -35,6 +35,7 @@ extract(object, \dots)
                  "p.score"),
         combineChains = TRUE,
         offset = NULL,
+        na.action = dbarts::na.keepPredictors,
         \dots)
 
 refit(object, newresp, \dots)
@@ -105,6 +106,12 @@ refit(object, newresp, \dots)
     not used for the propensity score: where \code{offset.trt} has no values for new rows, \code{predict} stops. For a
     \code{family = "hurdle.lognormal"} fit it is the positive part's, or \code{list(zero = , positive = )} gives
     one for each part.
+  }
+  \item{na.action}{
+    What \code{predict} does with a row of \code{newdata} that is missing a confounder. The default sends the
+    missing value the way the trees learned, and stops for a confounder that had none when they were fit.
+    \code{na.omit} leaves the row out of the result, and \code{na.exclude} keeps its place with missing
+    values. A function can also be given by its name.
   }
   \item{commonSup.rule, commonSup.cut}{As in \code{\link{bartc}}.}
   \item{\dots}{
@@ -178,7 +185,8 @@ refit(object, newresp, \dots)
   It is for fits with \code{method.rsp} \code{"bart"} or \code{"bcf"}; of the others it gives the propensity
   score alone. Requires model to be fit with \code{keepTrees} equal to \code{TRUE}, whose cost in memory
   \code{\link{bcf}} and \code{\link[dbarts]{bart}} describe. A fit made with propensity scores that were given
-  has no model for those of new rows, so \code{predict} stops. As \sQuote{\code{y}} values are
+  has no model for those of new rows, so \code{predict} stops, but for \code{"icate"} of a \code{"bcf"} fit to
+  a continuous response, which does not depend on them unless a confounder is worked out from the treatment. As \sQuote{\code{y}} values are
   all considered out of sample, the posterior predictive distribution is always used when relevant.
 }
 \value{
