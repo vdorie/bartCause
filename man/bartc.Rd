@@ -115,8 +115,8 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     predict, add such a term to \code{data} as a column instead. Of one that has
     the treatment in it, add the part without the treatment: a column is the same
     at both treatments, so for \code{I(z * (x - mean(x)))} make \code{x - mean(x)}
-    a column \code{xc} and write \code{I(z * xc)}. The same goes for a term that
-    looks a variable up by \code{get()}.
+    a column \code{xc} and write \code{I(z * xc)}. \code{predict} stops as well
+    for a term that looks a variable up by \code{get()}.
     \code{cut(x, c(0, 5, 10))}, \code{scale(x)} and \code{poly(x, 2)} are used
     as they are, as the last two keep the center and the scale that the fit had.
     A term that reads the treatment, as \code{I(z * x)} does, is worked
