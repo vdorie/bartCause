@@ -497,17 +497,32 @@ resolveOffset <- function(
     return(NULL)
   }
   result <- found[[which(isGiven)]]
-  result$record <- withSeedKept(offsetRecord(
+  result$record <- offsetRecordOf(
     given[[which(isGiven)]],
-    result$treatment,
-    c(names(data), columns),
+    argument,
+    result,
+    columns,
     env,
     read$n,
     data
-  ))
-  result$record$argument <- argument
-  result$record$parts <- names(asParts(result$is))
+  )
   result
+}
+
+## The record (offsetRecord) of the offset 'expr' of 'argument', whose values are
+## 'offset', what offsetAtBoth has of it
+offsetRecordOf <- function(expr, argument, offset, columns, env, n, data) {
+  record <- withSeedKept(offsetRecord(
+    expr,
+    offset$treatment,
+    c(names(data), columns),
+    env,
+    n,
+    data
+  ))
+  record$argument <- argument
+  record$parts <- names(asParts(offset$is))
+  record
 }
 
 ## What predict needs of an offset: its expression, the treatment it is written

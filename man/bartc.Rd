@@ -436,9 +436,11 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
           for \code{"bart"}, and adds to the effect. The treatment is masked out of both
           forests and the propensity score, when used as a covariate, out of the
           treatment forest. Treatment effect estimates are averaged as in
-          \code{"bart"}. Missing responses, crossvalidation, \code{parametric},
-          \code{group.by} with \code{use.ranef} equal to \code{TRUE}, and
-          \code{predict} are all refused for this method; see \code{\link{bcf}}
+          \code{"bart"}, and \code{\link[=bartc-generics]{predict}} gives the
+          same types at new rows. Missing responses, crossvalidation,
+          \code{parametric}, and
+          \code{group.by} with \code{use.ranef} equal to \code{TRUE}
+          are all refused for this method; see \code{\link{bcf}}
           for the standalone interface and the reasons.
     \item \code{"p.weight"} - individual effects are estimated as in
           \code{"bart"}, but treatment effect estimates are obtained by using a

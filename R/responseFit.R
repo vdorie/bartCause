@@ -968,7 +968,7 @@ getBCFResponseFit <- function(
     missingRows
   )
 
-  namedList(
+  result <- namedList(
     fit = fit,
     data = responseData,
     mu.hat.obs,
@@ -983,6 +983,10 @@ getBCFResponseFit <- function(
     est = NULL,
     fitPars = NULL
   )
+  if (!is.null(matchedCall[["group.by"]])) {
+    result$groupName <- groupName(dbartsDataCall)
+  }
+  result
 }
 
 boundValues <- function(x, bounds) {

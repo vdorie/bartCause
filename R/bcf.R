@@ -123,6 +123,19 @@ refuseKForBCF <- function(argNames) {
   }
 }
 
+## A flag as dbarts reads one: NULL is not stated, 'ifNull', and what as.logical()
+## makes TRUE or FALSE is taken
+readFlag <- function(value, name, ifNull) {
+  if (is.null(value)) {
+    return(ifNull)
+  }
+  flag <- suppressWarnings(as.logical(value))
+  if (length(flag) != 1L || is.na(flag)) {
+    stop("'", name, "' must be TRUE or FALSE")
+  }
+  flag
+}
+
 fitBCF <- function(
   dbartsDataCall,
   evalEnv,
@@ -155,12 +168,14 @@ fitBCF <- function(
   seed = NULL,
   call = NULL,
   ...,
+  keepTrees = FALSE,
   keepSampler = FALSE
 ) {
   n.samples <- coerceOrError(n.samples, "integer")[1L]
   n.burn <- coerceOrError(n.burn, "integer")[1L]
   n.chains <- coerceOrError(n.chains, "integer")[1L]
   n.threads <- coerceOrError(n.threads, "integer")[1L]
+  keepTrees <- readFlag(keepTrees, "keepTrees", FALSE)
 
   ## which interface the data call names: it decides where the row names come
   ## from, where the response is read for the missing-value refusal, and whether
@@ -320,7 +335,11 @@ fitBCF <- function(
     names(formals(dbarts::dbartsControl)),
     c("n.cuts", "useQuantiles")
   )
+  ## the other treatment's rows are read off the saved trees where the forests
+  ## differ there
+  readsTreatment <- length(columns.other) > 0L
   controlArgs <- list(
+    keepTrees = keepTrees || readsTreatment,
     n.chains = n.chains,
     n.threads = n.threads,
     n.burn = n.burn,
@@ -334,10 +353,6 @@ fitBCF <- function(
       controlFormals &
       names(extraArgs) %not_in% names(controlArgs)
   ]
-  readsTreatment <- length(columns.other) > 0L
-  if (readsTreatment) {
-    extraControl$keepTrees <- TRUE
-  }
   control <- do.call(dbarts::dbartsControl, c(controlArgs, extraControl))
 
   samplerEnv <- new.env(parent = priorEnv)
@@ -357,20 +372,8 @@ fitBCF <- function(
   ## by bare name wherever they fall in it, in samplerEnv's chain (priorEnv) to the
   ## caller of bcf() - including a '..N' left by a forwarding wrapper, which
   ## is dbarts's own recovery to make, not a bare eval here.
-  ## update.a and update.b are read as dbarts read them: NULL is "not stated"
-  ## and draws, and anything as.logical() makes one TRUE or FALSE is taken
-  asFlag <- function(value, name) {
-    if (is.null(value)) {
-      return(TRUE)
-    }
-    flag <- suppressWarnings(as.logical(value))
-    if (length(flag) != 1L || is.na(flag)) {
-      stop("'", name, "' must be TRUE or FALSE")
-    }
-    flag
-  }
-  update.a <- asFlag(update.a, "update.a")
-  update.b <- asFlag(update.b, "update.b")
+  update.a <- readFlag(update.a, "update.a", TRUE)
+  update.b <- readFlag(update.b, "update.b", TRUE)
   ## the unit of the link when the family the sampler takes is a binary one
   ## (probit 1, logistic pi / sqrt(3), the latent's standard deviation), and NA
   ## otherwise; read from the family handed over where there is one and
@@ -669,7 +672,12 @@ fitBCF <- function(
     result$icate <- convertBCFSamples(icate)
   }
 
-  if (keepSampler) {
+  ## the state is stored so that a fit saved with its trees predicts when it is
+  ## read back
+  if (keepTrees) {
+    sampler$storeState()
+  }
+  if (keepSampler || keepTrees) {
     result$fit <- sampler
   }
 
@@ -707,7 +715,8 @@ bcf <- function(
   verbose = TRUE,
   seed = NULL,
   ...,
-  keepSampler = FALSE
+  keepTrees = FALSE,
+  keepSampler = keepTrees
 ) {
   matchedCall <- match.call()
   sysCall <- sys.call()
@@ -808,6 +817,13 @@ bcf <- function(
       if (is.symbol(matchedCall$treatment)) as.character(matchedCall$treatment)
     )
   }
+  ## how predict reads a treatment written as an expression on new rows
+  newRows <- withSeedKept(argumentsOnNewRows(
+    as.call(list(quote(bcf), treatment = matchedCall$treatment)),
+    callingEnv,
+    if (is.list(dataValue)) rowsAsFrame(dataValue),
+    list()
+  ))
   asBartc <- matchedCall
   if (usesFormula) {
     asBartc$formula <- formula
@@ -856,7 +872,7 @@ bcf <- function(
     as.vector(resolveBCFColumn(matchedCall$p.score, dataValue, callingEnv))
   }
 
-  columns.other <- NULL
+  columns.other <- readTreated <- NULL
   if (usesFormula && is.list(dataValue) && !is.data.frame(dataValue)) {
     ## what a list has beside its columns, as a cutoff, is in no data frame
     isBeside <- vapply(dataValue, NROW, 0L) != length(z) &
@@ -876,6 +892,7 @@ bcf <- function(
       formula[[length(formula)]] <- treated$confounders
       dataValue <- treated$data
       columns.other <- treated$other
+      readTreated <- treated$read
     }
   }
 
@@ -949,7 +966,7 @@ bcf <- function(
   if (!weightsAreMissing) {
     dbartsDataCall$weights <- matchedCall$weights
   }
-  offset.effect <- NULL
+  offset.effect <- readOffset <- NULL
   if (!is.null(matchedCall$offset)) {
     columns <- if (!dataAreMissing && is.list(data)) data
     if (!subsetIsMissing) {
@@ -977,6 +994,15 @@ bcf <- function(
       fitEnv[["bcf.offset"]] <- offset$is
       dbartsDataCall$offset <- quote(bcf.offset)
       offset.effect <- offsetEffect(offset$is, offset$other, z)
+      readOffset <- offsetRecordOf(
+        matchedCall$offset,
+        "offset",
+        offset,
+        names(naAnswer$read),
+        callingEnv,
+        length(z),
+        if (!is.null(columns)) rowsAsFrame(columns)
+      )
     }
   }
 
@@ -1008,6 +1034,7 @@ bcf <- function(
     n.chains = n.chains,
     n.threads = n.threads,
     combineChains = combineChains,
+    keepTrees = keepTrees,
     keepSampler = keepSampler,
     verbose = verbose,
     seed = seed,
@@ -1022,6 +1049,15 @@ bcf <- function(
   )
   if (!is.null(naAnswer$omitted)) {
     result[["na.action"]] <- naAnswer$omitted
+  }
+  ## what predict reads on new rows: the treatment, the columns made of the
+  ## values that an 'na.action' returned and of the terms that read the
+  ## treatment, and the offset
+  if (!is.null(result[["fit"]])) {
+    result[["newRows"]] <- c(
+      newRows,
+      list(columns = naAnswer$read, treated = readTreated, offset = readOffset)
+    )
   }
   result
 }
@@ -1062,7 +1098,7 @@ withNaActionAppliedToBCF <- function(call, env, outcome) {
 ## reads the treatment a column of 'data' (withTreatedTerms), and the values of
 ## those columns at the 'other' treatment. NULL where there is none. A variable of
 ## the formula that is not in 'data' is a column of it too, so that a subset takes
-## its rows. The treatment, whose values are 'z', goes by what is 'written' where
+## its rows. 'read' has what predict needs of them (withTreatedColumns). The treatment, whose values are 'z', goes by what is 'written' where
 ## the formula reads the same values by that, as its terms name it so. Stops for a
 ## term that reads the treatment of other rows.
 withTreatedTermsOfBCF <- function(confounders, call, written, z, data, env) {
@@ -1099,7 +1135,8 @@ withTreatedTermsOfBCF <- function(confounders, call, written, z, data, env) {
     list(
       confounders = treated$call[["confounders"]],
       data = eval(treated$call[["data"]], treated$env),
-      other = treated$other
+      other = treated$other,
+      read = treated[c("treatment", "read")]
     )
   }
 }
@@ -1364,9 +1401,183 @@ residuals.bartBCF <- function(object, ...) {
     fitted(object, type = "mu.obs")
 }
 
-predict.bartBCF <- function(object, newdata, type = c("mu", "tau"), ...) {
-  stop(
-    "predict is not available for a Bayesian causal forest fit; use extract() or ",
-    "fitted() for the rows it was fit to"
-  )
+## Whether a fit has the trees of its draws, and not only its sampler
+bcfKeepsTrees <- function(object) {
+  !is.null(object[["fit"]]) && object$fit$control@keepTrees
 }
+
+## The predictions of a fit's saved trees at 'newdata', which has the columns of
+## its design, the treatment to predict at among them. They are those of dbarts'
+## predict, which is what handles missing values, names and chains, for the same
+## sampler as a fit of bart: each draw's forests, "forest", or their sum with that
+## draw's amplitudes, "bart", through the link for "ev".
+replayBCF <- function(object, newdata, type = "ev", ...) {
+  asBart <- structure(
+    list(fit = object$fit, glue = object$glue, family = object$family),
+    class = "bart",
+    forest.labels = bcfForestNames
+  )
+  if (type == "forest") {
+    return(predict(asBart, newdata, type = type, ...))
+  }
+  z <- newdata[[object$name.trt]]
+  if (!all(z %in% c(0, 1))) {
+    stop("the treatment in 'newdata' must be 0 or 1", call. = FALSE)
+  }
+  bases <- list(NULL, factor(as.numeric(z), levels = c(0, 1)))
+  predict(asBart, newdata, type = type, bases = bases, ...)
+}
+
+predict.bartBCF <-
+  function(
+    object,
+    newdata,
+    type = c("mu.obs", "mu.cf", "mu.1", "mu.0", "icate", "mu", "tau"),
+    treatment = NULL,
+    p.score = NULL,
+    offset = NULL,
+    combineChains = object[["combineChains"]],
+    na.action = dbarts::na.keepPredictors,
+    n.threads = object$fit$control@n.threads,
+    ...
+  ) {
+    issueWarningForUnknownArguments()
+
+    if (
+      !is.character(type) ||
+        type[1L] %not_in% eval(formals(predict.bartBCF)$type)
+    ) {
+      stop(
+        "type must be in '",
+        paste0(eval(formals(predict.bartBCF)$type), collapse = "', '"),
+        "'"
+      )
+    }
+    type <- type[1L]
+    if (!bcfKeepsTrees(object)) {
+      stop(
+        "predict requires the model to be fit with keepTrees = TRUE; ",
+        "pass keepTrees = TRUE to bcf"
+      )
+    }
+
+    read <- object[["newRows"]]
+    x <- withReadColumns(rowsAsFrame(newdata), read$columns)
+    n <- nrow(x)
+    isForest <- type %in% c("mu", "tau")
+    ## a forest's fits depend on the treatment where one of its columns does
+    readsTreatment <- type %in%
+      c("mu.obs", "mu.cf") ||
+      isForest && !is.null(read$treated)
+
+    warnArgumentsNotUsed(c(
+      treatment = if (!is.null(treatment) && !readsTreatment) {
+        paste0("type = \"", type, "\" does not read it")
+      },
+      p.score = if (!is.null(p.score) && is.null(object$name.p.score)) {
+        "the model was fit without one"
+      },
+      offset = if (!is.null(offset) && isForest) {
+        paste0("type = \"", type, "\" does not read it")
+      }
+    ))
+    if (!is.null(offset)) {
+      offset <- checkedOffset(offset, "'offset'", n, ofNew = " of 'newdata'")
+    }
+
+    ## one value for each new row, or one for all of them
+    perRow <- function(value, argument) {
+      value <- as.vector(oneColumn(value))
+      if (length(value) %not_in% c(1L, n)) {
+        stop(
+          "'",
+          argument,
+          "' must have one value for each row of 'newdata' (",
+          n,
+          "), but its length is ",
+          length(value),
+          call. = FALSE
+        )
+      }
+      rep_len(value, n)
+    }
+
+    if (!is.null(object$name.p.score)) {
+      if (is.null(p.score)) {
+        p.score <- x[[object$name.p.score]]
+      }
+      if (is.null(p.score)) {
+        stop(
+          "the fit has a propensity score, and predict needs those of the new rows: ",
+          "give 'p.score', or add a column '",
+          object$name.p.score,
+          "' to 'newdata'",
+          call. = FALSE
+        )
+      }
+      x[[object$name.p.score]] <- perRow(p.score, "p.score")
+    }
+
+    z <- if (readsTreatment) {
+      if (is.null(treatment)) {
+        treatment <- x[[object$name.trt]]
+      }
+      if (is.null(treatment)) {
+        treatment <- valueOnNewRows(read$treatment, x)
+      }
+      if (is.null(treatment) || !all(treatment %in% c(0, 1))) {
+        stop(
+          "type = \"",
+          type,
+          "\" needs the treatment of every new row, as 0 or 1: give 'treatment', ",
+          "or add a column '",
+          object$name.trt,
+          "' to 'newdata'",
+          call. = FALSE
+        )
+      }
+      as.numeric(perRow(treatment, "treatment"))
+    }
+
+    ## the predictions with each row at the treatment 'arm', 'isOwn' where that is
+    ## the one it got
+    replay <- function(arm, isOwn = FALSE, type = "ev", ...) {
+      asRead <- function(of) if (isOwn) asRowsHaveIt(of, x) else of
+      rows <- x
+      rows[[object$name.trt]] <- rep_len(arm, n)
+      rows <- withTreatedColumns(rows, asRead(read$treated), rep_len(arm, n))
+      replayBCF(
+        object,
+        rows,
+        type,
+        offset = if (type != "forest") {
+          offsetOnNewRows(asRead(read$offset), x, rep_len(arm, n), offset)
+        },
+        combineChains = FALSE,
+        na.action = na.action,
+        n.threads = n.threads,
+        ...
+      )
+    }
+
+    result <- switch(
+      type,
+      mu.obs = replay(z, isOwn = TRUE),
+      mu.cf = replay(1 - z),
+      mu.1 = replay(1),
+      mu.0 = replay(0),
+      icate = replay(1, type = "bart") - replay(0, type = "bart"),
+      {
+        ## neither forest splits on the treatment itself
+        fits <- replay(
+          if (is.null(z)) 0 else z,
+          isOwn = TRUE,
+          type = "forest",
+          forest = type
+        )
+        array(fits, dim(fits)[1L:3L], dimnames(fits)[1L:3L]) /
+          object$response.scale
+      }
+    )
+    if (combineChains) combineChains(result, object$n.chains) else result
+  }

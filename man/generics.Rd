@@ -175,7 +175,10 @@ refit(object, newresp, \dots)
   common support rules. To refit those models on a subset, see the examples in \code{\link{bartc}}.
   
   \code{predict} allows the fitted model to be used to make predictions on an out-of-sample set.
-  Requires model to be fit with \code{keepTrees} equal to \code{TRUE}. As \sQuote{\code{y}} values are
+  It is for fits with \code{method.rsp} \code{"bart"} or \code{"bcf"}; of the others it gives the propensity
+  score alone. Requires model to be fit with \code{keepTrees} equal to \code{TRUE}, whose cost in memory
+  \code{\link{bcf}} and \code{\link[dbarts]{bart}} describe. A fit made with propensity scores that were given
+  has no model for those of new rows, so \code{predict} stops. As \sQuote{\code{y}} values are
   all considered out of sample, the posterior predictive distribution is always used when relevant.
 }
 \value{

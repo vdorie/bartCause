@@ -219,19 +219,11 @@ predict.bartcFit <-
     type <- type[1L]
 
     if (type != "p.score") {
-      ## bcf is designed to make individual predictions; what it cannot do is make
-      ## them out of sample, so it gets its own refusal rather than the one below
-      if (object$method.rsp == "bcf") {
-        stop(
-          "predict is not available for a Bayesian causal forest fit; use extract() or ",
-          "fitted() for the rows it was fit to"
-        )
-      }
-      if (object$method.rsp != "bart") {
+      if (object$method.rsp %not_in% c("bart", "bcf")) {
         stop(
           "predict(type = '",
           type,
-          "', ...) requires method.rsp == 'bart'; other methods not designed to make individual predictions"
+          "', ...) requires method.rsp == 'bart' or 'bcf'; other methods not designed to make individual predictions"
         )
       }
 
@@ -240,11 +232,16 @@ predict.bartcFit <-
         object$fit.rsp$sampler.bart
       } else if (inherits(object$fit.rsp, "bartHurdle")) {
         object$fit.rsp$zero$fit
+      } else if (inherits(object$fit.rsp, "bartBCF")) {
+        if (bcfKeepsTrees(object$fit.rsp)) object$fit.rsp$fit
       } else {
         object$fit.rsp$fit
       }
       if (is.null(trees)) {
-        stop(noTreesMessage("response", "method.rsp = 'bart'"))
+        stop(noTreesMessage(
+          "response",
+          paste0("method.rsp = '", object$method.rsp, "'")
+        ))
       }
 
       ## the column the response fitter put the score in, taken from the fit
@@ -263,17 +260,7 @@ predict.bartcFit <-
     }
 
     ## a list of columns is read as a list given as 'data' is
-    if (isListOfColumns(newdata)) {
-      rows <- vapply(newdata, NROW, 0L)
-      newdata <- listAsDataFrame(newdata, max(rows))$data
-    }
-    x.new <- as.data.frame(
-      if (is.null(dim(newdata)) && length(newdata) > 0L) {
-        matrix(newdata, ncol = length(newdata))
-      } else {
-        newdata
-      }
-    )
+    x.new <- rowsAsFrame(newdata)
     ## what is given for a factor treatment is its labels where it all is, and
     ## numbers are 0 and 1 where they are not
     given <- x.new[[object$name.trt]]
@@ -502,8 +489,11 @@ predict.bartcFit <-
       }
       groups
     }
-    ## the response model's predictions laid out as bartc's draws
-    responseDraws <- function(mu) {
+    ## the response model's predictions, of the arguments of predict, laid out as
+    ## bartc's draws
+    responseDraws <- function(predictArgs) {
+      isBCF <- inherits(object$fit.rsp, "bartBCF")
+      mu <- do.call(if (isBCF) "replayBCF" else "predict", predictArgs)
       if (inherits(object$fit.rsp, "stan4bartFit")) {
         return(aperm(mu, c(3L, 2L, 1L)))
       }
@@ -553,7 +543,7 @@ predict.bartcFit <-
         unlist(offsets)
       }
       predictArgs[[2L]] <- do.call(rbind, at)
-      mu <- responseDraws(do.call("predict", predictArgs))
+      mu <- responseDraws(predictArgs)
       blocks <- lapply(seq_along(treatments) - 1L, function(i) {
         rows <- i * nrow(x) + seq_len(nrow(x))
         if (length(dim(mu)) > 2L) {
@@ -721,7 +711,7 @@ predict.bartcFit <-
       object$treated <- asRowsHaveIt(object[["treated"]], x.new)
       predictArgs <- withNewOffset(predictArgs, z)
       predictArgs[[2L]] <- atTreatment(predictArgs[[2L]], z)
-      mu <- responseDraws(do.call("predict", predictArgs))
+      mu <- responseDraws(predictArgs)
 
       if (type == "y") {
         y <- if (drawn) mu else sampleFromPPD(object, mu)

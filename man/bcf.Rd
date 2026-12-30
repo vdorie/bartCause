@@ -29,7 +29,8 @@ bcf(formula, data, subset, weights, offset,
     tau.blocks = NULL,
     n.samples = 500L, n.burn = 500L, n.chains = 4L,
     n.threads = min(dbarts::guessNumCores(), n.chains), combineChains = TRUE,
-    verbose = TRUE, seed = NULL, \dots, keepSampler = FALSE)
+    verbose = TRUE, seed = NULL, \dots, keepTrees = FALSE,
+    keepSampler = keepTrees)
 
 \method{print}{bartBCF}(x, digits = max(3L, getOption("digits") - 3L), \dots)
 
@@ -45,7 +46,15 @@ bcf(formula, data, subset, weights, offset,
         combineChains = object[["combineChains"]],
         \dots)
 
-\method{predict}{bartBCF}(object, newdata, type = c("mu", "tau"), \dots)
+\method{predict}{bartBCF}(object, newdata,
+        type = c("mu.obs", "mu.cf", "mu.1", "mu.0", "icate", "mu", "tau"),
+        treatment = NULL,
+        p.score = NULL,
+        offset = NULL,
+        combineChains = object[["combineChains"]],
+        na.action = dbarts::na.keepPredictors,
+        n.threads = object$fit$control@n.threads,
+        \dots)
 
 \method{residuals}{bartBCF}(object, \dots)
 }
@@ -94,10 +103,23 @@ bcf(formula, data, subset, weights, offset,
     words, such as \code{2 * (arm != 1)}, can keep the value each row has. Numbers
     computed beforehand, or taken from elsewhere as in \code{2 * d$z}, are used
     as given under both treatments, so the effect leaves them out.
+
+    For \code{predict}, the offset of the new rows, one number or one for each
+    row, used at both treatments. An offset of the fit that is written in the
+    columns of its \code{data} is worked out in \code{newdata}, and one given here
+    adds to it. One that was computed beforehand has no values for new rows, and
+    \code{predict} then stops until it is given them.
   }
   \item{treatment}{
     A binary treatment variable coded 0 and 1, or a reference to one in
     \code{data}. Both arms must be present after subsetting.
+
+    For \code{predict}, the treatment of the new rows as 0 and 1, one for each row
+    or one for all of them. When not given it is the column of \code{newdata}
+    with the treatment's name, or it is worked out there where the fit's was
+    written as an expression, as \code{dose > 5}. Types \code{"mu.obs"} and
+    \code{"mu.cf"} need it, and \code{"mu"} and \code{"tau"} only where a term of
+    the formula is worked out from the treatment.
   }
   \item{moderators}{
     An optional character vector of design columns the treatment forest may
@@ -107,6 +129,11 @@ bcf(formula, data, subset, weights, offset,
   \item{p.score}{
     An optional propensity score, added to the design as a
     \emph{prognostic-forest-only} column.
+
+    For \code{predict}, the scores of the new rows, from the same model as those
+    of the fit. A fit made with scores needs them for every \code{type}. When not
+    given they are the column of \code{newdata} with the score's name, which is
+    \code{name.p.score} of the fit.
   }
   \item{n.trees, base, power}{
     Number of trees and the tree structure prior for the prognostic forest.
@@ -161,10 +188,16 @@ bcf(formula, data, subset, weights, offset,
     The default the accessors use: when \code{TRUE} they fold the chain margin
     into the sample margin. The fit always stores per-chain arrays.
   }
+  \item{keepTrees}{
+    Matched by its full name only, as it follows \code{\dots}. Whether to keep the
+    trees of every draw, which \code{predict} needs. They take about 40 MB of
+    memory for each 1,000 draws of the default 250 trees, however many rows are
+    fit.
+  }
   \item{keepSampler}{
     Matched by its full name only, as it follows \code{\dots}. Whether to keep the \code{\link[dbarts]{dbartsSampler-class}} object on the
     result, which allows the current-state per-forest variable counts to be
-    read.
+    read. It is always kept with \code{keepTrees = TRUE}.
   }
   \item{verbose}{
     Whether the sampler prints its progress.
@@ -193,7 +226,15 @@ bcf(formula, data, subset, weights, offset,
     named list.
   }
   \item{newdata}{
-    Not presently used; see Details.
+    The new rows: a data frame, a list of columns, or a matrix, with the
+    confounders under the names they have in the fit. A column that the formula
+    found outside \code{data} has to be in it as well.
+  }
+  \item{na.action}{
+    For \code{predict}, what is done with a new row that is missing a
+    confounder, as for \code{\link[dbarts:bartBT]{predict}} of a \code{bart} fit.
+    The default sends its missing value the way the trees learned, and stops for
+    a confounder that had none when they were fit.
   }
   \item{\dots}{
     Additional arguments passed to \code{\link[dbarts]{dbarts}} or
@@ -221,8 +262,8 @@ bcf(formula, data, subset, weights, offset,
   the fitted value is
   \eqn{a\mu(x_i) + b_{z_i}\tau(x_i)}{a mu(x_i) + b_z_i tau(x_i)}. Swapping
   \eqn{b_{z_i}}{b_z_i} for \eqn{b_{1 - z_i}}{b_(1-z_i)} gives the
-  counterfactual surface directly, with no test matrix, no out-of-sample
-  prediction and no second pass through the trees. A term of the formula that is
+  counterfactual surface directly, with no test matrix and no second pass
+  through the trees. A term of the formula that is
   worked out from the treatment, as \code{I(z * x)} is, has another value at the
   other treatment, and so have \eqn{\mu(x_i)}{mu(x_i)} and
   \eqn{\tau(x_i)}{tau(x_i)}: both are then read from the saved trees there.
@@ -334,9 +375,20 @@ bcf(formula, data, subset, weights, offset,
   \code{n.chains x n.samples}. With \code{combineChains = TRUE} no result has a
   chain dimension. The fields stored in the fit are not affected.
 
-  \strong{What a Bayesian causal forest cannot do here.} \code{predict} is
-  not available: use \code{extract} or \code{fitted} for the rows that were fit.
-  A missing response is refused, too; \code{na.action = na.omit} leaves its row
+  \strong{New rows.} \code{predict} gives the draws for new rows, from a fit made
+  with \code{keepTrees = TRUE}. Its types are those of \code{extract} that have a
+  value for each row, laid out in the same way: \code{"icate"} is what the
+  treatment would do for each new person, and needs no treatment in
+  \code{newdata}. \code{"mu.obs"} is at the treatment each new row has and
+  \code{"mu.cf"} at the other one. For a binary response \code{"icate"} is on
+  the latent scale, as from \code{extract}; the difference of the two
+  probabilities in each draw is \code{"mu.1"} minus \code{"mu.0"}. \code{"glue"},
+  \code{"sigma"} and \code{"varcount"} do not depend on the rows, so
+  \code{predict} does not have them. The forests of a draw are combined with that
+  draw's amplitudes, so average over the draws last.
+
+  \strong{What a Bayesian causal forest cannot do here.}
+  A missing response is refused; \code{na.action = na.omit} leaves its row
   out.
   Crossvalidation is refused: the crossvalidation engine has no multi-forest form. A varying intercept
   (\code{group.by} with \code{use.ranef = TRUE} through \code{\link{bartc}}) and
@@ -397,7 +449,11 @@ bcf(formula, data, subset, weights, offset,
                      accessors take as their default}
   \item{\code{call}}{the matched call, or the response fitter's when the fit
                      came from \code{bartc}}
-  \item{\code{fit}}{the sampler, only under \code{keepSampler = TRUE}}
+  \item{\code{fit}}{the sampler, only under \code{keepTrees} or
+                     \code{keepSampler = TRUE}}
+  \item{\code{newRows}}{what \code{predict} reads on new rows for the treatment,
+                     the offset and the terms worked out from the treatment. Only
+                     where there is a \code{fit}}
 }
 \author{
 Vincent Dorie: \email{vdorie@gmail.com}.
@@ -424,7 +480,8 @@ df <- data.frame(y = y, z = z, x1 = x[,1], x2 = x[,2], x3 = x[,3])
 
 # low parameters only for example
 fit <- bcf(y ~ x1 + x2 + x3, data = df, treatment = z, p.score = p.score,
-           n.samples = 100L, n.burn = 15L, n.chains = 2L, verbose = FALSE)
+           n.samples = 100L, n.burn = 15L, n.chains = 2L, verbose = FALSE,
+           keepTrees = TRUE)
 fit
 
 # the individual conditional average treatment effects
@@ -432,6 +489,13 @@ mean(fitted(fit, "icate"))
 
 # the treatment forest never splits on the propensity score or the treatment
 fitted(fit, "varcount")$tau
+
+# what the treatment would do for new people
+x.new <- matrix(rnorm(15), 5, 3)
+df.new <- data.frame(x1 = x.new[,1], x2 = x.new[,2], x3 = x.new[,3])
+effects <- predict(fit, df.new, type = "icate",
+                   p.score = as.vector(pnorm(x.new \%*\% beta.z)))
+colMeans(effects)
 }
 \keyword{causal}
 \keyword{bart}

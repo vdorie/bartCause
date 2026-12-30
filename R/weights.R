@@ -1282,7 +1282,7 @@ groupName <- function(call) {
 ## group.by as a fixed effect of a stan4bart, glm or glmer fit, in the words that
 ## dbarts has for its own. A group that is a number has no levels.
 checkFixedGroups <- function(fit, column, groups) {
-  if (inherits(fit, "bart")) {
+  if (inherits(fit, c("bart", "bartBCF"))) {
     return(invisible(NULL))
   }
   frame <- if (inherits(fit, "stan4bartFit")) {

@@ -234,6 +234,21 @@ listAsDataFrame <- function(data, n) {
   list(data = columns, others = data[!isColumn & nzchar(names(data))])
 }
 
+## Rows as a data frame, given as one, as a matrix, as a list of columns or, for
+## one row, as a vector
+rowsAsFrame <- function(rows) {
+  if (isListOfColumns(rows)) {
+    rows <- listAsDataFrame(rows, max(vapply(rows, NROW, 0L)))$data
+  }
+  as.data.frame(
+    if (is.null(dim(rows)) && length(rows) > 0L) {
+      matrix(rows, ncol = length(rows))
+    } else {
+      rows
+    }
+  )
+}
+
 isListOfColumns <- function(data) {
   is.list(data) && !is.data.frame(data) && !is.null(names(data))
 }
