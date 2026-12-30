@@ -657,7 +657,7 @@ withNaAction <- function(rows, action, scores = NULL, readsScores = TRUE) {
     if (of$to[1L] == "term") {
       kept <- keptCall(of$value, of$expr)
       needs <- newdataVars(list(term = kept), visibleIn(before, of$env), of$env)
-      rows$answered[[of$name]] <- c(
+      rows$ofAction[[of$name]] <- c(
         list(value = value, expr = of$expr, kept = kept),
         list(reads = FALSE, isRecast = TRUE),
         neededBy("term", needs)

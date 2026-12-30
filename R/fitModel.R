@@ -47,10 +47,10 @@ propensityTerms <- function(rows) {
     c(exprs, if (!is.null(group)) as.name(group)),
     readBy
   )))
-  isAnswer <- length(rows$treatmentFrom) > 0L &&
+  isMadeOf <- length(rows$treatmentFrom) > 0L &&
     all(rows$treatmentFrom %in% read)
-  answers <- if (isAnswer) rows$treatmentFrom
-  ofTreatment <- c(names(rows$sets), answers)
+  from <- if (isMadeOf) rows$treatmentFrom
+  ofTreatment <- c(names(rows$sets), from)
   ## a term with the treatment's name in it is known by its values: a function's own
   ## argument can have that name
   isOfTreatment <- function(e) {
@@ -59,7 +59,7 @@ propensityTerms <- function(rows) {
     text %in%
       c(rows$reads, rows$computed) ||
       isTRUE(rows$groups[[text]]$reads) ||
-      any(sources(e) %in% if (isVariable) ofTreatment else answers)
+      any(sources(e) %in% if (isVariable) ofTreatment else from)
   }
   reads <- function(e) any(vapply(variablesOf(e), isOfTreatment, NA))
   kept <- lapply(exprs, withoutTreatmentTerms, reads)
@@ -98,7 +98,7 @@ propensityTerms <- function(rows) {
   named <- lapply(given, function(of) {
     all.vars(inColumns(of$written, rows, names(rows$parts)))
   })
-  madeOf <- if (isAnswer) intersect(rows$treatmentFrom, unlist(named))
+  madeOf <- if (isMadeOf) intersect(rows$treatmentFrom, unlist(named))
   isOwn <- madeOf %in% rows$given
   madeOf[!isOwn] <- vapply(rows$parts[madeOf[!isOwn]], deparse1, "")
   list(

@@ -423,6 +423,111 @@ test_that("columns made from another table's treatment stop", {
   )
 })
 
+test_that("confounders taken from the data by a call are its columns", {
+  E <- amongData[c("y", "z", "x1", "x2")]
+  ok <- E$x2 < 1
+  new <- E[1:6, c("x1", "x2")]
+  clean <- quote(bartc(y, z, x1 + x2, data = E))
+  isTreatment <- leftOut("'z'")
+  ## as dplyr has it
+  select <- function(x, ...) {
+    at <- as.list(stats::setNames(seq_along(x), names(x)))
+    x[unlist(eval(substitute(list(...)), at))]
+  }
+  forms <- list(
+    list(quote(subset(E, select = -c(y, z)))),
+    list(quote(select(E, -y, -z))),
+    list(quote(select(E, "x1", "x2"))),
+    list(quote(within(E, rm(y, z)))),
+    list(quote(transform(E, y = NULL, z = NULL))),
+    list(quote(E[!(names(E) %in% c("y", "z"))])),
+    list(quote(E[, -(1:2)])),
+    list(quote(as.matrix(E[c("x1", "x2")]))),
+    list(quote(with(E, cbind(x1, x2)))),
+    list(quote(model.matrix(z ~ x1 + x2, E)[, -1])),
+    list(quote(model.matrix(~ . - y - z, E)[, -1])),
+    list(quote(model.matrix(~ x1 + x2 + z, E)[, -1]), isTreatment),
+    list(quote(cbind(E[c("x1", "x2")], arm = E$z)), leftOut("'arm'")),
+    list(quote(E[c("x1", "x2", "z")]), isTreatment)
+  )
+  for (form in forms) {
+    for (call in list(
+      bquote(bartc(E$y, E$z, .(form[[1L]]), keepTrees = TRUE)),
+      bquote(bartc(y, z, .(form[[1L]]), data = E, keepTrees = TRUE))
+    )) {
+      info <- deparse1(call)
+      if (!is.null(call$data) && identical(form[[1L]][[1L]], quote(cbind))) {
+        next
+      }
+      byHand <- clean
+      byHand$keepTrees <- TRUE
+      byHand <- amongFit(byHand)
+      fit <- warned(amongFit(call))
+      expect_identical(fit$said, as.character(unlist(form[-1L])), info = info)
+      expect_equal(givenOf(fit$value), givenOf(byHand), info = info)
+      expect_equal(
+        predict(fit$value, new, type = "icate"),
+        predict(byHand, new, type = "icate"),
+        info = info
+      )
+    }
+  }
+  fit <- quote(bartc(E$y[ok], E$z[ok], model.matrix(~ x1 + x2, E)[ok, -1]))
+  byHand <- quote(bartc(y, z, x1 + x2, data = E[ok, ]))
+  expect_equal(givenOf(amongFit(fit)), givenOf(amongFit(byHand)))
+
+  ## an earlier treatment of the same units, and one that is of other rows
+  before <- data.frame(z = rep(0:1, 40L), x2 = E$x2)
+  groups <- data.frame(z = c(0, 1, 1, 0))
+  g <- rep(1:4, 20L)
+  fits <- lapply(
+    list(
+      quote(bartc(E$y, E$z, data.frame(a = E$x1, b = before$z * before$x2))),
+      quote(bartc(E$y, E$z, cbind(a = E$x1, b = groups$z[g])))
+    ),
+    function(call) amongFit(call)
+  )
+  b <- before$z * E$x2
+  expect_equal(
+    givenOf(fits[[1L]]),
+    givenOf(amongFit(quote(bartc(E$y, E$z, data.frame(a = E$x1, b = b)))))
+  )
+  b <- groups$z[g]
+  expect_equal(
+    givenOf(fits[[2L]]),
+    givenOf(amongFit(quote(bartc(E$y, E$z, data.frame(a = E$x1, b = b)))))
+  )
+})
+
+test_that("a call that makes a product with the treatment stops", {
+  E <- amongData[c("y", "z", "x1", "x2")]
+  ok <- E$x2 < 1
+  products <- alist(
+    model.matrix(~ x1 * z, E)[, -1],
+    with(E, cbind(x1, zx = z * x1))[, 1:2],
+    transform(E, v = z * x1)[c("x1", "v")],
+    within(E, v <- z * x1)[c("x1", "v")]
+  )
+  products <- c(products, quote(model.matrix(y ~ .^2, E)[, -1]))
+  calls <- c(
+    lapply(products, function(e) bquote(bartc(E$y, E$z, .(e)))),
+    lapply(products[1:4], function(e) bquote(bartc(y, z, .(e), data = E))),
+    lapply(products[1:4], function(e) bquote(bartc(E$y, E$z == 1, .(e)))),
+    alist(
+      bartc(E$y[ok], E$z[ok], model.matrix(~ x1 * z, E)[ok, -1]),
+      bartc(E[ok, ]$y, E[ok, ]$z, model.matrix(~ x1 * z, E)[ok, -1])
+    )
+  )
+  for (call in calls) {
+    expect_error(
+      suppressWarnings(amongFit(call)),
+      "has 'z' in it but is the same at both treatments; use the column 'z' itself",
+      fixed = TRUE,
+      info = deparse1(call)
+    )
+  }
+})
+
 test_that("a matrix with a column without a name is without the treatment", {
   y <- amongData$y
   z <- amongData$z
@@ -460,7 +565,28 @@ test_that("groups that read the treatment as data$z are not in the scores", {
       fit
     })
     expect_equal(fits[[1L]]$p.score, fits[[2L]]$p.score)
+    ## a column of another table that has the treatment's name is a group
+    other <- data.frame(z = d$g)
+    fits <- lapply(
+      alist(bartc(d$y, d$z, d["x1"]), bartc(y, z, x1, data = d)),
+      function(call) {
+        call$use.ranef <- use.ranef
+        lapply(alist(other$z, d$g), function(groups) {
+          call$group.by <- groups
+          expect_silent(fit <- amongFit(call))
+          fit$p.score
+        })
+      }
+    )
+    for (scores in fits) {
+      expect_equal(scores[[1L]], scores[[2L]])
+      expect_equal(scores[[1L]], fits[[2L]][[1L]])
+    }
   }
+  fits <- lapply(alist(paste(d$z, g), paste(z, g)), function(groups) {
+    call <- bquote(bartc(y, z, x1, data = d, group.by = .(groups)))
+    suppressMessages(amongFit(call))
+  })
   ## as a column made beforehand is, where each clinic lies in one arm
   d$clinic <- paste(d$z, d$g)
   expect_silent(
@@ -520,11 +646,15 @@ test_that("what the confounders cannot have is named before a model is fit", {
   }
   refused(
     quote(bartc(y, z, x1 + z:x2, data = d)),
-    "'z:x2' is an interaction, as in lm, and 'confounders' cannot have one"
+    "'z:x2' is read as an interaction; name each variable, as in x1 + x2"
   )
   refused(
     quote(bartc(y, z, x1 + x2^z, data = d)),
-    "'x2^z' is an interaction"
+    "'x2^z' is read as an interaction; write I(x2^z) if it is arithmetic, or name"
+  )
+  refused(
+    quote(bartc(y, z, 0.5 * x1 + x2, data = d)),
+    "'0.5 * x1' is read as an interaction; write I(0.5 * x1) if it is arithmetic"
   )
   refused(
     quote(bartc(y, z, x1 + cut(z * x1, 3), data = d)),
