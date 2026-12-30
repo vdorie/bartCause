@@ -155,7 +155,7 @@ test_that("an offset that reads the treatment of other rows stops", {
       "' cannot be worked out at the other treatment: its value in a row ",
       "depends on the treatment of other rows, as mean(",
       centered,
-      ") does. Work the center out before the fit and write "
+      ") does. Work out before the call what it takes from the other rows, "
     )
   }
   refused <- function(treatment, offset, centered) {

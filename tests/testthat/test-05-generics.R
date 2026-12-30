@@ -27,9 +27,9 @@ p.score <- fitted(glm(
 
 set.seed(22)
 x.train <- data.frame(
-  z = testData$z,
   testData$x,
   p.score,
+  z = testData$z,
   g = factor(testData$g)
 )
 x.test <- x.train

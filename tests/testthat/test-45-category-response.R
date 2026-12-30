@@ -247,7 +247,7 @@ test_that("a response of three or more categories is refused before any model is
     fixed = TRUE
   )
   expect_error(
-    fitCat(quote(x1), family = "ordinal"),
+    fitCat(quote(x1), confounders = quote(x2), family = "ordinal"),
     "family = \"ordinal\" needs a response of categories"
   )
   ## the response is named as written

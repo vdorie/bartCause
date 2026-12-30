@@ -145,8 +145,8 @@ test_that("the values go to the columns that the trees have", {
     `poly(x1, 2).2` = 2,
     `log(x2)` = 1,
     f = 1,
-    z = 14 / 3,
-    ps = 1
+    ps = 1,
+    z = 14 / 3
   )
   expect_equal(args$rsp$split.probs, each * 0.6 / 7)
   cuts <- c(`log(x2)` = 7, .default = 50)
@@ -332,7 +332,7 @@ test_that("a confounder named z is not the treatment", {
     } else {
       bartArgsOf(fit)$rsp$split.probs
     }
-    expect_equal(unname(probs), c(0.4, 0.1, 0.4, 0.1), info = name)
+    expect_equal(unname(probs), c(0.1, 0.4, 0.1, 0.4), info = name)
     call$split.probs <- c(zz = 4, .default = 1)
     expect_error(
       eval(call),

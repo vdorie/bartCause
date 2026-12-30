@@ -17,8 +17,7 @@ test_that("bart fit matches manual call", {
     n.samples = 13L,
     n.trees = 7L
   )
-  x.train <- with(testData, cbind(z, x))
-  # colnames(x.train) <- c("x1", "x2", "x3", "z")
+  x.train <- with(testData, cbind(x, z))
   x.test <- x.train
   x.test[, "z"] <- 1 - x.test[, "z"]
   y <- testData$y
@@ -297,13 +296,13 @@ test_that("varying intercept fit matches manual call", {
   expect_true(inherits(bartcFit$fit.rsp, "stan4bartFit"))
   expect_equal(
     bartcFit$fit.rsp$call$formula,
-    y ~ bart(z + (V1 + V2 + V3)) + (1 | g),
+    y ~ bart(V1 + V2 + V3 + z) + (1 | g),
     ignore_attr = TRUE
   )
 
   set.seed(22)
   s4bFit <- stan4bart::stan4bart(
-    y ~ bart(z + V1 + V2 + V3) + (1 | g),
+    y ~ bart(V1 + V2 + V3 + z) + (1 | g),
     df,
     treatment = z,
     chains = 1L,

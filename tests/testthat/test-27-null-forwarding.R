@@ -10,7 +10,7 @@ df <- with(
 s4bResponse <- function(...) {
   set.seed(22)
   fit <- stan4bart::stan4bart(
-    y ~ bart(z + V1 + V2 + V3) + (1 | g),
+    y ~ bart(V1 + V2 + V3 + z) + (1 | g),
     df,
     treatment = z,
     chains = 1L,

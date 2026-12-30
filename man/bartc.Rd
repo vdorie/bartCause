@@ -82,7 +82,20 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     written or held in a variable. With or without \code{data},
     \code{x1 + x2} is two confounders; write \code{I(x1 + x2)} for their sum.
     Without \code{data}, anything that is not a sum is used as it is given: a
-    matrix, a data frame, one vector, or arithmetic such as \code{x1 * x2}. The \code{data} argument
+    matrix, a data frame, one vector, or arithmetic such as \code{x1 * x2}. The
+    parts of a sum are read as those of a formula, so \code{-x1 + x2} leaves
+    \code{x1} out, and arithmetic there is written in \code{I()}, as in
+    \code{I(0.5 * x1) + x2}. An interaction, as \code{x1:x2}, is refused, since
+    trees find these by themselves, and so are groups, as \code{(1 | g)}, which
+    go in \code{parametric} or \code{group.by}.
+
+    A confounder that is the treatment or the response is left out, with a
+    warning that names it. This goes by its values and not its name, so a matrix
+    or a data frame can hold either. The treatment is known under any coding, as
+    0 and 1 or by its labels. Another column that has one value in each
+    treatment group, as months of follow-up can, is left out too.
+
+    The \code{data} argument
     will be searched if supplied, and then where \code{bartc} was called, or,
     for the variables of a formula, where the formula was made. As in \code{\link{lm}}, \code{.} reads every column of
     \code{data} but the response and the treatment, or the columns they are
@@ -99,7 +112,11 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     \code{jitter(x)}, which draws random numbers, are fit, here and in
     \code{parametric}, but \code{predict} stops for them, since new rows
     would get other values. A fit that keeps its trees warns of that. To
-    predict, add such a term to \code{data} as a column instead.
+    predict, add such a term to \code{data} as a column instead. Of one that has
+    the treatment in it, add the part without the treatment: a column is the same
+    at both treatments, so for \code{I(z * (x - mean(x)))} make \code{x - mean(x)}
+    a column \code{xc} and write \code{I(z * xc)}. The same goes for a term that
+    looks a variable up by \code{get()}.
     \code{cut(x, c(0, 5, 10))}, \code{scale(x)} and \code{poly(x, 2)} are used
     as they are, as the last two keep the center and the scale that the fit had.
     A term that reads the treatment, as \code{I(z * x)} does, is worked
@@ -113,9 +130,9 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     is computed from as well, where all of them are confounders, as \code{dose}
     with \code{treatment = dose > 5}. The treatment in a term is what
     \code{treatment} says, written the same way, or a variable in it that has
-    one value for the treated and one for the untreated; everything else keeps
-    the value each row has, a copy of the treatment under another name as well,
-    so the effect leaves out what such a copy does. Make the
+    one value for the treated and one for the untreated; everything else in a
+    term keeps the value each row has, a copy of the treatment under another name
+    as well, so the effect leaves out what \code{I(copy * x)} does. Make the
     treatment a column of \code{data} and write terms with its name, in any
     wording. A term that has the name in it but is the same at both treatments,
     as \code{I(d$z * x)} is, stops the call: write \code{I(z * x)}.
@@ -246,6 +263,8 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     \code{data} first and then where the call was written, so a column hides a
     variable of the same name.
 
+    Groups that are the treatment itself are refused: for the effect among the
+    treated or the untreated, use \code{estimand}.
     A \code{group.by} that reads the treatment, as \code{paste(z, g)} does, is
     the group that each row is in, and stays so at the other treatment. It is left
     out of the propensity score model. Each such group has the rows of one arm;

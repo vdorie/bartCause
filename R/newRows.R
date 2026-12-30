@@ -83,7 +83,7 @@ atNewRows <- function(
   for (name in of$made) {
     made <- record$made[[name]]
     if (made$isHeld) {
-      refuseHeld(deparse1(made$expr))
+      refuseHeld(deparse1(made$expr), made$reads, record$name)
     }
     refuseLacking(setdiff(made$columns, names(given)), model)
     x[[name]] <- eval(made$kept, given, made$place)
@@ -91,10 +91,10 @@ atNewRows <- function(
   for (name in of$labels) {
     label <- record$groups[[name]]
     if (label$isHeld) {
-      refuseHeld(deparse1(label$expr))
+      refuseHeld(deparse1(label$expr), label$reads, record$name)
     }
     refuseLacking(setdiff(label$columns, names(given)), model)
-    x[[name]] <- eval(label$expr, given, label$env)
+    x[[name]] <- eval(label$expr, given, label$place)
   }
   if (!is.null(arm)) {
     x[[record$name]] <- if (record$isLogical) as.logical(arm) else arm
@@ -124,12 +124,24 @@ withArmSet <- function(record, x, arm, isOwn = FALSE) {
   x
 }
 
-refuseHeld <- function(text) {
+## Stops for a term, 'text', whose values are those of the rows that were fit alone
+refuseHeld <- function(text, reads, treatment) {
   stop(
     "'",
     text,
-    "' can't be used with new rows; add it to 'data' as a column and fit again",
+    "' can't be used with new rows; add ",
+    if (reads) partToAdd(treatment) else "it to 'data' as a column",
+    " and fit again",
     call. = FALSE
+  )
+}
+
+## What to add for a term that changes with the 'treatment', which no column does
+partToAdd <- function(treatment) {
+  paste0(
+    "its part without the treatment to 'data' as a column, write the term with '",
+    treatment,
+    "' itself,"
   )
 }
 
@@ -157,7 +169,7 @@ valueOnNewRows <- function(read, x) {
     !read$isHeld &&
     all(read$columns %in% names(x))
   if (isRead) {
-    oneColumn(withoutAsIs(valueIfAny(eval(read$expr, x, read$env))))
+    oneColumn(withoutAsIs(valueIfAny(eval(read$expr, x, read$place))))
   }
 }
 
@@ -256,20 +268,6 @@ refuseNewGroups <- function(read, model, isOwn, names) {
   )
 }
 
-## What an argument 'expr' of one value for each row, read in 'data' and then in
-## 'env', needs of new rows: whether it 'isHeld', its values being those of the rows
-## that were fit alone, or else the 'columns' and the 'env' that it is read in
-neededAlone <- function(expr, data, env) {
-  needs <- newdataVars(list(value = expr), data, env)
-  isHeld <- length(needs$held) > 0L
-  list(
-    expr = expr,
-    isHeld = isHeld,
-    columns = if (!isHeld) needs$columns$value,
-    env = alone(needs$env)
-  )
-}
-
 ## Warns of the terms of the equations of 'models', a character vector, that new
 ## rows cannot have, so that predict will stop for them
 warnOfHeldTerms <- function(rows, models) {
@@ -280,13 +278,20 @@ warnOfHeldTerms <- function(rows, models) {
     )
   })
   read <- unlist(lapply(unlist(exprs), all.vars))
-  held <- Filter(isTRUE, lapply(rows$made, `[[`, "isHeld"))
-  texts <- vapply(
-    rows$made[intersect(names(held), read)],
-    function(of) deparse1(of$expr),
-    ""
-  )
-  if (length(texts) > 0L) {
-    dbartsInternal("warnHeld")(unique(unname(texts)))
+  made <- rows$made[intersect(names(rows$made), read)]
+  held <- Filter(function(of) isTRUE(of$isHeld), made)
+  texts <- vapply(held, function(of) deparse1(of$expr), "")
+  reads <- vapply(held, `[[`, NA, "reads")
+  dbartsInternal("warnHeld")(unname(texts[!reads]))
+  for (text in unique(texts[reads])) {
+    warning(
+      "predict() will not work for new rows: '",
+      text,
+      "' depends on the training rows; to predict, add ",
+      partToAdd(rows$treatment),
+      " and fit again",
+      call. = FALSE,
+      immediate. = TRUE
+    )
   }
 }

@@ -17,17 +17,18 @@
 ## - isAlone: TRUE where 'na.action' did not say which rows it returned, so that no
 ##   variable from outside the data can be matched to them
 ## - response, treatment: the names of their columns
+## - parts: what the treatment is written as, by the name of its column, and then
+##   the variables that it is computed from, as z or d$z is in d$z == 1, by theirs
+##   (withParts)
 ## - z: the treatment as it was given (armsOf)
-## - sets: the values under control and treatment of each variable that changes with
-##   the treatment, by name: the treatment, and z where it is z == 1; 'hiddenSets',
-##   those of a name that another column has
-## - treatmentNames: the variables that the treatment is computed from, and
-##   'treatmentParts', those of them that are a part of another, as d$z is, by the
-##   names of their columns
+## - sets: the values under control and treatment of each of the 'parts' that has one
+##   in each arm, by name; 'treatmentFrom', the names of the others
 ## - equations: the confounders and the parametric part, as readEquation has them
 ## - groups: what each column of groups was written as (withGroup), and 'groupOf',
 ##   the column of each model and whether it 'isFixed'
 ## - offsets: those of each model, as readOffset has them
+## - labels: how a message names a column that a matrix had
+## - leftOut: what the warning says of each confounder left out (withoutAnswers)
 ## - made: what each column that is a term of an equation was written as
 ##   (readVariable), 'computed', those of them that change with the treatment
 ## - reads: the terms, as text, that change with the treatment
@@ -73,7 +74,8 @@ writtenAt <- function(expr, env) {
     if (is.na(at)) {
       return(asIs)
     }
-    ## the arguments that Recall gives a function are in the call of Recall
+    ## the arguments that Recall gives a function are in the call of Recall, and
+    ## name what is there, which can be another variable here
     isRecalled <- at > 1L && identical(sys.function(at - 1L), Recall)
     made <- if (isRecalled) at - 1L else at
     env <- callerOf(made)
@@ -265,8 +267,7 @@ readRows <- function(
     treatment <- treatment[[2L]]
   }
   rows$written$treatment$expr <- treatment
-  rows$treatmentNames <- namesOfTreatment(treatment, rows)
-  rows <- withTreatmentParts(rows)
+  rows <- withParts(rows, z)
   rows <- withEquations(rows)
   rows <- withValues(rows, z)
   if (identical(action, stats::na.fail)) {
@@ -288,8 +289,9 @@ readRows <- function(
     rows <- withGroupBy(rows, model)
   }
   for (argument in names(rows$equations)) {
-    rows <- withSettled(rows, argument)
+    rows <- withSettled(withoutAnswers(rows, argument), argument)
   }
+  warnLeftOut(rows)
   response <- written$response$expr
   value <- rows$values$response
   isColumn <- is.symbol(response) && as.character(response) %in% rows$given
@@ -400,12 +402,10 @@ withValues <- function(rows, z) {
 ## 'rows' with a new column, under 'name' or, where another is so named, with
 ## 'suffix' after it, and that name
 withColumn <- function(rows, value, name, suffix = ".") {
-  isOther <- vapply(rows$table, Negate(identical), NA, value)
-  others <- names(rows$table)[isOther]
-  if (!is.null(rows$named[[name]]) && !sameColumn(rows$named[[name]], value)) {
-    others <- c(others, name)
+  isOther <- function(of) !is.null(of[[name]]) && !sameColumn(of[[name]], value)
+  while (isOther(rows$table) || isOther(rows$named)) {
+    name <- paste0(name, suffix)
   }
-  name <- freeName(name, others, suffix)
   rows$table[[name]] <- value
   list(rows = rows, name = name)
 }
@@ -440,7 +440,21 @@ withColumnsOf <- function(rows, value, argument, suffix = "") {
     })
   }
   names <- columnLabels(value, suffix)
+  labels <- if (!is.null(dim(value))) labelsOfColumns(value)
   for (i in seq_along(names)) {
+    ## the treatment gives up its name, which predict has for the column
+    part <- match(names[i], names(rows$parts))
+    if (
+      !nzchar(suffix) &&
+        !is.na(part) &&
+        !sameColumn(rows$table[[names[i]]], columns[[i]]) &&
+        names[i] %not_in% rows$given
+    ) {
+      new <- freeName(names[i], c(names(rows$table), names, rows$taken))
+      for (of in intersect(c("parts", "table", "found"), names(rows))) {
+        names(rows[[of]])[names(rows[[of]]) == names[i]] <- new
+      }
+    }
     added <- withColumn(
       rows,
       columns[[i]],
@@ -449,8 +463,16 @@ withColumnsOf <- function(rows, value, argument, suffix = "") {
     )
     rows <- added$rows
     names[i] <- added$name
+    rows$labels[[added$name]] <- labels[i]
   }
   list(rows = rows, expr = sumOf(lapply(names, as.name)))
+}
+
+## The columns of 'value', a matrix or a data frame, as a message names them
+labelsOfColumns <- function(value) {
+  names <- colnames(value, do.NULL = FALSE, prefix = "")
+  isNamed <- !is.null(colnames(value)) & !is.na(names) & nzchar(names)
+  ifelse(isNamed, paste0("'", names, "'"), paste("column", seq_along(names)))
 }
 
 ## The equations
@@ -487,48 +509,40 @@ withEquations <- function(rows) {
     all.vars(of$expr)
   })))
   for (of in Filter(function(of) of$isTerms, equations)) {
-    for (name in rows$treatmentNames) {
-      rows$named[[name]] <- get0(name, rows$written$treatment$env)
-    }
     for (name in setdiff(all.vars(of$expr), rows$given)) {
       value <- get0(name, of$env)
       isColumn <- is.atomic(value) && NROW(value) == rows$n
       if (isColumn) rows$named[[name]] <- value
     }
   }
-  treatment <- rows$written$treatment
   madeOf <- unlist(lapply(
     rows$written[c("response", "treatment")],
     function(of) {
       columnsMadeOf(of$expr, rows$table, of$env)
     }
   ))
-  isOwn <- is.symbol(treatment$expr) &&
-    as.character(treatment$expr) %in% rows$given
   for (argument in names(equations)) {
     of <- equations[[argument]]
     if (!of$isTerms) {
       isAfter <- hasParametric && startsWith(argument, "confounders")
       suffix <- if (isAfter) "_bart" else ""
+      if (is.null(dim(of$value))) {
+        of$label <- if (is.language(of$expr)) deparse1(of$expr) else argument
+      }
       added <- withColumnsOf(rows, of$value, argument, suffix)
       rows <- added$rows
       names <- if (!rows$hasData) rownames(of$value)
       if (!is.null(names) && anyDuplicated(names) == 0L) {
         rownames(rows$table) <- names
       }
-      of$label <- if (is.null(dim(of$value))) {
-        if (is.language(of$expr)) deparse1(of$expr) else argument
-      }
       of$value <- NULL
       of$written <- of$expr <- added$expr
     } else {
       if ("." %in% all.vars(of$expr)) {
-        of$expr <- dotWrittenOut(
-          of$expr,
-          rows$given,
-          madeOf,
-          if (isOwn) as.character(treatment$expr) else character()
-        )
+        of$expr <- dotWrittenOut(of$expr, rows$given, madeOf)
+      }
+      if (argument == argumentOf(rows, "confounders", "rsp")) {
+        refuseInteraction(of$expr)
       }
       added <- withOutside(rows, of)
       rows <- added$rows
@@ -543,9 +557,8 @@ withEquations <- function(rows) {
 ## expression, which a variable or a function can hold too, or the argument itself.
 ## Its terms are read as those of a formula, 'isTerms', where there is data and, in
 ## a call without, where it is written with ~ or as a sum, or is computed from the
-## treatment. Anything else is a
-## 'value', used as it is given, and so is a matrix that is an element of a list
-## given as data, where it can be, 'isList'.
+## treatment. Anything else is a 'value', used as it is given, and so is a matrix
+## that is an element of a list given as data, where it can be, 'isList'.
 readEquation <- function(written, argument, rows, isList) {
   expr <- written$expr
   env <- written$env
@@ -553,13 +566,11 @@ readEquation <- function(written, argument, rows, isList) {
   if (is.character(expr)) {
     value <- expr
   } else if (is.symbol(expr) || is.call(expr) && !isFormulaOperator(expr)) {
-    isOfColumns <- any(c(".", rows$given) %in% all.vars(withoutElements(expr)))
-    isOfLanguage <- any(c("quote", "~") %in% all.names(expr))
     if (!rows$hasData) {
-      value <- eval(expr, env)
-    } else if (!isOfColumns || isList || isOfLanguage) {
-      ## evaluated for whether it is an equation; the fits read its values
-      value <- withSeedKept(valueIfAny(eval(expr, rows$table, env)))
+      value <- eval(expr, visibleIn(rows, env), env)
+    } else {
+      ## for whether it is an equation or a data frame; the fits read its values
+      value <- valueIfAny(quietly(eval(expr, visibleIn(rows, env), env)))
     }
   } else if (!is.language(expr)) {
     value <- expr
@@ -586,13 +597,26 @@ readEquation <- function(written, argument, rows, isList) {
   if (hasOffsetTerm(expr)) {
     refuseOffsetTerm(argument)
   }
+  if (!startsWith(argument, "parametric") && hasBarTerm(expr)) {
+    stop(
+      "'confounders' cannot have groups, as (1 | g) has; give such a term in ",
+      "'parametric', or the groups as 'group.by'",
+      call. = FALSE
+    )
+  }
   isSum <- is.call(unparen(expr)) &&
     identical(unparen(expr)[[1L]], quote(`+`)) &&
     length(unparen(expr)) == 3L
   isWhole <- isList && length(dim(value)) == 2L
   ## what is computed from the treatment has another value at the other one
-  isOfTreatment <- is.call(expr) &&
-    (any(rows$treatmentNames %in% all.vars(expr)) || hasTreatment(expr, rows))
+  isOfTreatment <- is.call(expr) && readsTreatment(expr, rows)
+  if (is.data.frame(value)) {
+    if (isOfTreatment) {
+      expr <- sumOf(lapply(names(value), function(name) call("[[", expr, name)))
+    } else {
+      isWhole <- TRUE
+    }
+  }
   isTerms <- is.language(expr) &&
     !isWhole &&
     (rows$hasData ||
@@ -605,7 +629,7 @@ readEquation <- function(written, argument, rows, isList) {
     stop("'.' in formula and no 'data' argument", call. = FALSE)
   }
   if (!isTerms && is.null(value)) {
-    value <- eval(expr, rows$table, env)
+    value <- eval(expr, visibleIn(rows, env), env)
   }
   list(
     expr = expr,
@@ -614,6 +638,22 @@ readEquation <- function(written, argument, rows, isList) {
     isTerms = isTerms,
     value = value
   )
+}
+
+## Stops for an interaction in the sum 'expr', which the trees of the response model
+## do not take
+refuseInteraction <- function(expr) {
+  if (is.call(expr) && deparse1(expr[[1L]]) %in% c("+", "-", "(")) {
+    lapply(as.list(expr)[-1L], refuseInteraction)
+  } else if (isFormulaOperator(expr)) {
+    stop(
+      variableLabel(expr, "confounders"),
+      " is an interaction, as in lm, and 'confounders' cannot have one: trees ",
+      "find interactions by themselves. Name each variable, as in x1 + x2, and ",
+      "write arithmetic in I(), as in I(x1 * x2)",
+      call. = FALSE
+    )
+  }
 }
 
 ## 'expr' without the names in it that name no variable: of an element, as the x1 of
@@ -627,7 +667,7 @@ withoutElements <- function(expr) {
     return(withoutElements(expr[[2L]]))
   }
   for (i in if (is.call(expr)) seq_along(expr)[-1L]) {
-    if (!identical(expr[[i]], quote(expr = ))) {
+    if (is.language(expr[[i]]) && !identical(expr[[i]], quote(expr = ))) {
       expr[[i]] <- withoutElements(expr[[i]])
     }
   }
@@ -674,35 +714,30 @@ columnsMadeOf <- function(expr, table, env) {
   if (!isPart(expr)) {
     return(unique(unlist(lapply(parts, columnsMadeOf, table, env))))
   }
-  byName <- if (as.character(expr[[1L]]) %in% c("$", "@")) {
-    as.character(parts[[2L]])
-  } else {
-    unlist(Filter(is.character, parts[-1L]))
-  }
   value <- valueIfAny(eval(expr, table, env))
   isSame <- function(name) {
     one <- if (is.list(value)) value[[name]] else oneColumn(value)
     identical(as.vector(one), as.vector(table[[name]]))
   }
   c(
-    Filter(isSame, intersect(byName, names(table))),
+    Filter(isSame, intersect(elementNames(expr), names(table))),
     columnsMadeOf(parts[[1L]], table, env)
   )
 }
 
-## An equation with its '.' written out as the columns 'columns' of the data
-## but those of 'madeOf', what the response and the treatment are made of. A
-## 'treatment' that is a column by itself keeps its place among them where the '.'
-## is only added to other terms, where it adds nothing.
-dotWrittenOut <- function(expr, columns, madeOf, treatment = character()) {
-  isAdded <- function(e) {
-    if (!is.call(e) || "." %not_in% all.vars(e)) {
-      return(TRUE)
-    }
-    deparse1(e[[1L]]) %in%
-      c("+", "-", "(") &&
-      all(vapply(as.list(e)[-1L], isAdded, NA))
+## The names in 'expr', a part of a variable, of what it takes: the z of d$z
+elementNames <- function(expr) {
+  parts <- givenArguments(expr)
+  if (as.character(expr[[1L]]) %in% c("$", "@")) {
+    as.character(parts[[2L]])
+  } else {
+    unlist(Filter(is.character, parts[-1L]))
   }
+}
+
+## An equation with its '.' written out as the columns 'columns' of the data
+## but those of 'madeOf', what the response and the treatment are made of
+dotWrittenOut <- function(expr, columns, madeOf) {
   twice <- anyDuplicated(columns)
   if (twice > 0L) {
     stop(
@@ -712,8 +747,7 @@ dotWrittenOut <- function(expr, columns, madeOf, treatment = character()) {
       call. = FALSE
     )
   }
-  leftOut <- if (isAdded(expr)) setdiff(madeOf, treatment) else madeOf
-  columns <- setdiff(columns, leftOut)
+  columns <- setdiff(columns, madeOf)
   written <- if (length(columns) > 0L) sumOf(lapply(columns, as.name)) else 1
   do.call(substitute, list(expr, list(. = written)))
 }
@@ -724,7 +758,8 @@ dotWrittenOut <- function(expr, columns, madeOf, treatment = character()) {
 withOutside <- function(rows, equation) {
   expr <- mapVariables(equation$expr, function(e) {
     isThere <- is.symbol(e) && as.character(e) %in% rows$given
-    isOther <- is.call(e) && (rows$hasData || !isPart(e))
+    isOther <- is.call(e) &&
+      (rows$hasData || !isPart(e) || readsTreatment(e, rows))
     value <- if (!isThere && !isOther) {
       valueIfAny(eval(e, rows$table[rows$given], equation$env))
     }
@@ -751,7 +786,9 @@ withOutside <- function(rows, equation) {
 ## same.
 withFound <- function(rows, name, value) {
   if (name %in% names(rows$table)) {
-    if (!sameColumn(rows$table[[name]], value)) {
+    ## an 'na.action' can have changed the column
+    was <- c(rows$found[name], rows$table[name])
+    if (!any(vapply(was, sameColumn, NA, value))) {
       refuseTwoOfOneName(name)
     }
   } else {
@@ -762,23 +799,29 @@ withFound <- function(rows, name, value) {
 }
 
 ## The columns of the table that what is written in 'env' has by their names: the
-## data's own, and those of a variable from outside where 'env' has the same one
+## data's own, those of a variable from outside where 'env' has the same one, and
+## the treatment's, but where 'env' has another variable of that name
 visibleIn <- function(rows, env) {
-  isSame <- function(name) {
-    name %in%
-      rows$given ||
-      !is.null(rows$found[[name]]) &&
-        identical(get0(name, env), rows$found[[name]])
+  isVisible <- function(name) {
+    if (name %in% rows$given) {
+      return(TRUE)
+    }
+    found <- rows$found[[name]]
+    x <- get0(name, env)
+    if (name %in% names(rows$parts)) {
+      is.null(found) || is.null(x) || is.function(x) || sameColumn(x, found)
+    } else {
+      !is.null(found) && identical(x, found)
+    }
   }
-  rows$table[vapply(names(rows$table), isSame, NA)]
+  rows$table[vapply(names(rows$table), isVisible, NA)]
 }
 
 ## Whether 'expr', written in 'env', has a name that is another variable among the
 ## columns, so that new rows cannot say which of the two theirs is
 hasOtherOfName <- function(expr, rows, env) {
-  hidden <- setdiff(names(rows$table), names(tableAsGiven(rows, env)))
-  hidden <- setdiff(hidden, names(rows$groups))
-  any(c(hidden, names(rows$hiddenSets)) %in% all.vars(expr))
+  hidden <- setdiff(names(rows$table), names(visibleIn(rows, env)))
+  any(setdiff(hidden, names(rows$groups)) %in% all.vars(expr))
 }
 
 refuseTwoOfOneName <- function(name) {
@@ -806,10 +849,10 @@ withNeeds <- function(rows, needs, env) {
   }
   for (name in ls(needs$env, all.names = TRUE)) {
     value <- needs$env[[name]]
-    if (
-      exists(name, rows$env, inherits = FALSE) &&
-        !identical(rows$env[[name]], value)
-    ) {
+    isOther <- exists(name, rows$env, inherits = FALSE) &&
+      !identical(rows$env[[name]], value)
+    ## the fits look in the table first
+    if (isOther || !is.function(value) && name %in% names(rows$table)) {
       refuseTwoOfOneName(name)
     }
     rows$env[[name]] <- value
@@ -818,16 +861,28 @@ withNeeds <- function(rows, needs, env) {
 }
 
 ## What the variables of 'formula', a formula or a named list of expressions, need
-## of new rows. A function that one names by a string, as sapply(x, "f") does, is
-## among them.
+## of new rows
 newdataVars <- function(formula, data, env = environment(formula)) {
-  needs <- quietly(dbartsInternal("newdataVars")(formula, data, env))
-  for (name in if (is.list(formula)) unlist(lapply(formula, stringsIn))) {
-    f <- get0(name, env, mode = "function")
-    isOwn <- is.function(f) && !is.primitive(f) && !isNamespace(environment(f))
-    if (isOwn) assign(name, f, needs$env)
-  }
-  needs
+  quietly(dbartsInternal("newdataVars")(formula, data, env))
+}
+
+## What 'needs', newdataVars's, has of the variable 'name': whether it 'isHeld', its
+## values being those of the rows that are fit alone, or else the 'columns' that it
+## needs of others, and the 'place' to evaluate it in for these
+neededBy <- function(name, needs) {
+  isHeld <- name %in% needs$held
+  list(
+    isHeld = isHeld,
+    columns = if (!isHeld) needs$columns[[name]],
+    place = alone(needs$env)
+  )
+}
+
+## The same of 'expr', an argument with one value for each row, read in 'data' and
+## then in 'env'
+neededAlone <- function(expr, data, env) {
+  needs <- newdataVars(list(value = expr), data, env)
+  c(list(expr = expr), neededBy("value", needs))
 }
 
 ## 'expr', an evaluation that is not the first one of what the user wrote, without
@@ -851,10 +906,10 @@ alone <- function(env) {
 
 ## The treatment
 
-## The treatment 'z' on the rows that each model has 'keptBy': its 'value' as it was given, 'arm', 0 or 1
-## for each row, NA for one with neither, 'both', the values that these stand for,
-## and 'levels', the labels of a factor. Stops where it is not binary; 'expr' is
-## what it was written as. One that 'isCoded' has to be 0 and 1.
+## The treatment 'z' on the rows that each model has 'keptBy': its 'value' as it was
+## given, 'arm', 0 or 1 for each row, NA for one with neither, 'both', the values
+## that these stand for, and 'levels', the labels of a factor. Stops where it is not
+## binary; 'expr' is what it was written as. One that 'isCoded' has to be 0 and 1.
 armsOf <- function(z, keptBy, expr, isCoded = FALSE) {
   for (kept in keptBy) {
     values <- unique(as.vector(z[kept]))
@@ -902,67 +957,131 @@ armsOf <- function(z, keptBy, expr, isCoded = FALSE) {
   list(value = z, expr = expr, arm = arm, both = both, levels = used)
 }
 
-## Whether an 'equation' of 'rows' is a value that no data frame has
-isByValue <- function(rows, equation) {
-  !equation$isTerms && !(rows$hasData && !rows$isList)
+## 'rows' with the 'parts' of its treatment, each in a column as it was given, 'z'
+## that of the treatment itself. One that is no variable has a name that nothing in
+## the call has.
+withParts <- function(rows, z) {
+  of <- rows$written$treatment
+  expr <- of$expr
+  given <- rows$table[rows$given]
+  beside <- rows$written[names(rows$written) != "treatment"]
+  named <- lapply(beside, function(of) all.vars(withoutElements(of$expr)))
+  taken <- c(names(given), unlist(named))
+  ## a call without data, or with values in it, has no better name than z
+  isNamed <- is.call(expr) && (rows$hasData || !isPart(expr))
+  name <- if (is.symbol(expr)) {
+    as.character(expr)
+  } else if (is.null(of$column) && isNamed) {
+    freeName(make.names(deparse1(expr)), taken)
+  } else if (sameColumn(given[["z"]], z)) {
+    "z"
+  } else {
+    freeName("z", taken)
+  }
+  add <- function(part, name, value) {
+    rows$parts <<- c(rows$parts, structure(list(part), names = name))
+    if (name %not_in% rows$given) {
+      rows$table[[name]] <<- value
+      if (is.symbol(part) || isBeside(name, value)) {
+        rows$found[[name]] <<- get0(name, of$env)
+      }
+    }
+  }
+  isBeside <- function(name, value) {
+    name %not_in% rows$given && sameColumn(get0(name, of$env), value)
+  }
+  add(expr, name, z)
+  for (part in if (!is.symbol(expr)) unique(partsOf(expr))) {
+    value <- valueIfAny(eval(part, given, of$env))
+    if (is.atomic(value) && is.null(dim(value)) && length(value) == rows$n) {
+      ## d$z is the column z where 'data' is d, and the caller's z where that has
+      ## the same values
+      name <- c(
+        if (is.symbol(part)) as.character(part),
+        if (is.call(part)) columnsMadeOf(part, given, of$env),
+        if (is.call(part)) {
+          Filter(function(name) isBeside(name, value), elementNames(part))
+        },
+        if (!identical(part, expr)) freeName(make.names(deparse1(part)), taken)
+      )
+      if (length(name) > 0L) add(part, name[1L], value)
+    }
+  }
+  rows
 }
 
-## 'rows' with the treatment in a column that has it as 0 and 1, or as FALSE and
-## TRUE, under the name it was written with
+## The variables that 'expr' has in it, each a name or a part of one, as d$z is
+partsOf <- function(expr) {
+  if (!is.call(expr)) {
+    return(if (is.symbol(expr)) list(expr))
+  }
+  inside <- givenArguments(expr)
+  if (identical(expr[[1L]], quote(with)) && length(inside) == 2L) {
+    names <- lapply(all.vars(inside[[2L]]), as.name)
+    return(lapply(names, function(name) call("$", inside[[1L]], name)))
+  }
+  if (as.character(expr[[1L]])[1L] %in% c("$", "@")) {
+    inside <- inside[1L]
+  }
+  c(if (isPart(expr)) expr, unlist(lapply(unname(inside), partsOf)))
+}
+
+## 'e' with the column of each part of the treatment in the place of that, as it was
+## written, which is how a term that has the treatment is known: (dose > 5) * x reads
+## dose...5. These are the parts that change with the treatment, or all of them where
+## it is not known yet which do, or the 'columns' that are asked for.
+inColumns <- function(
+  e,
+  rows,
+  columns = names(if (is.null(rows$sets)) rows$parts else rows$sets)
+) {
+  if (is.symbol(e) && as.character(e) %in% names(rows$table)) {
+    return(e)
+  }
+  for (i in which(names(rows$parts) %in% columns)) {
+    if (is.language(rows$parts[[i]])) {
+      e <- swapTerm(e, rows$parts[[i]], as.name(names(rows$parts)[i]))
+    }
+  }
+  e
+}
+
+## Whether 'e' has the treatment in it, or what that is computed from
+readsTreatment <- function(e, rows) {
+  columns <- names(if (is.null(rows$sets)) rows$parts else rows$sets)
+  any(columns %in% all.vars(withoutElements(inColumns(e, rows))))
+}
+
+## The values of 'x' under control and under treatment, NULL where it does not have
+## one for each on the rows that are fit, and by that is not the treatment
+armValues <- function(rows, x) {
+  arm <- rows$z$arm[rows$kept]
+  x <- ordinaryValue(x)[rows$kept]
+  both <- x[match(0:1, arm)]
+  if (length(arm) > 0L && identical(match(x, both) - 1L, arm)) both
+}
+
+## 'rows' with its treatment read: in its column as 0 and 1, or as FALSE and TRUE
 withTreatment <- function(rows) {
-  expr <- rows$written$treatment$expr
-  env <- rows$written$treatment$env
-  isCoded <- !is.null(rows$written$treatment$column)
-  rows$z <- armsOf(rows$values$treatment, rows$keptBy, expr, isCoded)
+  of <- rows$written$treatment
+  isCoded <- !is.null(of$column)
+  rows$z <- armsOf(rows$values$treatment, rows$keptBy, of$expr, isCoded)
+  columns <- names(rows$parts)
+  for (name in intersect(columns[-1L], names(rows$table))) {
+    x <- rows$table[[name]]
+    both <- armValues(rows, x)
+    if (!is.null(both)) {
+      rows$sets[[name]] <- both
+    } else if (length(unique(stats::na.omit(x[rows$kept]))) > 1L) {
+      rows$treatmentFrom <- union(rows$treatmentFrom, name)
+    }
+  }
+  rows$treatment <- columns[1L]
+  rows$sets[[rows$treatment]] <- rows$z$both
   arm <- rows$z$arm
-  isByValue <- isByValue(rows, rows$equations[[1L]])
-  taken <- c(names(rows$table), rows$taken)
-  column <- rows$written$treatment$column
-  name <- if (is.symbol(expr) && (!isByValue || !is.null(column))) {
-    as.character(expr)
-  } else if (!is.null(column)) {
-    freeName(column, taken)
-  } else if (is.call(expr) && (rows$hasData || !isPart(expr))) {
-    freeName(make.names(deparse1(expr)), taken)
-  } else {
-    isIt <- "z" %in% rows$given && sameColumn(rows$table$z, rows$z$value)
-    beside <- rows$written[
-      names(rows$written) %not_in% c("response", "treatment")
-    ]
-    named <- lapply(beside, function(of) all.vars(withoutElements(of$expr)))
-    others <- setdiff(unlist(named), rows$treatmentNames)
-    if (isIt) "z" else freeName("z", c(names(rows$table), others))
-  }
-  ## z in z == 1 has one value in each arm too, and is known by it
-  for (other in rows$treatmentNames) {
-    isOfTable <- other %in% c(rows$given, names(rows$treatmentParts))
-    x <- if (isOfTable) rows$table[[other]] else get(other, env)
-    ## a column of the confounders can have its name and be no such variable
-    isOther <- other %in%
-      names(rows$table) &&
-      !sameColumn(rows$table[[other]], x)
-    if (isOther && other %in% rows$taken) {
-      refuseTwoOfOneName(other)
-    }
-    both <- x[rows$kept][match(0:1, arm[rows$kept])]
-    isOne <- identical(match(x[rows$kept], both) - 1L, arm[rows$kept])
-    if (isOne && isOther) {
-      rows$hiddenSets[[other]] <- both
-    } else if (isOne) {
-      rows$sets[[other]] <- both
-      rows$table[[other]] <- x
-    } else if (
-      !isOther &&
-        (isOfTable || other %in% all.vars(withoutElements(expr))) &&
-        length(unique(stats::na.omit(x[rows$kept]))) > 1L
-    ) {
-      rows$treatmentFrom <- c(rows$treatmentFrom, other)
-    }
-  }
-  rows$treatment <- name
-  rows$sets[[name]] <- rows$z$both
-  isLogical <- is.logical(rows$z$value) && !isByValue
-  rows$table[[name]] <- if (isLogical) as.logical(arm) else as.numeric(arm)
+  isLogical <- is.logical(rows$z$value)
+  arm <- if (isLogical) as.logical(arm) else as.numeric(arm)
+  rows$table[[rows$treatment]] <- arm
   rows
 }
 
@@ -974,15 +1093,11 @@ atArm <- function(rows, arm, table = rows$table, asGiven = FALSE) {
   if (!asGiven) {
     isLogical <- is.logical(rows$table[[rows$treatment]])
     sets[[rows$treatment]] <- if (isLogical) c(FALSE, TRUE) else c(0, 1)
-  } else {
-    sets[names(rows$hiddenSets)] <- rows$hiddenSets
-    ## a name of the treatment can be another variable where a term was written
-    sets <- sets[names(sets) %in% names(table)]
   }
-  for (name in names(sets)) {
+  for (name in intersect(names(sets), names(table))) {
     x <- sets[[name]][arm + 1L]
     was <- table[[name]]
-    if (anyNA(arm) && !is.null(was) && identical(class(was), class(x))) {
+    if (anyNA(arm) && identical(class(was), class(x))) {
       x[is.na(arm)] <- was[is.na(arm)]
     }
     table[[name]] <- x
@@ -1000,92 +1115,45 @@ atArm <- function(rows, arm, table = rows$table, asGiven = FALSE) {
 ## The table as what is written in 'env' reads it, the treatment with its own class
 tableAsGiven <- function(rows, env) {
   table <- visibleIn(rows, env)
-  sets <- c(rows$sets, rows$hiddenSets)
-  for (name in setdiff(names(sets), names(table))) {
-    was <- get0(name, rows$written$treatment$env)
-    isIt <- name %not_in% rows$treatmentNames || identical(get0(name, env), was)
-    if (isIt) {
-      isHidden <- name %in% names(rows$hiddenSets)
-      table[[name]] <- if (isHidden) was else rows$table[[name]]
-    }
-  }
   if (rows$treatment %in% names(table)) {
     table[[rows$treatment]] <- rows$z$value
   }
   table
 }
 
-## The variables that the treatment 'expr' is or is computed from, those that have
-## one value for each of the 'rows', as the X of X[, 3] does not
-namesOfTreatment <- function(expr, rows) {
-  env <- rows$written$treatment$env
-  isOne <- function(name) {
-    x <- if (name %in% rows$given) rows$table[[name]] else get0(name, env)
-    is.atomic(x) && is.null(dim(x)) && length(x) == rows$n
+## 'expr', which 'env' has the variables of beside the table as 'given' and which was
+## 'value', worked out again with the random numbers from 'seed' on: what it is at the
+## 'other' treatment, and whether it 'changes' with that. Stops for one that has a
+## 'label' in a message and reads the treatment of other rows, as z - mean(z) does.
+## 'asRows' makes its value one for each row.
+atBoth <- function(
+  expr,
+  value,
+  rows,
+  given,
+  env,
+  seed,
+  label = NULL,
+  asRows = identity
+) {
+  arm <- rows$z$arm
+  after <- .GlobalEnv[[".Random.seed"]]
+  on.exit(restoreSeed(after))
+  valueAt <- function(arm) {
+    restoreSeed(seed)
+    at <- atArm(rows, arm, given, asGiven = TRUE)
+    valueIfAny(quietly(eval(expr, at, env)))
   }
-  Filter(isOne, union(all.vars(expr), columnsMadeOf(expr, rows$table, env)))
-}
-
-## 'rows' with a column, of a name of its own, for each part of the caller's data that
-## the treatment is computed from, as the d$z of d$z == 1, by which the terms that
-## have it are known
-withTreatmentParts <- function(rows) {
-  env <- rows$written$treatment$env
-  partsOf <- function(e) {
-    if (is.call(e) && !isPart(e)) {
-      inside <- givenArguments(e)
-      if (identical(e[[1L]], quote(with)) && length(inside) == 2L) {
-        names <- lapply(all.vars(inside[[2L]]), as.name)
-        inside <- lapply(names, function(name) call("$", inside[[1L]], name))
-      }
-      return(do.call(c, lapply(inside, partsOf)))
-    }
-    value <- if (is.call(e)) valueIfAny(eval(e, rows$table, env))
-    isOne <- is.atomic(value) && is.null(dim(value)) && length(value) == rows$n
-    isOwn <- length(columnsMadeOf(e, rows$table, env)) > 0L
-    if (isOne && !isOwn) list(e)
+  other <- valueAt(1L - arm)
+  ## an 'na.action' can have changed the value, and poly() with its coefficients
+  ## kept is not to the last digit what it was
+  changes <- !sameColumn(value, other) && !sameColumn(valueAt(arm), other)
+  mayRead <- !is.null(label) && (changes || readsTreatment(expr, rows))
+  readsOtherRows <- dbartsInternal("readsOtherRows")
+  if (mayRead && readsOtherRows(arm, function(arm) asRows(valueAt(arm)))) {
+    refuseOtherRows(label, rows$z)
   }
-  expr <- rows$written$treatment$expr
-  for (part in if (!isPart(expr)) unique(partsOf(expr))) {
-    written <- lapply(rows$written, function(of) all.vars(of$expr))
-    name <- make.names(deparse1(part))
-    name <- freeName(name, c(names(rows$table), unlist(written)))
-    rows$table[[name]] <- eval(part, rows$table, env)
-    rows$treatmentParts[[name]] <- part
-    rows$treatmentNames <- c(rows$treatmentNames, name)
-  }
-  rows
-}
-
-## 'e' with the columns of the parts that the treatment is computed from, or of
-## the 'columns' among them
-withPartsNamed <- function(e, rows, columns = names(rows$treatmentParts)) {
-  for (name in columns) {
-    e <- swapTerm(e, rows$treatmentParts[[name]], as.name(name))
-  }
-  e
-}
-
-## Whether 'e' has a name of the treatment of 'rows' in it, or of what that is
-## computed from, by which it can read it: of a variable, or as a string, as
-## get("z") has it
-mayReadTreatment <- function(e, rows) {
-  names <- c(names(rows$sets), rows$treatmentNames)
-  any(c(all.vars(e), stringsIn(e)) %in% names)
-}
-
-## Whether 'e' has the treatment in it as that was written, as d$z
-hasTreatment <- function(e, rows) {
-  named <- withPartsNamed(e, rows)
-  !identical(swapTerm(named, rows$written$treatment$expr, quote(.)), e)
-}
-
-stringsIn <- function(e) {
-  if (is.character(e)) {
-    e
-  } else if (is.call(e)) {
-    unlist(lapply(givenArguments(e), stringsIn))
-  }
+  list(other = other, changes = changes)
 }
 
 ## 'e' with 'to' in place of each 'from' in it, but not as the name of an element
@@ -1105,17 +1173,105 @@ swapTerm <- function(e, from, to) {
   e
 }
 
-## 'e' with the column of the treatment where that is an expression that 'e' has
-## in it, as (dose > 5) * x does, and of each part of it that changes with it
-withTreatmentNamed <- function(e, rows) {
-  if (is.call(rows$z$expr)) {
-    e <- swapTerm(e, rows$z$expr, as.name(rows$treatment))
+## What is no confounder
+
+## For each column of 'x', a vector or a matrix, what it is that no confounder can be:
+## the treatment, under any coding or labels, a variable that has one value in each of
+## its groups, or the response; NA for the others. This goes by the values on the rows
+## that are fit.
+answersIn <- function(rows, x) {
+  labels <- c("0", "1", "FALSE", "TRUE", rows$z$levels)
+  y <- as.vector(rows$values$response)[rows$kept]
+  isWhat <- function(x) {
+    both <- if (length(x) == rows$n) armValues(rows, x)
+    x <- as.vector(ordinaryValue(x))[rows$kept]
+    if (!is.null(both) && all(as.character(both) %in% labels)) {
+      "is the treatment"
+    } else if (!is.null(both)) {
+      "takes one value in each treatment group"
+    } else if (any(x == y, na.rm = TRUE) && sameColumn(x, y)) {
+      "is the response"
+    } else {
+      NA_character_
+    }
   }
-  withPartsNamed(
-    e,
-    rows,
-    intersect(names(rows$treatmentParts), names(rows$sets))
-  )
+  if (length(dim(x)) == 2L) {
+    vapply(seq_len(ncol(x)), function(j) isWhat(x[, j]), "")
+  } else if (is.atomic(x) || isOpaque(x)) {
+    isWhat(x)
+  }
+}
+
+## 'rows' without the columns among the confounders that are the treatment or the
+## response: those added in the equation 'argument', and the columns of a matrix that
+## is. The linear part has the treatment itself.
+withoutAnswers <- function(rows, argument) {
+  equation <- rows$equations[[argument]]
+  isLinear <- startsWith(argument, "parametric")
+  given <- tableAsGiven(rows, equation$env)
+  leftOf <- function(e) {
+    operator <- if (is.call(e)) deparse1(e[[1L]]) else ""
+    if (operator == "(" || operator %in% c("+", "-") && length(e) == 3L) {
+      at <- if (operator == "+") 2:3 else 2L
+      parts <- lapply(as.list(e)[at], leftOf)
+      isGone <- vapply(parts, is.null, NA)
+      if (any(isGone)) {
+        return(if (!all(isGone)) parts[[which(!isGone)]])
+      }
+      e[at] <- parts
+      return(e)
+    }
+    if (!is.language(e) || isFormulaOperator(e)) {
+      return(e)
+    }
+    named <- inColumns(e, rows)
+    value <- if (is.symbol(named)) {
+      rows$table[[as.character(named)]]
+    } else {
+      valueIfAny(quietly(eval(named, given, equation$env)))
+    }
+    isMatrix <- length(dim(value)) == 2L
+    isOwn <- isLinear && identical(named, as.name(rows$treatment))
+    is <- if (!isOwn) answersIn(rows, value)
+    if (is.call(named) && readsTreatment(e, rows)) {
+      ## what is computed from the treatment can change with it
+      is[is != "is the treatment"] <- NA
+    }
+    isLeft <- is.na(is)
+    if (all(isLeft)) {
+      return(e)
+    }
+    labels <- if (isMatrix) {
+      labelsOfColumns(value)
+    } else {
+      rows$labels[[deparse1(e)]]
+    }
+    if (is.null(labels)) {
+      labels <- paste0("'", c(equation$label, deparse1(e))[1L], "'")
+    }
+    said <- paste("confounder", labels, is, "and is left out")[!isLeft]
+    rows$leftOut <<- union(rows$leftOut, said)
+    if (any(isLeft)) {
+      names <- colnames(value)
+      isNamed <- !is.null(names) && !anyNA(names) && !anyDuplicated(names)
+      left <- if (isNamed) names[isLeft] else -which(!isLeft)
+      call("[", e, quote(expr = ), left, drop = FALSE)
+    }
+  }
+  expr <- leftOf(equation$expr)
+  if (is.null(expr) && !isLinear) {
+    warnLeftOut(rows)
+    stop("'confounders' variable must be specified", call. = FALSE)
+  }
+  equation$expr <- if (is.null(expr)) as.name(rows$treatment) else expr
+  rows$equations[[argument]] <- equation
+  rows
+}
+
+warnLeftOut <- function(rows) {
+  if (length(rows$leftOut) > 0L) {
+    warning(paste(rows$leftOut, collapse = "; "), call. = FALSE)
+  }
 }
 
 ## The groups
@@ -1139,18 +1295,10 @@ withGroup <- function(rows, written, value, name) {
     of <- neededAlone(expr, given, written$env)
     of$isHeld <- of$isHeld || isOther
   }
+  seed <- .GlobalEnv[[".Random.seed"]]
   of$reads <- is.language(expr) &&
-    mayReadTreatment(withTreatmentNamed(expr, rows), rows)
-  if (is.call(expr) && !of$reads) {
-    valueAt <- function(arm) {
-      at <- atArm(rows, arm, given, asGiven = TRUE)
-      as.character(valueIfAny(quietly(eval(expr, at, written$env))))
-    }
-    other <- valueAt(1L - rows$z$arm)
-    ## an 'na.action' can have changed the value
-    of$reads <- !identical(other, as.character(value)) &&
-      !identical(other, valueAt(rows$z$arm))
-  }
+    readsTreatment(expr, rows) ||
+    is.call(expr) && atBoth(expr, value, rows, given, written$env, seed)$changes
   rows$groups[[added$name]] <- of
   list(rows = rows, name = added$name)
 }
@@ -1162,6 +1310,14 @@ withGroupBy <- function(rows, model) {
   groups <- rows$values[[argument]]
   if (is.null(groups)) {
     return(rows)
+  }
+  if (!is.null(armValues(rows, groups))) {
+    stop(
+      "'group.by' has one group for the treated and one for the untreated, so no ",
+      "group has both; for the effect in one of these use estimand = \"att\" or ",
+      "\"atc\"",
+      call. = FALSE
+    )
   }
   use.ranef <- ofModel(rows, "written", "use.ranef", model)
   use.ranef <- eval(use.ranef$expr, use.ranef$env)
@@ -1221,9 +1377,9 @@ withGroupBy <- function(rows, model) {
 ## they are written, for the fits to read. One is made a column of the table, under
 ## its own text, where
 ## - its values belong to the rows that are fit, as those of cut(age, 4) do, which
-##   goes by all of the ages, or of rates$v, which has no value for any other row:
-##   it is evaluated this once, and 'isHeld';
-## - it has the user's function by a string, which the fits do not find;
+##   goes by all of the ages, or of rates$v, which has no value for any other row,
+##   or where it needs what no name in it says, as get("k") does: it is evaluated
+##   this once, and 'isHeld';
 ## - it reads a treatment that the table has in another form than it does.
 withSettled <- function(rows, argument) {
   equation <- rows$equations[[argument]]
@@ -1231,11 +1387,19 @@ withSettled <- function(rows, argument) {
     return(rows)
   }
   env <- equation$env
-  ## a term that is what group.by is written as is the group's column, but where
-  ## it reads the treatment: it changes with that, and the groups do not
+  ## a term that is what group.by is written as is the group's column
   expr <- mapVariables(equation$expr, function(e) {
     group <- if (is.call(e)) rows$groups[[deparse1(e)]]
-    if (is.null(group) || group$reads) e else as.name(deparse1(e))
+    if (isTRUE(group$reads)) {
+      stop(
+        "'",
+        deparse1(e),
+        "' is 'group.by' and a term as well, and changes with the treatment; ",
+        "leave the term out",
+        call. = FALSE
+      )
+    }
+    if (is.null(group)) e else as.name(deparse1(e))
   })
   isRead <- function(e) {
     !is.symbol(e) || as.character(e) %not_in% names(rows$table)
@@ -1253,16 +1417,21 @@ withSettled <- function(rows, argument) {
     variables,
     ifelse(isGroup, "group", roles)
   )
-  read <- Filter(Negate(is.null), read)
   if (length(read) > 0L) {
     needs <- newdataVars(lapply(read, `[[`, "kept"), given, env)
     refuseHeldAlone(rows, needs)
     rows <- withNeeds(rows, needs, env)
+    given <- tableAsGiven(rows, env)
     read <- lapply(structure(names(read), names = names(read)), function(text) {
       of <- c(read[[text]], neededBy(text, needs))
-      isOfTable <- all(of$columns %in% names(rows$table))
-      byString <- any(stringsIn(of$kept) %in% names(needs$env))
-      of$isRecast <- of$isRecast || !isOfTable || byString
+      isOfTable <- all(needs$columns[[text]] %in% names(rows$table))
+      of$isRecast <- of$isRecast || !isOfTable
+      ## what get("k") reads is in 'env' alone
+      again <- if (!of$isHeld) {
+        quietly(valueIfAny(eval(of$kept, given, of$place)))
+      }
+      isKnown <- all.equal(of$value, again, check.attributes = FALSE)
+      of$isHeld <- of$isHeld || !isTRUE(isKnown)
       of
     })
   }
@@ -1290,74 +1459,40 @@ withSettled <- function(rows, argument) {
   rows
 }
 
-## What 'needs', newdataVars's, has of the variable 'name': whether its values are
-## of the rows that are fit alone, the columns that it needs of others and the
-## 'place' to evaluate it in for these
-neededBy <- function(name, needs) {
-  list(
-    isHeld = name %in% needs$held,
-    columns = needs$columns[[name]],
-    place = alone(needs$env)
-  )
-}
-
 ## A variable 'e' of an equation evaluated on the table, which is 'given' with the
 ## treatment as the caller has it, once with the rows as they are and once with them
 ## at the other treatment: its 'value', the expression with what it 'kept' of these
 ## rows, as the center of scale(x), whether it 'reads' the treatment and whether the
 ## table has that in another form, or it is to be evaluated here alone, 'isRecast', as
-## u | v inside a function is, which lme4 takes for a group. Stops for one that reads the treatment
-## of other rows, as z - mean(z) does, or that has no value at the other one. NULL
-## for one that has no value at all, which the fits report. Its 'role' is a
-## "confounder", an "effect" of the parametric part or a "group", as z:id is in
-## (1 | z:id).
+## u | v inside a function is, which lme4 takes for a group. Stops for one that reads
+## the treatment of other rows, as z - mean(z) does, or that has no value at the other
+## one. Its 'role' is a "confounder", an "effect" of the parametric part or a "group",
+## as z:id is in (1 | z:id).
 readVariable <- function(e, rows, given, env, role) {
   text <- deparse1(e)
-  now <- withTreatmentNamed(e, rows)
+  now <- inColumns(e, rows)
   isSwapped <- !identical(now, e)
-  before <- .GlobalEnv[[".Random.seed"]]
+  seed <- .GlobalEnv[[".Random.seed"]]
   ## a term that says something is made a column, for that to be said once
   said <- FALSE
   value <- withCallingHandlers(
-    tryCatch(eval(now, given, env), error = function(c) NULL),
+    tryCatch(eval(now, given, env), error = function(c) {
+      stop(conditionMessage(c), call. = FALSE)
+    }),
     warning = function(c) said <<- TRUE,
     message = function(c) said <<- TRUE
   )
-  after <- .GlobalEnv[[".Random.seed"]]
-  isFactor <- is.factor(rows$z$value) && mayReadTreatment(now, rows)
-  if (is.null(value)) {
-    asNumber <- if (isFactor) atArm(rows, rows$z$arm, given)
-    if (isFactor && !is.null(valueIfAny(eval(now, asNumber, env)))) {
-      refuseFactorAsNumber(text, rows$z)
-    }
-    return(NULL)
-  }
   if (is.function(value) || NROW(value) != rows$n) {
     stop("variable lengths differ (found for '", text, "')", call. = FALSE)
   }
   kept <- keptCall(value, now)
-  valueAt <- function(arm) {
-    restoreSeed(before)
-    valueIfAny(quietly(
-      eval(kept, atArm(rows, arm, given, asGiven = TRUE), env)
-    ))
-  }
-  arm <- rows$z$arm
-  ## poly() with its coefficients kept is not to the last digit what it was
-  now <- if (identical(kept, now)) value else valueAt(arm)
-  other <- valueAt(1L - arm)
-  reads <- is.call(e) && !haveSameValues(now, other)
-  if (isFactor && all(is.na(value))) {
-    refuseFactorAsNumber(text, rows$z)
-  }
-  mayRead <- reads || is.call(e) && mayReadTreatment(kept, rows)
-  if (mayRead && dbartsInternal("readsOtherRows")(arm, valueAt)) {
-    refuseOtherRows(paste0("'", text, "'"), rows$z)
-  }
+  label <- if (is.call(e)) paste0("'", text, "'")
+  at <- atBoth(kept, value, rows, given, env, seed, label)
+  reads <- is.call(e) && at$changes
   if (reads) {
-    refuseNoValue(text, now, other, rows, role)
-  }
-  if (is.call(e) && !reads) {
+    refuseNoValue(text, value, at$other, rows, role)
+  } else if (is.call(e) && !(isPart(e) && is.call(e[[2L]]))) {
+    ## a part of what is computed, as the first column of cbind(x, z * x), can be
     dbartsInternal("refuseSameAtBoth")(
       e,
       text,
@@ -1365,7 +1500,7 @@ readVariable <- function(e, rows, given, env, role) {
       rowsOfValue(value, rows$n, rows$kept)
     )
   }
-  restoreSeed(after)
+  isFactor <- is.factor(rows$z$value) && (reads || readsTreatment(e, rows))
   list(
     value = value,
     expr = e,
@@ -1394,21 +1529,6 @@ keptCall <- function(value, e) {
     e <- match.call(scale, e)
   }
   stats::makepredictcall(value, e)
-}
-
-## Stops for a term, written as 'text', that reads a treatment that is a factor as a
-## number
-refuseFactorAsNumber <- function(text, z) {
-  stop(
-    "'",
-    text,
-    "' has no value: the treatment '",
-    deparse1(z$expr),
-    "' is a factor, which is not a number; write ",
-    deparse1(call("==", z$expr, z$levels[2L])),
-    " for 1 if treated and 0 if not",
-    call. = FALSE
-  )
 }
 
 ## Stops for a term, 'text', that has a value 'now' and none that a fit to the
@@ -1457,30 +1577,16 @@ refuseNoValue <- function(text, now, other, rows, role) {
 }
 
 ## Stops for an offset or a term, 'label' in a message, that reads the treatment of
-## other rows. The treatment has a center as a number: that of a factor is of
-## whether a row is treated.
+## other rows. The mean of a factor is that of whether a row is treated.
 refuseOtherRows <- function(label, z) {
-  centered <- z$expr
-  if (is.factor(z$value)) {
-    centered <- call("==", centered, z$levels[2L])
-  }
-  minus <- if (is.call(centered)) call("(", centered) else centered
+  arm <- if (is.factor(z$value)) call("==", z$expr, z$levels[2L]) else z$expr
   stop(
     label,
     " cannot be worked out at the other treatment: its value in a row ",
     "depends on the treatment of other rows, as mean(",
-    deparse1(centered),
-    ") does. Work the center out before the fit and write ",
-    deparse1(call("-", minus, quote(m))),
+    deparse1(arm),
+    ") does. Work out before the call what it takes from the other rows, as a ",
+    "mean or the breaks of cut(), and write those numbers in it",
     call. = FALSE
   )
-}
-
-## Whether 'a' and 'b' have the same values in the same shape, whatever the names
-haveSameValues <- function(a, b) {
-  identical(a, b) ||
-    is.atomic(a) &&
-      is.atomic(b) &&
-      identical(dim(a), dim(b)) &&
-      identical(as.vector(a), as.vector(b))
 }

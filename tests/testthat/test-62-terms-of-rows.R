@@ -328,7 +328,7 @@ test_that("a confounder that the treatment is computed from is named", {
   }
   few <- d[c("y", "dose", "x1")]
   expect_length(said(quote(bartc(y, dose > 5, ., data = few))), 0L)
-  expect_length(said(quote(bartc(y, z, x1 + z, data = d))), 0L)
+  expect_length(said(quote(bartc(y, z, x1, data = d))), 0L)
 })
 
 test_that("a term with the treatment in a part of it leaves the scores whole", {
@@ -507,34 +507,29 @@ test_that("one name for two things in two equations stops", {
   )
 })
 
-test_that("a function that is named by a string is the caller's, at predict too", {
+test_that("a function that is named by a string is the caller's, and predict stops", {
   d <- rowsOf
   fit <- local({
     knot <- 0.5
     bend <- function(x) max(x - knot, 0)
     d <- d
-    fitTo(quote(bartc(
+    suppressWarnings(fitTo(quote(bartc(
       y,
       z,
       x2 + I(z * sapply(x1, "bend")),
       data = d,
       method.trt = "none",
       keepTrees = TRUE
-    )))
+    ))))
   })
   d$bent <- pmax(d$x1 - 0.5, 0)
-  byHand <- fitTo(quote(bartc(
-    y,
-    z,
-    x2 + I(z * bent),
-    data = d,
-    method.trt = "none",
-    keepTrees = TRUE
-  )))
+  byHand <- fitTo(quote(
+    bartc(y, z, x2 + I(z * bent), data = d, method.trt = "none")
+  ))
   expect_equal(drawsTo(fit), drawsTo(byHand))
-  expect_equal(
+  expect_error(
     predict(fit, rowsOf[1:9, ], type = "icate"),
-    predict(byHand, d[1:9, ], type = "icate")
+    "can't be used with new rows; add its part without the treatment to 'data'"
   )
 })
 

@@ -1890,7 +1890,12 @@ test_that("a call given as an equation can give one, or its values", {
     quote(bartc(y, z, x2, parametric = counted(x1), method.trt = "none")),
     quote(rowsData)
   )
-  expect_gt(runs, 0L)
+  expect_lte(runs, 14L)
+  byHand <- rowsFit(
+    quote(bartc(y, z, x2, parametric = x1, method.trt = "none")),
+    quote(rowsData)
+  )
+  expect_equal(handDraws(fit), handDraws(byHand))
   ## and one that does is still read as it
   made <- function() {
     runs <<- runs + 1L
@@ -2159,7 +2164,7 @@ test_that("predict needs no treatment for an offset that is written with it", {
 test_that("a term whose value in a row depends on the other rows is fit, and predict refuses it", {
   v <- num <- handBeside$v
   rates <- list(v = v)
-  s <- rep_len(c("F", "M"), handN)
+  s <- rep_len(c("F", "F", "M", "M"), handN)
   centered <- function(x) x - mean(x)
   data <- transform(handData, x3 = x2, s = s, m = x1, id = seq_len(handN))
   data$paid <- pmax(0, data$x1)
@@ -2248,6 +2253,36 @@ test_that("a term whose value in a row depends on the other rows is fit, and pre
       }
     }
   }
+  ## the treatment's part of a term can be no column, so the advice is not to add
+  ## the whole of it
+  for (term in alist(
+    I(z * (x1 - min(x1))),
+    I(z * rank(x1)),
+    ifelse(z == 1, rank(x1), 0),
+    findInterval(z * x1, quantile(x1, 1:3 / 4))
+  )) {
+    advice <- "its part without the treatment to 'data' as a column, write the term with 'z' itself"
+    for (call in calls[c(1L, 6L)]) {
+      call$keepTrees <- TRUE
+      info <- paste(deparse1(term), deparse1(call))
+      said <- character()
+      withCallingHandlers(
+        fit <- handLoud(withTerm(call, term)),
+        warning = function(w) {
+          said <<- c(said, conditionMessage(w))
+          invokeRestart("muffleWarning")
+        },
+        message = function(m) invokeRestart("muffleMessage")
+      )
+      expect_match(said, advice, fixed = TRUE, all = FALSE, info = info)
+      expect_error(
+        predict(fit, data[1:9, ], type = "mu.1"),
+        advice,
+        fixed = TRUE,
+        info = info
+      )
+    }
+  }
 })
 
 test_that("the user's function is worked out a few times only", {
@@ -2278,10 +2313,10 @@ test_that("the user's function is worked out a few times only", {
     runsOf(quote(
       bartc(y, z, x2, data = data, group.by = counted(g), use.ranef = FALSE)
     )),
-    5L
+    6L
   )
-  ## a term five times, and as many times in each fit
-  expect_lte(runsOf(quote(bartc(y, z, x2 + counted(x1), data = data))), 14L)
+  ## a term eight times for each of the two fits
+  expect_lte(runsOf(quote(bartc(y, z, x2 + counted(x1), data = data))), 16L)
 })
 
 test_that("a term that is right on new rows is predicted there", {
@@ -2571,29 +2606,14 @@ test_that("what reads a factor treatment has its labels, at both treatments", {
     )),
     quote(bartc(y, l, x1 + scale(l, scale = FALSE), data = data))
   )
-  ## and it is no number
-  isNoNumber <- function(call, text) {
-    expect_error(
-      handFit(call),
-      paste0(
-        "'",
-        text,
-        "' has no value: the treatment 'f' is a factor, which is not a number; ",
-        "write f == \"treated\" for 1 if treated and 0 if not"
-      ),
-      fixed = TRUE
-    )
-  }
+  ## and it is no number, which R says too
   for (term in alist(
     I(f * x1),
     I((f - mean(f)) * x1),
     ifelse(f, x1, 0),
     pmax(f * x1, 0)
   )) {
-    isNoNumber(
-      bquote(bartc(y, f, x2 + .(term), data = data)),
-      deparse1(term)
-    )
+    expect_error(handFit(bquote(bartc(y, f, x2 + .(term), data = data))))
   }
   expect_error(
     handFit(quote(bartc(y, f, x1, data = data, weights = 1 + f))),
@@ -2831,9 +2851,9 @@ test_that("what a term or an argument names by a string is the caller's", {
       bartc(y, z, x2 + I(z * x1 / 2), data = data, method.trt = "none")
     ))
     expect_equal(handDraws(fit), handDraws(byHand), info = deparse1(term))
-    expect_equal(
-      unname(predict(fit, data[1:9, ], type = "icate")),
-      unname(extract(byHand, "icate"))[, 1:9],
+    expect_error(
+      predict(fit, data[1:9, ], type = "icate"),
+      "can't be used with new rows; add its part without the treatment to",
       info = deparse1(term)
     )
   }
@@ -3061,7 +3081,6 @@ test_that("a term with the treatment's name in it that is the same at both stops
     I(data$z * x1),
     with(data, z * x1),
     I(data[["z"]] * x1),
-    data$z,
     cut(data$z * x1, 3)
   )) {
     refused(bquote(bartc(y, z, x1 + .(term), data = data)), deparse1(term))

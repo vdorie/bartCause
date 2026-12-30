@@ -233,11 +233,20 @@ rowsOfColumn <- function(x, at) {
   if (is.null(dim(x))) x[at] else x[at, , drop = FALSE]
 }
 
-## Whether 'after' has the values of 'before', in the same class and levels
-sameColumn <- function(before, after) {
-  identical(as.vector(before), as.vector(after)) &&
-    identical(class(before), class(after)) &&
-    identical(levels(before), levels(after))
+## Whether 'a' and 'b' have the same values in the same class, levels and shape,
+## whatever type a number is stored as
+sameColumn <- function(a, b) {
+  values <- function(x) {
+    x <- as.vector(x)
+    if (is.integer(x) || is.logical(x)) as.double(x) else x
+  }
+  identical(a, b) ||
+    is.atomic(a) &&
+      is.atomic(b) &&
+      identical(oldClass(a), oldClass(b)) &&
+      identical(levels(a), levels(b)) &&
+      identical(dim(a), dim(b)) &&
+      identical(values(a), values(b))
 }
 
 ## What 'action' returns for 'columns', a named list with the outcome first, of
@@ -455,9 +464,11 @@ variablesShown <- function(rows, isWhole) {
       show(rows$table[[name]], as, paste0("'", as, "'"), c("table", name))
     }
   }
-  readsTreatment <- function(e) {
-    !isWhole &&
-      (hasTreatment(e, rows) || mayReadTreatment(withoutElements(e), rows))
+  isRead <- function(e) !isWhole && readsTreatment(e, rows)
+  showVariables <- function(e) {
+    showColumns(all.vars(withoutElements(
+      inColumns(e, rows, names(rows$parts)[-1L])
+    )))
   }
   isVariable <- grepl("^(response|treatment|group.by)", names(rows$values))
   first <- names(rows$values)[isVariable]
@@ -476,8 +487,8 @@ variablesShown <- function(rows, isWhole) {
       text <- deparse1(e)
       if (is.symbol(e)) {
         showColumns(as.character(e), as = c(of$label, text)[1L])
-      } else if (readsTreatment(e)) {
-        showColumns(all.vars(withoutElements(withPartsNamed(e, rows))))
+      } else if (isRead(e)) {
+        showVariables(e)
       } else {
         value <- valueIfAny(eval(e, visibleIn(rows, of$env), of$env))
         if (NROW(value) == rows$n) {
@@ -491,8 +502,8 @@ variablesShown <- function(rows, isWhole) {
   for (argument in others[!startsWith(others, "subset")]) {
     expr <- rows$written[[argument]]$expr
     value <- rows$values[[argument]]
-    if (startsWith(argument, "offset.rsp") && readsTreatment(expr)) {
-      showColumns(all.vars(withoutElements(withPartsNamed(expr, rows))))
+    if (startsWith(argument, "offset.rsp") && isRead(expr)) {
+      showVariables(expr)
       next
     }
     isParts <- is.list(value) && !is.data.frame(value)
@@ -671,9 +682,7 @@ withNaAction <- function(rows, action, scores = NULL, readsScores = TRUE) {
   ## an offset that reads the treatment, of the values that there are now
   for (argument in grep("offset.rsp$", names(rows$values), value = TRUE)) {
     of <- rows$written[[argument]]
-    mayRead <- hasTreatment(of$expr, rows) ||
-      mayReadTreatment(withoutElements(of$expr), rows)
-    if (!isDropping && mayRead) {
+    if (!isDropping && readsTreatment(of$expr, rows)) {
       rows$values[[argument]] <- eval(of$expr, visibleIn(rows, of$env), of$env)
     }
   }

@@ -63,7 +63,7 @@ test_that("a bare vector fits as the one-column matrix does, for each response a
       )
       expect_equal(
         vec$fit.rsp$call$formula,
-        quote(y ~ z + ps + V1 + bart(x + z + ps)),
+        quote(y ~ z + ps + V1 + bart(x + ps + z)),
         info = info
       )
 
@@ -172,7 +172,7 @@ test_that("columns that share a name are each a predictor of both models", {
     }
   }
   fit <- fitTo(same, keepTrees = TRUE)
-  expect_equal(colnames(fit$data.rsp@x), c("z", "a", "a.1", "ps"))
+  expect_equal(colnames(fit$data.rsp@x), c("a", "a.1", "ps", "z"))
   ref <- fitTo(distinct, keepTrees = TRUE)
   expect_equal(
     predict(fit, same, type = "mu.1"),

@@ -128,8 +128,8 @@ test_that("bartc matches manual fit", {
   p.score <- apply(pnorm(fit.trt$yhat.train), 2L, mean)
   expect_equal(p.score, fitted(bartcFit, type = "p.score"))
 
-  x.train <- cbind(z = testData$z, testData$x, ps = p.score)
-  x.test <- cbind(z = 1, testData$x, ps = p.score)
+  x.train <- cbind(testData$x, ps = p.score, z = testData$z)
+  x.test <- cbind(testData$x, ps = p.score, z = 1)
   x.test <- rbind(x.test, x.test)
   x.test[seq.int(nrow(testData$x) + 1L, nrow(x.test)), "z"] <- 0
 

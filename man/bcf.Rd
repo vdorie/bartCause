@@ -62,8 +62,9 @@ bcf(formula, data, subset, weights, offset,
   \item{formula}{
     A formula for the response and the confounders, as in
     \code{\link[dbarts]{dbartsData}}, or a matrix of confounders. The treatment
-    is added to the design by \code{bcf} itself and must not be a term of the
-    formula. \code{.} reads every column of \code{data} but the response and
+    is added to the design by \code{bcf} itself. A confounder that is the
+    treatment, under any name, or the response is left out with a warning, as in
+    \code{\link{bartc}}. \code{.} reads every column of \code{data} but the response and
     the treatment, or the columns they are computed from. A term that is worked
     out from the treatment, as \code{I(z * x)} is, adds to the effect. Such a
     fit takes up to half as long again, and up to half as much memory again
@@ -72,9 +73,10 @@ bcf(formula, data, subset, weights, offset,
     compute \code{mean(z)} before the call and write the number. One that goes
     by the other rows' confounders, as \code{x - mean(x)} does, is fit, but
     \code{predict} stops for it: to predict, add it to \code{data} as a
-    column. Everything else
+    column. Of one that has the treatment in it, add the part without the
+    treatment, as \code{x - mean(x)} of \code{I(z * (x - mean(x)))}. Everything else
     is used as given under both treatments, as are numbers computed beforehand
-    and a copy of the treatment under another name. A term that has the name of
+    and a copy of the treatment in a term. A term that has the name of
     the treatment in it but is the same at both, as \code{I(d$z * x)} is, stops
     the call: write \code{I(z * x)}.
   }

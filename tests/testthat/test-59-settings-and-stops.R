@@ -579,10 +579,6 @@ test_that("numbers that are groups keep the name of their column", {
   )
   ## groups made from the treatment are others at the other treatment
   same(
-    quote(bartc(y, z, x1 + x2, group.by = z)),
-    quote(bartc(y, z, x1 + x2, group.by = factor(z)))
-  )
-  same(
     quote(bartc(y, z, x1 + x2, group.by = ifelse(z == 1, g, 1))),
     quote(bartc(y, z, x1 + x2, group.by = factor(ifelse(z == 1, g, 1))))
   )

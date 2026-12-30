@@ -232,7 +232,7 @@ offsetOnNewRows <- function(record, newdata, given = NULL) {
     isFALSE(record$isHeld) &&
     all(record$columns %in% names(newdata))
   own <- if (isRead) {
-    tryCatch(eval(record$expr, newdata, record$env), error = function(e) NULL)
+    tryCatch(eval(record$expr, newdata, record$place), error = function(e) NULL)
   }
   isParts <- is.list(own) || is.list(given)
   own <- lapply(Filter(Negate(is.null), asParts(own)), rowValues, n)
@@ -352,52 +352,38 @@ readOffset <- function(rows, model) {
     record$expr <- expr
   } else if (is.language(expr)) {
     given <- tableAsGiven(rows, written$env)
-    now <- withTreatmentNamed(expr, rows)
+    now <- inColumns(expr, rows)
     parts <- if (isListCall(now)) as.list(now)[-1L] else list(offset = now)
     needs <- newdataVars(parts, given, written$env)
     if (model == "rsp") {
-      if (mayReadTreatment(now, rows)) {
+      if (readsTreatment(now, rows)) {
         refuseHeldAlone(rows, needs)
       }
-      other <- offsetAtOther(rows, now, given, written, label)
-      other <- if (is.null(other)) {
-        is
-      } else {
-        check(other, " at the treatment a row did not get")
+      onEachRow <- function(value) {
+        parts <- lapply(asParts(value), rowValues, rows$n)
+        do.call(cbind, lapply(parts, rep_len, rows$n))
+      }
+      at <- atBoth(
+        now,
+        written$value,
+        rows,
+        given,
+        written$env,
+        written$seed,
+        label,
+        asRows = onEachRow
+      )
+      if (at$changes) {
+        other <- check(at$other, " at the treatment a row did not get")
       }
     }
     record$isHeld <- length(needs$held) > 0L ||
       hasOtherOfName(expr, rows, written$env)
     record$expr <- now
-    record$env <- alone(needs$env)
+    record$place <- alone(needs$env)
     columns <- needs$columns[setdiff(names(needs$columns), needs$held)]
     record$columns <- setdiff(unlist(columns), names(rows$sets))
     record$isBeside <- length(needs$outside) > 0L
   }
   list(is = is, other = other, record = record)
-}
-
-## The value of an offset 'expr' with each row at the treatment it did not get, NULL
-## where that is no other. 'label' is the offset in a message.
-offsetAtOther <- function(rows, expr, given, written, label) {
-  after <- .GlobalEnv[[".Random.seed"]]
-  valueAt <- function(arm) {
-    restoreSeed(written$seed)
-    at <- atArm(rows, arm, given, asGiven = TRUE)
-    valueIfAny(quietly(eval(expr, at, written$env)))
-  }
-  onEachRow <- function(arm) {
-    parts <- lapply(asParts(valueAt(arm)), rowValues, rows$n)
-    do.call(cbind, lapply(parts, rep_len, rows$n))
-  }
-  arm <- rows$z$arm
-  other <- valueAt(1L - arm)
-  isSame <- identical(asParts(other), asParts(written$value)) ||
-    ## an 'na.action' can have changed the value
-    identical(other, valueAt(arm))
-  if (!isSame && dbartsInternal("readsOtherRows")(arm, onEachRow)) {
-    refuseOtherRows(label, rows$z)
-  }
-  restoreSeed(after)
-  if (!isSame) other
 }

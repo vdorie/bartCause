@@ -241,7 +241,20 @@
       \item Without \code{data}, \code{confounders = x1 + x2} is two
             confounders, as it is with \code{data}, and so are the terms of
             \code{parametric}. It was one, the sum of the two, so estimates
-            from such calls change; write \code{I(x1 + x2)} for the sum.
+            from such calls change; write \code{I(x1 + x2)} for the sum. A
+            part such as \code{0.5 * x1} stops; write \code{I(0.5 * x1)}.
+      \item A confounder that is the treatment or the response is left out,
+            with a warning that names it, whatever its name and also in a
+            matrix, and so is one that has one value in each treatment group.
+            Such a call, as \code{bartc(d$y, d$z, d)}, gave an effect far
+            from the true one with no message.
+      \item A \code{group.by} that is the treatment stops, and so do groups
+            among the confounders, as \code{x + (1 | g)}, which were read as a
+            column that is the same in every row.
+      \item Without \code{data}, a treatment held in a variable, such as
+            \code{trt}, has that name in the fit where the confounders are a
+            matrix or a data frame. It was \code{z}, which \code{newdata} had to
+            have for \code{predict} with \code{type = "mu"} or \code{"y"}.
       \item \code{predict} stops for a confounder, a term of
             \code{parametric} or a \code{group.by} whose value in a row
             depends on the other rows, as \code{I(x - mean(x))},
@@ -546,7 +559,9 @@
       \item The propensity score model leaves out a confounder that reads the
             treatment, such as \code{I(z * x1)}. 1.0-10 gave the treatment's
             model that term, which has the treatment in it, so a BART model's
-            scores came out near 0 and 1.
+            scores came out near 0 and 1. All of \code{cbind(x, z * x)} is left
+            out, and the call stops where that leaves no confounder: write
+            \code{x + I(z * x)}.
       \item Confounders given as a matrix with two columns of one name, as
             \code{cbind(x, x^2)} has, are all in the propensity score model.
             1.0-10 used only the first of each name there. The second is

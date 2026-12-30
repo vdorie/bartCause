@@ -33,7 +33,7 @@ propensityTerms <- function(rows) {
       }
       e <- of[[1L]]$expr
     }
-    e <- withPartsNamed(e, rows)
+    e <- inColumns(e, rows, names(rows$parts))
     union(all.vars(withoutElements(e)), columnsMadeOf(e, rows$table, rows$env))
   }
   ## a term that is taken out of a sum, as after a '.', is not read
@@ -55,51 +55,70 @@ propensityTerms <- function(rows) {
   ## argument can have that name
   isOfTreatment <- function(e) {
     text <- if (is.symbol(e)) as.character(e) else deparse1(e)
+    isVariable <- is.symbol(e) && is.null(rows$made[[text]])
     text %in%
       c(rows$reads, rows$computed) ||
       isTRUE(rows$groups[[text]]$reads) ||
-      any(sources(e) %in% if (is.symbol(e)) ofTreatment else answers)
+      any(sources(e) %in% if (isVariable) ofTreatment else answers)
   }
   reads <- function(e) any(vapply(variablesOf(e), isOfTreatment, NA))
   kept <- lapply(exprs, withoutTreatmentTerms, reads)
   ## an intercept is no confounder
   if (length(all.vars(kept$confounders)) == 0L) {
+    left <- Filter(isOfTreatment, variablesOf(exprs$confounders))[[1L]]
+    ## the columns of cbind(x, z * x), each as a term
+    columns <- if (is.call(left) && identical(left[[1L]], quote(cbind))) {
+      lapply(givenArguments(left), function(e) {
+        if (is.call(e)) call("I", e) else e
+      })
+    }
     stop(
-      "the propensity score model has no confounders: it leaves out the terms that read the ",
-      "treatment, and all of them do; add a confounder that does not, or use method.trt = \"none\"",
+      "the propensity score model has no confounders: it leaves out the terms ",
+      "that read the treatment, as '",
+      deparse1(left),
+      "' does; ",
+      if (is.null(columns)) {
+        "add a confounder that does not"
+      } else {
+        paste0("write its columns as terms, ", deparse1(sumOf(unname(columns))))
+      },
+      ", or use method.trt = \"none\"",
       call. = FALSE
     )
   }
   if (!is.null(group) && reads(as.name(group))) {
     group <- NULL
   }
-  has <- lapply(c(kept, if (!is.null(group)) as.name(group)), readBy)
+  has <- unlist(lapply(c(kept, if (!is.null(group)) as.name(group)), readBy))
+  ## a matrix in a call without data is there as its columns
+  isThere <- function(name) all(colnames(rows$table[[name]]) %in% has)
+  isMatrix <- vapply(rows$table[read], function(x) length(dim(x)) == 2L, NA)
+  has <- c(has, Filter(isThere, read[isMatrix & !rows$hasData]))
   ## a column that only the treatment's own expression names was no confounder
   named <- lapply(given, function(of) {
-    all.vars(withPartsNamed(withTreatmentNamed(of$written, rows), rows))
+    all.vars(inColumns(of$written, rows, names(rows$parts)))
   })
   madeOf <- if (isAnswer) intersect(rows$treatmentFrom, unlist(named))
-  asWritten <- vapply(rows$treatmentParts, deparse1, "")
-  isPart <- madeOf %in% names(asWritten)
-  madeOf[isPart] <- asWritten[madeOf[isPart]]
+  isOwn <- madeOf %in% rows$given
+  madeOf[!isOwn] <- vapply(rows$parts[madeOf[!isOwn]], deparse1, "")
   list(
     confounders = kept$confounders,
     parametric = kept$parametric,
     group = group,
-    lost = setdiff(read, c(ofTreatment, unlist(has))),
+    lost = setdiff(read, c(ofTreatment, has)),
     madeOf = madeOf
   )
 }
 
 ## The model of a fit: the outcome's, 'model' "rsp", or the propensity model, "trt",
 ## whose response is the treatment. The 'trees' are the terms that trees split on,
-## the 'linear' ones those of a parametric part, 'treesAfter' of which come before
-## the trees, and 'group' is group.by's column. 'treatment' and 'p.score' name the
-## columns that bartc adds to the caller's predictors, 'missingRows' the 'rows'
-## modeled that have no response, and 'arguments' are what a fit's call has beside
-## its formula, to be read in 'env', a child of the 'from' that the settings are
-## read in, whose names are 'taken'. 'other' is the table with each row at the treatment it did not get,
-## NULL where the treatment's is the only column of it that differs.
+## the 'linear' ones those of a parametric part, and 'group' is group.by's column.
+## 'treatment' and 'p.score' name the columns that bartc adds to the caller's
+## predictors, 'missingRows' the 'rows' modeled that have no response, and
+## 'arguments' are what a fit's call has beside its formula, to be read in 'env', a
+## child of the 'from' that the settings are read in, whose names are 'taken'.
+## 'other' is the table with each row at the treatment it did not get, NULL where the
+## treatment's is the only column of it that differs.
 modelOf <- function(
   rows,
   model,
@@ -138,7 +157,6 @@ modelOf <- function(
     response = as.name(if (isOutcome) rows$response else rows$treatment),
     trees = list(terms$confounders),
     linear = if (!is.null(terms$parametric)) list(terms$parametric),
-    treesAfter = as.integer(!is.null(terms$parametric)),
     group = if (!is.null(terms$group)) as.name(terms$group),
     isRandom = !is.null(terms$group) && !rows$groupOf[[model]]$isFixed,
     data = rows$table,
@@ -156,16 +174,9 @@ modelOf <- function(
       result$other <- atArm(rows, 1L - rows$z$arm)
     }
     added <- lapply(c(rows$treatment, name.p.score), as.name)
-    equation <- ofModel(rows, "equations", "confounders", "rsp")
-    isTable <- !isByValue(rows, equation)
+    result$trees <- c(result$trees, rev(added))
     if (length(result$linear) > 0L) {
-      result$trees <- c(result$trees, added)
       result$linear <- c(added, result$linear)
-      result$treesAfter <- length(if (isTable) added else result$linear)
-    } else if (isTable) {
-      result$trees <- c(result$trees, rev(added))
-    } else {
-      result$trees <- c(added[1L], result$trees, added[-1L])
     }
   }
   result$notes <- terms[c("lost", "madeOf")]
@@ -214,7 +225,7 @@ modelFormula <- function(model, hasBartTerm = FALSE) {
   } else {
     model$trees
   }
-  right <- sumOf(append(model$linear, trees, model$treesAfter))
+  right <- sumOf(c(model$linear, trees))
   if (!is.null(model$group)) {
     ## last, as groups are a predictor or have an intercept each
     right <- call(

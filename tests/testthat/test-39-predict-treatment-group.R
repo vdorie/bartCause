@@ -428,7 +428,7 @@ test_that("predict on a fit made without data gives the treatment the class the 
     verbose = FALSE,
     bart_args = list(keepTrees = TRUE)
   )
-  expect_true(is.numeric(fit$fit.rsp$frame[[fit$name.trt]]))
+  expect_equal(as.numeric(fit$fit.rsp$frame[[fit$name.trt]]), as.numeric(z > 0))
   rows <- c(which(z == 1)[1:3], which(z == 0)[1:3])
   fromExpression <- data.frame(z = z[rows], V1 = x2[rows], V1_bart = x1[rows])
   asColumn <- data.frame(

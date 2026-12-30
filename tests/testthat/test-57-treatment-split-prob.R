@@ -452,7 +452,7 @@ test_that("the treatment is its own column, by its name", {
   )
   expect_equal(
     splitProbsOf(fit$fit.rsp),
-    c(z = 0.4, x1 = 0.4, x2 = 0.1, ps = 0.1)
+    c(x1 = 0.4, x2 = 0.1, ps = 0.1, z = 0.4)
   )
   expect_error(
     splitFit(
