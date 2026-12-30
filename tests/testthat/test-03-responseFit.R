@@ -223,12 +223,8 @@ test_that("a matrix of given scores has the rows of the data and a column for ea
       verbose = FALSE
     ))
   }
-  methods <- c(
-    "p.weight",
-    if (!requireNamespace("tmle", quietly = TRUE)) "tmle"
-  )
   p.score <- as.vector(testData$p.score)
-  for (method.rsp in methods) {
+  for (method.rsp in c("p.weight", "tmle")) {
     for (n.chains in 1:2) {
       n.draws <- 4L * n.chains
       repeated <- matrix(p.score, length(p.score), n.draws)
@@ -241,6 +237,37 @@ test_that("a matrix of given scores has the rows of the data and a column for ea
         paste("have", n.draws - 1L, "draws and the response model has", n.draws)
       )
     }
+  }
+})
+
+test_that("p.weight and tmle take the draws of two fits of which one has its chains combined", {
+  fitCombined <- function(method.rsp, ...) {
+    suppressWarnings(bartc(
+      y,
+      z,
+      x,
+      data = testData,
+      method.rsp = method.rsp,
+      n.chains = 2L,
+      n.threads = 1L,
+      n.samples = 4L,
+      n.burn = 3L,
+      n.trees = 7L,
+      seed = 2L,
+      verbose = FALSE,
+      ...
+    ))
+  }
+  combined <- list(combineChains = TRUE)
+  for (method.rsp in c("p.weight", "tmle")) {
+    neither <- fitCombined(method.rsp)
+    both <- fitCombined(method.rsp, combineChains = TRUE)
+    trt <- fitCombined(method.rsp, args.trt = combined)
+    rsp <- fitCombined(method.rsp, args.rsp = combined)
+    expect_equal(trt$est, neither$est, label = method.rsp)
+    expect_equal(rsp$est, both$est, label = method.rsp)
+    expect_equal(suppressWarnings(refit(trt))$est, trt$est, label = method.rsp)
+    expect_equal(suppressWarnings(refit(rsp))$est, rsp$est, label = method.rsp)
   }
 })
 
