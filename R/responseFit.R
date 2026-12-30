@@ -387,7 +387,8 @@ boundValues <- function(x, bounds) {
   x
 }
 
-# expects inputs with permuted dims: n.obs x n.chains x n.samples
+## 'mu.hat.0', 'mu.hat.1' and 'p.score' have a row for each row of the data and a
+## column for each draw; the scores can be one for each row
 getPWeightEstimates <- function(
   y,
   z,
@@ -399,14 +400,6 @@ getPWeightEstimates <- function(
   yBounds,
   p.scoreBounds
 ) {
-  flattenSamples.perm <- function(y) {
-    if (length(dim(y)) > 2L) {
-      matrix(y, nrow(y))
-    } else {
-      y
-    }
-  }
-
   if (!is.null(weights)) {
     weights <- rep_len(weights, length(y))
     weights <- weights / sum(weights)
@@ -421,23 +414,19 @@ getPWeightEstimates <- function(
   r.st <- range(y.st, na.rm = TRUE)
   y.st <- (y.st - min(r.st)) / diff(r.st)
 
-  origDims <- dim(mu.hat.0)
-
   ## map mu.hat to (0, 1)
-  mu.hat.0 <- flattenSamples.perm(boundValues(
+  mu.hat.0 <- boundValues(
     (boundValues(mu.hat.0, c(m, M)) - m) / (M - m),
     yBounds
-  ))
-  mu.hat.1 <- flattenSamples.perm(boundValues(
+  )
+  mu.hat.1 <- boundValues(
     (boundValues(mu.hat.1, c(m, M)) - m) / (M - m),
     yBounds
-  ))
+  )
 
   icate <- mu.hat.1 - mu.hat.0
 
   p.score <- boundValues(p.score, p.scoreBounds)
-
-  p.score <- flattenSamples.perm(p.score)
 
   getPWeightEstimate <- getPWeightFunction(estimand, weights, icate, p.score)
   tmleFuncs <- getTMLEFunctions(estimand)
@@ -503,20 +492,7 @@ getPWeightEstimates <- function(
   ## the estimate and its standard error both go back from the unit interval to the response's scale
   se <- apply(ic, 2L, sd, na.rm = TRUE) / sqrt(sum(!is.na(y))) * (M - m)
 
-  if (!is.null(origDims) && length(origDims) > 2L) {
-    array(
-      c(psi * (M - m), se),
-      c(origDims[2L], origDims[3L], 2L),
-      dimnames = list(NULL, NULL, c("est", "se"))
-    )
-  } else {
-    matrix(
-      c(psi * (M - m), se),
-      length(psi),
-      2L,
-      dimnames = list(NULL, c("est", "se"))
-    )
-  }
+  cbind(est = psi * (M - m), se = se)
 }
 
 ## The scores that an estimate is adjusted by: their draws, which end in the rows,
@@ -575,10 +551,9 @@ estimatesByScore <- function(
   weights,
   estimand,
   group.by = NULL,
-  posteriorOfTMLE = TRUE,
   n.threads = 1L
 ) {
-  if (method == "tmle" && !posteriorOfTMLE) {
+  if (method == "tmle" && isFALSE(pars$posteriorOfTMLE)) {
     averaged <- function(x) {
       if (is.null(dim(x))) x else apply(x, length(dim(x)), mean)
     }
@@ -586,12 +561,15 @@ estimatesByScore <- function(
     mu.0 <- averaged(mu.0)
     mu.1 <- averaged(mu.1)
   }
+  pars$posteriorOfTMLE <- NULL
   p.score <- scoresAsDraws(p.score, mu.1)
-  ## the estimators have the rows first
+  ## the estimators have the rows first and then the draws, a chain after the
+  ## other, as they are where the chains are combined: tmle::tmle draws on R's
+  ## random numbers, so that their order is part of the answer
   byRow <- function(x, at) {
     x <- onRows(x, at)
     if (length(dim(x)) > 2L) {
-      aperm(x, c(3L, 1L, 2L))
+      matrix(aperm(x, c(3L, 2L, 1L)), dim(x)[3L])
     } else if (!is.null(dim(x))) {
       t(x)
     } else {
@@ -613,7 +591,16 @@ estimatesByScore <- function(
       byRow(p.score, at)
     )
     estimate <- if (method == "tmle") getTMLEEstimates else getPWeightEstimates
-    do.call(estimate, c(given, pars))
+    result <- do.call(estimate, c(given, pars))
+    if (length(dim(mu.0)) > 2L) {
+      result <- array(
+        result,
+        c(dim(mu.0)[2:1], 2L),
+        dimnames = list(NULL, NULL, c("est", "se"))
+      )
+      result <- aperm(result, c(2L, 1L, 3L))
+    }
+    result
   }
 
   if (is.null(group.by)) {
@@ -651,7 +638,7 @@ adjustedEstimates <- function(
   if (method == "tmle") {
     pars$depsilon <- setting("depsilon", 0.001)
     pars$maxIter <- round(setting("maxIter", max(1000, 2 / pars$depsilon)), 0)
-    posterior <- setting("posteriorOfTMLE", TRUE)
+    posterior <- pars$posteriorOfTMLE <- setting("posteriorOfTMLE", TRUE)
     if (setting("verbose", verbose)) {
       cat("calculating TMLE adjustment\n")
     }
@@ -681,7 +668,6 @@ adjustedEstimates <- function(
     weights,
     estimand,
     group.by,
-    posteriorOfTMLE = posterior,
     n.threads = if (posterior) {
       setting("n.threads", dbarts::guessNumCores())
     } else {
@@ -705,27 +691,6 @@ getTMLEEstimates <- function(
   maxIter,
   n.threads
 ) {
-  ## The per-draw loop below calls tmle::tmle, which draws on R's rng for its
-  ## own nuisance fits, so the order the draws are visited in is part of the
-  ## answer rather than a permutation of it. Lay a chain-separated fit out the
-  ## way dbarts and combineChains() lay a combined one out - chain block by
-  ## chain block, samples fastest - so the same fit gives the same estimate
-  ## whether or not it was fit with the chains combined.
-  flattenSamples.perm <- function(y) {
-    if (length(dim(y)) > 2L) {
-      matrix(aperm(y, c(1L, 3L, 2L)), nrow(y))
-    } else {
-      y
-    }
-  }
-  ## the inverse of that flattening: rows run sample-fastest within a chain,
-  ## and the estimates are reported as [n.chains, n.samples, 2]
-  unflattenSamples.perm <- function(result, dims) {
-    result <- aperm(array(result, c(dims[3L], dims[2L], 2L)), c(2L, 1L, 3L))
-    dimnames(result) <- list(NULL, NULL, c("est", "se"))
-    result
-  }
-
   ## equal weights are no weights, however large: tmle normalizes them to sum to
   ## the number of rows, which for a constant other than one is off by rounding
   if (!is.null(weights) && all(weights == weights[1L])) {
@@ -781,12 +746,12 @@ getTMLEEstimates <- function(
       result["se"] <- sqrt(result["se"])
       result
     } else {
-      p.score <- boundValues(flattenSamples.perm(p.score), p.scoreBounds)
+      p.score <- boundValues(p.score, p.scoreBounds)
       W <- matrix(0, length(y), 1L)
       Q <- aperm(
         array(
-          c(flattenSamples.perm(mu.hat.0), flattenSamples.perm(mu.hat.1)),
-          c(length(y), prod(dim(mu.hat.0)[-1L]), 2L),
+          c(mu.hat.0, mu.hat.1),
+          c(length(y), ncol(mu.hat.0), 2L),
           dimnames = list(NULL, NULL, c("Q0W", "Q1W"))
         ),
         c(1L, 3L, 2L)
@@ -883,11 +848,7 @@ getTMLEEstimates <- function(
         result <- t(matrix(unlist(results.list), 2L, numSamples))
       }
       result[, 2L] <- sqrt(result[, 2L])
-      if (length(dim(mu.hat.0)) > 2L) {
-        result <- unflattenSamples.perm(result, dim(mu.hat.0))
-      } else {
-        colnames(result) <- c("est", "se")
-      }
+      colnames(result) <- c("est", "se")
     }
     return(result)
   }
@@ -909,17 +870,11 @@ getTMLEEstimates <- function(
     yBounds
   ))
 
-  mu.hat.0.samp <- flattenSamples.perm(mu.hat.0.st)
-  mu.hat.1.samp <- flattenSamples.perm(mu.hat.1.st)
-  if (is.null(dim(mu.hat.0.samp))) {
-    ## one set of means rather than draws, as posteriorOfTMLE = FALSE passes
-    mu.hat.0.samp <- matrix(mu.hat.0.samp, ncol = 1L)
-    mu.hat.1.samp <- matrix(mu.hat.1.samp, ncol = 1L)
-  }
+  ## one column for a set of means, as posteriorOfTMLE = FALSE passes
+  mu.hat.0.samp <- as.matrix(mu.hat.0.st)
+  mu.hat.1.samp <- as.matrix(mu.hat.1.st)
 
-  p.score.samp <- boundValues(flattenSamples.perm(p.score), p.scoreBounds)
-
-  origDims <- dim(mu.hat.0)
+  p.score.samp <- boundValues(p.score, p.scoreBounds)
 
   getPWeightEstimate <- getTMLEPWeightFunction(estimand, numeric(), numeric())
 
@@ -1035,11 +990,5 @@ getTMLEEstimates <- function(
   result <- result * (max(r.st) - min(r.st))
   colnames(result) <- c("est", "se")
 
-  if (!is.null(origDims) && length(origDims) > 2L) {
-    result <- unflattenSamples.perm(result, origDims)
-  } else if (is.null(origDims)) {
-    result <- result[1L, ]
-  }
-
-  result
+  if (is.null(dim(mu.hat.0))) result[1L, ] else result
 }

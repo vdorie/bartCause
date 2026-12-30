@@ -1051,13 +1051,13 @@ test_that("refit recomputes p.weight estimates under a new common support rule",
     pfit$trt[manualSub],
     NULL,
     "ate",
-    mu.hat.0[manualSub, , , drop = FALSE],
-    mu.hat.1[manualSub, , , drop = FALSE],
-    p.score[manualSub, , , drop = FALSE],
+    matrix(mu.hat.0[manualSub, , ], sum(manualSub)),
+    matrix(mu.hat.1[manualSub, , ], sum(manualSub)),
+    matrix(p.score[manualSub, , ], sum(manualSub)),
     c(.005, .995),
     c(0.025, 0.975)
   )
-  expect_equal(refitted$est, manualEst)
+  expect_equal(matrix(refitted$est, ncol = 2L), unname(manualEst))
 })
 
 test_that("refit works for tmle estimates and common support subsetting", {

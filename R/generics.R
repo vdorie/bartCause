@@ -1463,12 +1463,9 @@ refit.bartcFit <- function(
     )
   }
 
-  indiv <- function(type) {
-    extractBartcFit(object, type, sample = "all", combineChains = FALSE)
-  }
   if (object$method.rsp %in% c("bart", "bcf")) {
     object$est <- getEstimateSamples(
-      indiv("icate"),
+      extractBartcFit(object, "icate", sample = "all", combineChains = FALSE),
       object$trt > 0,
       pop,
       object$estimand,
@@ -1477,8 +1474,7 @@ refit.bartcFit <- function(
       commonSup.sub
     )
   } else {
-    mu.0 <- indiv("mu.0")
-    mu.1 <- indiv("mu.1")
+    draws <- bartcDraws(object, "mu")
     object$est <- estimatesByScore(
       object$method.rsp,
       object$fitPars,
@@ -1486,8 +1482,8 @@ refit.bartcFit <- function(
       ## the fit missing
       observedResponse(object),
       object$trt,
-      mu.0,
-      mu.1,
+      bcfObsCfToTrtCtl(draws$mu.hat.cf, draws$mu.hat.obs, object$trt),
+      bcfObsCfToTrtCtl(draws$mu.hat.obs, draws$mu.hat.cf, object$trt),
       scoresToAdjustBy(
         object[["p.score"]],
         object[["samples.p.score"]],

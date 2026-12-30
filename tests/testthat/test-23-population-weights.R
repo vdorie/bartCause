@@ -891,13 +891,13 @@ test_that("p.weight and tmle average with the population weights and fit with we
       fit$trt,
       w,
       "att",
-      mu.0,
-      mu.1,
-      p.score,
+      matrix(mu.0, nrow(mu.0)),
+      matrix(mu.1, nrow(mu.1)),
+      matrix(p.score, nrow(p.score)),
       c(.005, .995),
       c(0.025, 0.975)
     )
-    expect_equal(fit$est, manual)
+    expect_equal(matrix(fit$est, ncol = 2L), unname(manual))
   }
   fit <- pwFit(weights = w, method.rsp = "p.weight", estimand = "att")
   expect_length(fit$data.rsp@weights, 0L)

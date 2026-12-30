@@ -321,13 +321,14 @@ test_that("weights and responses are paired with their rows in p.weight fits", {
       pfit$trt,
       if (weighted) mdata$w,
       "att",
-      mu.hat.0,
-      mu.hat.1,
-      p.score,
+      matrix(mu.hat.0, n),
+      matrix(mu.hat.1, n),
+      matrix(p.score, n),
       c(.005, .995),
       c(0.025, 0.975)
     )
-    expect_equal(pfit$est, manual, label = paste("manual", weighted))
+    est <- matrix(pfit$est, ncol = 2L)
+    expect_equal(est, unname(manual), label = paste("manual", weighted))
   }
 })
 
@@ -658,13 +659,14 @@ test_that("grouped fits pair the response with its rows when some are missing", 
       pfit$trt[rows],
       NULL,
       "att",
-      mu.hat.0[rows, , , drop = FALSE],
-      mu.hat.1[rows, , , drop = FALSE],
-      p.score[rows, , , drop = FALSE],
+      matrix(mu.hat.0[rows, , ], sum(rows)),
+      matrix(mu.hat.1[rows, , ], sum(rows)),
+      matrix(p.score[rows, , ], sum(rows)),
       c(.005, .995),
       c(0.025, 0.975)
     )
-    expect_equal(pfit$est[[g]], manual, label = paste("manual group", g))
+    est <- matrix(pfit$est[[g]], ncol = 2L)
+    expect_equal(est, unname(manual), label = paste("manual group", g))
   }
 })
 
@@ -1206,5 +1208,29 @@ test_that("the ATE that tmle gives is the same whether or not it also evaluates 
       tolerance = 0,
       label = if (is.null(weights)) "unweighted" else "weighted"
     )
+  }
+})
+
+test_that("refit keeps the posterior of a tmle fit, and says nothing of mu", {
+  set.seed(16)
+  d <- data.frame(x = rnorm(40L), z = rep_len(c(0, 1, 1, 0), 40L))
+  d$y <- d$x + d$z + rnorm(40L)
+  for (each in c(TRUE, FALSE)) {
+    fit <- bartc(
+      y,
+      z,
+      x,
+      data = d,
+      method.rsp = "tmle",
+      posteriorOfTMLE = each,
+      n.samples = 6L,
+      n.burn = 4L,
+      n.chains = 1L,
+      n.threads = 1L,
+      n.trees = 7L,
+      verbose = FALSE
+    )
+    expect_silent(again <- refit(fit, commonSup.rule = "none"))
+    expect_equal(again$est, fit$est)
   }
 })
