@@ -97,6 +97,24 @@ withNewRowsRead <- function(fit, data) {
   fit
 }
 
+## A glm or glmer 'fit' to the table of 'rows', whose call has the caller's 'data', by
+## its expression 'expr', where the fit is one to that, for update() and step()
+withDataAsWritten <- function(fit, rows, data, expr) {
+  terms <- if (isS4(fit)) attr(fit@frame, "terms") else fit$terms
+  read <- setdiff(all.vars(terms), rows$treatment)
+  isSame <- is.data.frame(data) &&
+    is.language(expr) &&
+    all(c(rows$treatment, read) %in% names(data)) &&
+    identical(as.list(rows$table[read]), as.list(data)[read]) &&
+    identical(rows$keptBy$trt, seq_len(nrow(data)))
+  if (isSame && isS4(fit)) {
+    fit@call[["data"]] <- expr
+  } else if (isSame) {
+    fit$call[["data"]] <- expr
+  }
+  fit
+}
+
 ## The treatment is binary, so its model's family must be: the message for a
 ## family that is not, naming the families that are.
 refuseNonBinaryFamily <- function(name, bart) {

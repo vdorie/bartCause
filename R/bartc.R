@@ -142,6 +142,7 @@ bartc <- function(
   isOfModel <- names(written) %in%
     c(modelArguments, "weights.rsp", "offset.rsp", "offset.trt")
   isUnread <- names(written) == "offset.trt" & !"trt" %in% models
+  data.expr <- written$data$expr
   written <- written[isOfModel & !isUnread & names(written) != "data"]
   for (model in models) {
     ofList <- own[[model]]$model
@@ -461,6 +462,14 @@ bartc <- function(
       ),
       sysCall
     )
+    if (method.trt == "glm") {
+      propensity$fit <- withDataAsWritten(
+        propensity$fit,
+        rows,
+        dataValue,
+        data.expr
+      )
+    }
     p.score <- propensity$p.score
     samples.p.score <- propensity$samples
   }
