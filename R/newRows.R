@@ -79,7 +79,6 @@ atNewRows <- function(
 ) {
   of <- record$models[[model]]
   given <- withArmSet(record, x, arm, isOwn)
-  own <- x
   x <- given
   for (name in of$made) {
     made <- record$made[[name]]
@@ -89,14 +88,13 @@ atNewRows <- function(
     refuseLacking(setdiff(made$columns, names(given)), model)
     x[[name]] <- eval(made$kept, given, made$place)
   }
-  ## a group that reads the treatment is that of the one a row got
   for (name in of$labels) {
     label <- record$groups[[name]]
     if (label$isHeld) {
       refuseHeld(deparse1(label$expr))
     }
-    refuseLacking(setdiff(label$columns, names(own)), model)
-    x[[name]] <- eval(label$expr, own, label$env)
+    refuseLacking(setdiff(label$columns, names(given)), model)
+    x[[name]] <- eval(label$expr, given, label$env)
   }
   if (!is.null(arm)) {
     x[[record$name]] <- if (record$isLogical) as.logical(arm) else arm

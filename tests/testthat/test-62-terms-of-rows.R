@@ -125,30 +125,7 @@ test_that("groups written with the treatment are those that each row is in", {
     predict(fitTo(byHand), d[9:1, ], type = "icate")
   )
   skip_if_not(hasMixed)
-  for (group in alist(factor(z):factor(clinic), paste(z, clinic))) {
-    d$own <- eval(group, d)
-    expr <- bquote(bartc(
-      y,
-      z,
-      x1,
-      parametric = x2 + (1 | .(group)),
-      data = d,
-      method.trt = scores
-    ))
-    byHand <- quote(bartc(
-      y,
-      z,
-      x1,
-      parametric = x2 + (1 | own),
-      data = d,
-      method.trt = scores
-    ))
-    expect_equal(
-      drawsTo(suppressWarnings(fitTo(expr))),
-      drawsTo(suppressWarnings(fitTo(byHand))),
-      info = deparse(group)
-    )
-  }
+  d$own <- paste(d$z, d$clinic)
   expect_equal(
     drawsTo(suppressWarnings(fitTo(quote(bartc(
       y,
@@ -167,6 +144,60 @@ test_that("groups written with the treatment are those that each row is in", {
       method.trt = scores
     )))))
   )
+})
+
+test_that("the groups of a term change with the treatment, as any term does", {
+  skip_if_not(hasMixed)
+  d <- rowsOf
+  d$z <- rep(0:1, length.out = nrow(d))
+  d$g <- rep(1:3, each = 2L, length.out = nrow(d))
+  other <- d
+  other$z <- 1 - d$z
+  for (group in alist(paste(z, g), interaction(z, g, lex.order = TRUE), z:g)) {
+    byColumn <- if (identical(group, quote(z:g))) quote(paste(z, g)) else group
+    d$own <- as.character(eval(byColumn, d))
+    other$own <- as.character(eval(byColumn, other))
+    fit <- suppressWarnings(fitTo(bquote(bartc(
+      y,
+      z,
+      x1,
+      parametric = x2 + (1 | .(group)),
+      data = d,
+      method.trt = "none",
+      keepTrees = TRUE
+    ))))
+    byHand <- suppressWarnings(fitTo(quote(bartc(
+      y,
+      z,
+      x1,
+      parametric = x2 + (1 | own),
+      data = d,
+      method.trt = "none",
+      keepTrees = TRUE
+    ))))
+    expect_equal(
+      as.vector(extract(fit, "mu.obs")),
+      as.vector(extract(byHand, "mu.obs"))
+    )
+    expect_equal(
+      as.vector(extract(fit, "mu.cf")),
+      as.vector(predict(byHand, other, type = "mu")),
+      info = deparse(group)
+    )
+    expect_equal(
+      as.vector(predict(fit, other, type = "mu")),
+      as.vector(extract(fit, "mu.cf"))
+    )
+  }
+  ## a term of the parametric part has to have a finite value at both
+  for (term in alist(
+    log(z),
+    ifelse(z == 1, x2, NA),
+    (1 | ifelse(z == 1, g, NA))
+  )) {
+    expr <- bquote(bartc(y, z, x1, parametric = .(term), data = d))
+    expect_error(fitTo(expr), "cannot be worked out at the other treatment")
+  }
 })
 
 test_that("a term can call the user's function, which the fit keeps", {

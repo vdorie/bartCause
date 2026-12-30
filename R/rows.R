@@ -1215,40 +1215,6 @@ withGroupBy <- function(rows, model) {
   rows
 }
 
-## 'rows' with a column of the values of a variable of a group's term, (1 | z:id),
-## that reads the treatment, and the term with it. The groups are what the rows
-## got, which stay theirs at the other treatment.
-withGroupOf <- function(rows, bar, env) {
-  group <- unparen(bar[[3L]])
-  if (!mayReadTreatment(group, rows)) {
-    return(list(rows = rows, bar = bar))
-  }
-  if (identical(group[[1L]], quote(`/`))) {
-    outer <- inner <- bar
-    outer[[3L]] <- group[[2L]]
-    group[[1L]] <- quote(`:`)
-    inner[[3L]] <- group
-    outer <- withGroupOf(rows, outer, env)
-    inner <- withGroupOf(outer$rows, inner, env)
-    bars <- call("+", call("(", outer$bar), call("(", inner$bar))
-    return(list(rows = inner$rows, bar = bars))
-  }
-  read <- group
-  if (is.call(read) && identical(read[[1L]], quote(`:`))) {
-    ## as the fits have it, of variables that need be no factors
-    read[[1L]] <- quote(interaction)
-    read[c("drop", "sep", "lex.order")] <- list(TRUE, ":", TRUE)
-  }
-  added <- withGroup(
-    rows,
-    list(expr = read, env = env),
-    eval(read, tableAsGiven(rows, env), env),
-    deparse1(group)
-  )
-  bar[[3L]] <- as.name(added$name)
-  list(rows = added$rows, bar = bar)
-}
-
 ## The terms
 
 ## 'rows' with the variables of an equation settled by their values. Most stay as
@@ -1265,22 +1231,11 @@ withSettled <- function(rows, argument) {
     return(rows)
   }
   env <- equation$env
-  mapBars <- function(e) {
-    if (isBar(e)) {
-      found <- withGroupOf(rows, e, env)
-      rows <<- found$rows
-      return(found$bar)
-    }
-    for (i in if (isFormulaOperator(e)) seq_along(e)[-1L]) {
-      e[[i]] <- mapBars(e[[i]])
-    }
-    e
-  }
-  expr <- mapBars(equation$expr)
-  ## a term that is what group.by is written as is the group's column
-  expr <- mapVariables(expr, function(e) {
-    text <- deparse1(e)
-    if (is.call(e) && text %in% names(rows$groups)) as.name(text) else e
+  ## a term that is what group.by is written as is the group's column, but where
+  ## it reads the treatment: it changes with that, and the groups do not
+  expr <- mapVariables(equation$expr, function(e) {
+    group <- if (is.call(e)) rows$groups[[deparse1(e)]]
+    if (is.null(group) || group$reads) e else as.name(deparse1(e))
   })
   isRead <- function(e) {
     !is.symbol(e) || as.character(e) %not_in% names(rows$table)
@@ -1289,7 +1244,15 @@ withSettled <- function(rows, argument) {
   names(variables) <- vapply(variables, deparse1, "")
   given <- tableAsGiven(rows, env)
   isAnswered <- names(variables) %in% names(rows$answered)
-  read <- lapply(variables[!isAnswered], readVariable, rows, given, env)
+  answered <- rows$answered[names(variables)[isAnswered]]
+  variables <- variables[!isAnswered]
+  isGroup <- names(variables) %in% groupVariables(expr)
+  roles <- if (startsWith(argument, "parametric")) "effect" else "confounder"
+  read <- Map(
+    function(e, role) readVariable(e, rows, given, env, role),
+    variables,
+    ifelse(isGroup, "group", roles)
+  )
   read <- Filter(Negate(is.null), read)
   if (length(read) > 0L) {
     needs <- newdataVars(lapply(read, `[[`, "kept"), given, env)
@@ -1303,7 +1266,7 @@ withSettled <- function(rows, argument) {
       of
     })
   }
-  read <- c(read, rows$answered[names(variables)[isAnswered]])
+  read <- c(read, answered)
   for (text in names(read)) {
     of <- read[[text]]
     if (of$reads) {
@@ -1345,8 +1308,10 @@ neededBy <- function(name, needs) {
 ## table has that in another form, or it is to be evaluated here alone, 'isRecast', as
 ## u | v inside a function is, which lme4 takes for a group. Stops for one that reads the treatment
 ## of other rows, as z - mean(z) does, or that has no value at the other one. NULL
-## for one that has no value at all, which the fits report.
-readVariable <- function(e, rows, given, env) {
+## for one that has no value at all, which the fits report. Its 'role' is a
+## "confounder", an "effect" of the parametric part or a "group", as z:id is in
+## (1 | z:id).
+readVariable <- function(e, rows, given, env, role) {
   text <- deparse1(e)
   now <- withTreatmentNamed(e, rows)
   isSwapped <- !identical(now, e)
@@ -1390,7 +1355,7 @@ readVariable <- function(e, rows, given, env) {
     refuseOtherRows(paste0("'", text, "'"), rows$z)
   }
   if (reads) {
-    refuseNoValue(text, now, other, rows)
+    refuseNoValue(text, now, other, rows, role)
   }
   if (is.call(e) && !reads) {
     dbartsInternal("refuseSameAtBoth")(
@@ -1408,6 +1373,15 @@ readVariable <- function(e, rows, given, env) {
     reads = reads,
     isRecast = said || hasBar(e) || isFactor || reads && isSwapped
   )
+}
+
+## The variables of 'expr' that stand after the bar of a group's term, as text
+groupVariables <- function(expr) {
+  if (isBar(expr)) {
+    return(vapply(variablesOf(expr[[3L]]), deparse1, ""))
+  }
+  parts <- if (isFormulaOperator(expr)) as.list(expr)[-1L]
+  as.character(unlist(lapply(parts, groupVariables)))
 }
 
 hasBar <- function(e) any(c("|", "||") %in% all.names(e))
@@ -1439,8 +1413,9 @@ refuseFactorAsNumber <- function(text, z) {
 
 ## Stops for a term, 'text', that has a value 'now' and none that a fit to the
 ## 'rows' kept can use at the 'other' treatment: a missing one, or a label that none
-## of them has. Trees take one that is a level of the factor.
-refuseNoValue <- function(text, now, other, rows) {
+## of them has. Trees take one that is a level of the factor, and a varying
+## intercept is drawn for a group that no row is in.
+refuseNoValue <- function(text, now, other, rows, role) {
   kept <- rows$keptBy[[1L]]
   hasParametric <- any(startsWith(names(rows$equations), "parametric"))
   now <- rowsOfValue(now, NROW(now), kept)
@@ -1448,8 +1423,16 @@ refuseNoValue <- function(text, now, other, rows) {
   isLabel <- is.factor(now) || is.character(now)
   isTaken <- is.factor(now) && !hasParametric
   known <- if (isTaken) levels(now) else as.character(now)
-  new <- if (isLabel) setdiff(as.character(other), c(known, NA))
-  at <- if (!anyNA(now)) kept[rowSums(is.na(as.matrix(other))) > 0L]
+  new <- if (isLabel && role != "group") {
+    setdiff(as.character(other), c(known, NA))
+  }
+  hasNone <- function(x) {
+    isNone <- if (role == "effect" && is.numeric(x)) !is.finite(x) else is.na(x)
+    rowSums(as.matrix(isNone)) > 0L
+  }
+  ## trees that were fit with missing values take one
+  canLack <- role == "confounder" && any(hasNone(now))
+  at <- if (!canLack) kept[hasNone(other) & !hasNone(now)]
   if (length(new) + length(at) > 0L) {
     stop(
       "'",

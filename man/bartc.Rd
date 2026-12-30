@@ -247,10 +247,12 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     variable of the same name.
 
     A \code{group.by} that reads the treatment, as \code{paste(z, g)} does, is
-    the group that each row is in, and stays so at the other treatment, as does a
-    grouping factor of \code{parametric}, such as \code{(1 | z:g)}. It is left
+    the group that each row is in, and stays so at the other treatment. It is left
     out of the propensity score model. Each such group has the rows of one arm;
-    for the effect in each \code{g}, use \code{group.by = g}.
+    for the effect in each \code{g}, use \code{group.by = g}. A term
+    \code{(1 | z:g)} in \code{parametric} is worked out at both treatments, as
+    any term is: a row has the intercept of another group at the other
+    treatment.
 
     Where whole clusters were treated, as in a trial that assigns clinics, the
     treatment was given to clusters and not to people. Model the probability of
