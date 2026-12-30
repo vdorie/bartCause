@@ -499,20 +499,22 @@ test_that("confounders taken from the data by a call are its columns", {
   )
 })
 
-test_that("a call that makes a product with the treatment stops", {
+test_that("a call that computes a column from the treatment stops", {
   E <- amongData[c("y", "z", "x1", "x2")]
   ok <- E$x2 < 1
   products <- alist(
     model.matrix(~ x1 * z, E)[, -1],
     with(E, cbind(x1, zx = z * x1))[, 1:2],
     transform(E, v = z * x1)[c("x1", "v")],
-    within(E, v <- z * x1)[c("x1", "v")]
+    within(E, v <- z * x1)[c("x1", "v")],
+    ## the same where every row has the other treatment, and not where some have
+    cbind(x1 = E$x1, r = resid(lm(x2 ~ z, E))),
+    model.matrix(y ~ .^2, E)[, -1]
   )
-  products <- c(products, quote(model.matrix(y ~ .^2, E)[, -1]))
   calls <- c(
     lapply(products, function(e) bquote(bartc(E$y, E$z, .(e)))),
-    lapply(products[1:4], function(e) bquote(bartc(y, z, .(e), data = E))),
-    lapply(products[1:4], function(e) bquote(bartc(E$y, E$z == 1, .(e)))),
+    lapply(products[1:5], function(e) bquote(bartc(y, z, .(e), data = E))),
+    lapply(products[1:5], function(e) bquote(bartc(E$y, E$z == 1, .(e)))),
     alist(
       bartc(E$y[ok], E$z[ok], model.matrix(~ x1 * z, E)[ok, -1]),
       bartc(E[ok, ]$y, E[ok, ]$z, model.matrix(~ x1 * z, E)[ok, -1])

@@ -775,7 +775,7 @@ withOutside <- function(rows, equation) {
     if (is.null(value) || !isValue || NROW(value) != rows$n) {
       return(e)
     }
-    given <- if (is.call(e)) visibleIn(rows, equation$env)
+    given <- visibleIn(rows, equation$env)
     if (is.call(e) && changesElsewhere(e, rows, given, equation$env)) {
       return(e)
     }
@@ -1118,18 +1118,21 @@ treatmentColumns <- function(rows) {
 
 ## Whether 'expr' has another value where the treatment has: among the variables that
 ## 'expr' names, in 'given' or 'env', and as a column of one that is a table, as the d
-## of d$z is. A column of its value that is the treatment itself does not count.
+## of d$z is. The residuals of lm(x ~ z) have another only where some rows have the
+## other treatment and not all. A column of its value that is the treatment itself
+## does not count.
 changesElsewhere <- function(expr, rows, given, env) {
   after <- .GlobalEnv[[".Random.seed"]]
   on.exit(restoreSeed(after))
   columns <- treatmentColumns(rows)
-  switched <- function(x) {
+  switched <- function(x, by) {
     for (name in intersect(names(columns), columnNames(x))) {
       was <- columnAt(x, name)
       if (any(vapply(columns[names(columns) == name], goesWith, NA, was))) {
         values <- unique(was)
-        new <- values[match(was, values) %% length(values) + 1L]
-        if (is.list(x)) x[[name]] <- new else x[, name] <- new
+        at <- seq_along(was) %% by == 0L
+        was[at] <- values[match(was[at], values) %% length(values) + 1L]
+        if (is.list(x)) x[[name]] <- was else x[, name] <- was
       }
     }
     x
@@ -1138,8 +1141,8 @@ changesElsewhere <- function(expr, rows, given, env) {
   valueOf <- function(name) valueIfAny(get0(name, scope))
   read <- lapply(stats::setNames(nm = all.vars(expr)), valueOf)
   read <- Filter(Negate(is.null), read)
-  now <- lapply(switched(read), switched)
-  if (identical(now, read)) {
+  now <- lapply(1:2, function(by) lapply(switched(read, by), switched, by))
+  if (identical(now[[1L]], read)) {
     return(FALSE)
   }
   valueWith <- function(read) {
@@ -1147,15 +1150,19 @@ changesElsewhere <- function(expr, rows, given, env) {
     valueIfAny(quietly(eval(expr, list2env(read, parent = scope))))
   }
   value <- valueWith(read)
-  other <- valueWith(now)
-  if (length(dim(value)) != 2L || !identical(dim(value), dim(other))) {
-    return(!identical(value, other))
+  differs <- function(other) {
+    if (length(dim(value)) != 2L || !identical(dim(value), dim(other))) {
+      return(!identical(value, other))
+    }
+    isOther <- function(j) {
+      x <- columnAt(value, j)
+      !identical(x, columnAt(other, j)) && !goesWith(x, columns[[1L]])
+    }
+    any(vapply(seq_len(ncol(value)), isOther, NA))
   }
-  isOther <- function(j) {
-    x <- columnAt(value, j)
-    !identical(x, columnAt(other, j)) && !goesWith(x, columns[[1L]])
-  }
-  any(vapply(seq_len(ncol(value)), isOther, NA))
+  ## some rows alone can leave one treatment, which a contrast does not take
+  some <- valueWith(now[[2L]])
+  differs(valueWith(now[[1L]])) || !is.null(some) && differs(some)
 }
 
 ## The values of 'x' under control and under treatment, NULL where it does not have
