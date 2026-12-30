@@ -219,11 +219,7 @@ uniqueName <- function(
   } else {
     c(names(data), namesRead(matchedCall, env))
   }
-  name <- stem
-  while (name %in% taken) {
-    name <- paste0(name, stem)
-  }
-  name
+  freeName(stem, taken)
 }
 
 ## 'call' with 'value' as its 'argument', by a name bound in a child of 'env'
