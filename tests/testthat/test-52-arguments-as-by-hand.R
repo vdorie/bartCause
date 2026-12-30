@@ -2613,7 +2613,10 @@ test_that("what reads a factor treatment has its labels, at both treatments", {
     ifelse(f, x1, 0),
     pmax(f * x1, 0)
   )) {
-    expect_error(handFit(bquote(bartc(y, f, x2 + .(term), data = data))))
+    expect_error(
+      handFit(bquote(bartc(y, f, x2 + .(term), data = data))),
+      "entirely missing|storage mode of a factor"
+    )
   }
   expect_error(
     handFit(quote(bartc(y, f, x1, data = data, weights = 1 + f))),
