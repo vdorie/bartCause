@@ -817,7 +817,9 @@ predictGLMScores <- function(fit, newdata, offset, ...) {
   link <- predict(fit, newdata, type = "link", ...)
   ## in the places of the rows: glm returns none for a row that an 'na.action'
   ## leaves out
-  link <- link[match(rownames(newdata), names(link))]
-  names(link) <- rownames(newdata)
+  if (length(link) != nrow(newdata)) {
+    link <- link[match(rownames(newdata), names(link))]
+    names(link) <- rownames(newdata)
+  }
   family(fit)$linkinv(if (is.null(offset)) link else link + offset)
 }

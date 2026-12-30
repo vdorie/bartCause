@@ -89,10 +89,10 @@ naActionInPlace <- function(action) {
   )
 }
 
-## predict of a stan4bart fit, whose own method has no 'na.action': the rows of
-## 'newdata' missing a variable of the fit are given to it, and have a missing
-## value in each draw where it leaves them out. A group is not such a variable,
-## as a row without one is at a new group.
+## predict of a stan4bart fit, whose own method has no 'na.action'. A row of
+## 'newdata' missing a variable of the fit that 'na.action' leaves out is missing in
+## each draw. A group is not such a variable, as a row without one is at a new
+## group.
 predictStan4bart <- function(fit, newdata, offset = NULL, na.action, ...) {
   terms <- attr(fit$frame, "terms")
   ## each has the response first
@@ -109,8 +109,17 @@ predictStan4bart <- function(fit, newdata, offset = NULL, na.action, ...) {
   if (any(isIncomplete) && !is.null(na.action)) {
     isKept <- rownames(rows) %in% rownames(na.action(rows))
   }
+  ## stan4bart takes any 'offset' it is given, NULL too, as one to use in place of
+  ## the fit's
+  drawsAt <- function(rows, offset) {
+    if (is.null(offset)) {
+      predict(fit, rows, ...)
+    } else {
+      predict(fit, rows, offset = offset, ...)
+    }
+  }
   if (all(isKept)) {
-    return(predict(fit, newdata, offset = offset, ...))
+    return(drawsAt(newdata, offset))
   }
   if (length(offset) > 1L) {
     offset <- offset[isKept]
@@ -119,12 +128,7 @@ predictStan4bart <- function(fit, newdata, offset = NULL, na.action, ...) {
     size <- dim(extract(fit, combine_chains = FALSE))
     return(array(NA_real_, c(length(isKept), size[-1L])))
   }
-  draws <- predict(
-    fit,
-    newdata[isKept, , drop = FALSE],
-    offset = offset,
-    ...
-  )
+  draws <- drawsAt(newdata[isKept, , drop = FALSE], offset)
   draws[match(seq_along(isKept), which(isKept)), , , drop = FALSE]
 }
 

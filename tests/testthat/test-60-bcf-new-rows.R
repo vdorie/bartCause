@@ -312,6 +312,15 @@ test_that("the effect of a causal forest needs the scores of new rows only where
     extract(fit, "icate"),
     tolerance = 1e-10
   )
+  ## the forest inside the fit, which does not know how its terms were made
+  scored <- cbind(rows, forestData$score)
+  names(scored)[ncol(scored)] <- fit$name.p.score
+  expect_equal(
+    unname(predict(fit$fit.rsp, scored, "icate")),
+    extract(fit$fit.rsp, "icate"),
+    tolerance = 1e-10
+  )
+  expect_error(predict(fit$fit.rsp, rows, "icate"), asks)
   none <- "no treatment model exists"
   expect_error(predict(fit, rows, type = "mu.1"), none)
   expect_error(predict(fit, rows, type = "ite"), none)

@@ -1533,12 +1533,12 @@ predict.bartBCF <-
 
     ## the scores are the prognostic forest's, which cancels out of an effect: with
     ## no other term made of them or of the treatment, neither an effect nor tau
-    ## depends on them
+    ## depends on them. The forest inside a fit of bartc has no record of terms.
     readsScore <- !is.null(object$name.p.score) &&
       (type %not_in%
         c("icate", "tau") ||
         !is.null(read$treated) ||
-        read$isScoreInTerm)
+        !isFALSE(read$isScoreInTerm))
     if (readsScore) {
       if (is.null(p.score)) {
         p.score <- x[[object$name.p.score]]
