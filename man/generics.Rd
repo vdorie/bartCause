@@ -87,7 +87,8 @@ refit(object, newresp, \dots)
     the variables it is written with. One that reads the treatment is worked out in \code{newdata} at each
     treatment. Groups given here for such a fit, or for one without groups, are not used, with a warning. A
     fit made with \code{keepCall = FALSE} has no expression to read: pass the groups, and leave a grouping column fit as a fixed effect out of \code{newdata}.
-    A missing group of a fit by \pkg{stan4bart} is a new group, its effects drawn from the fitted distribution of
+    Unless \code{na.action} leaves its row out, a missing group of a fit by \pkg{stan4bart} is a new group, its
+    effects drawn from the fitted distribution of
     the groups in each posterior draw, the same draw at both treatments. Where \code{group.by} looks groups up,
     as in \code{region[state]}, leave a column \code{region} out of \code{newdata}, or give the groups here:
     such a column is read in place of the fit's \code{region}, and a group not found in it is missing.
@@ -108,10 +109,10 @@ refit(object, newresp, \dots)
     one for each part.
   }
   \item{na.action}{
-    What \code{predict} does with a row of \code{newdata} that is missing a confounder. The default sends the
-    missing value the way the trees learned, and stops for a confounder that had none when they were fit.
-    \code{na.omit} leaves the row out of the result, and \code{na.exclude} keeps its place with missing
-    values. A function can also be given by its name.
+    What \code{predict} does with a row of \code{newdata} that is missing a confounder or its group. The
+    default sends the missing value the way the trees learned, and stops for a confounder that had none when they
+    were fit. \code{na.omit} leaves the row out of the result, and \code{na.exclude} keeps its place with missing
+    values. It can also be given by name, as \code{"na.omit"}.
   }
   \item{commonSup.rule, commonSup.cut}{As in \code{\link{bartc}}.}
   \item{\dots}{
@@ -185,8 +186,8 @@ refit(object, newresp, \dots)
   It is for fits with \code{method.rsp} \code{"bart"} or \code{"bcf"}; of the others it gives the propensity
   score alone. Requires model to be fit with \code{keepTrees} equal to \code{TRUE}, whose cost in memory
   \code{\link{bcf}} and \code{\link[dbarts]{bart}} describe. A fit made with propensity scores that were given
-  has no model for those of new rows, so \code{predict} stops, but for \code{"icate"} of a \code{"bcf"} fit to
-  a continuous response, which does not depend on them unless a confounder is worked out from the treatment. As \sQuote{\code{y}} values are
+  has no model for those of new rows, so \code{predict} stops. The exception is \code{"icate"} of a
+  \code{"bcf"} fit to a continuous response, unless a confounder is worked out from the treatment. As \sQuote{\code{y}} values are
   all considered out of sample, the posterior predictive distribution is always used when relevant.
 }
 \value{

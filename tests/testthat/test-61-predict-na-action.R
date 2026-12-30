@@ -55,7 +55,6 @@ ofRows <- function(x, rows) {
 ## that the rows left are as they are among whole rows, and the one that is not
 ## has no value or no place
 expectLeftOut <- function(fit, types, info) {
-  own <- function(x) x[stats::complete.cases(x), , drop = FALSE]
   for (type in types) {
     for (combine in c(TRUE, FALSE)) {
       draws <- function(rows, ...) {
@@ -64,7 +63,6 @@ expectLeftOut <- function(fit, types, info) {
       info <- paste(info, type, combine)
       kept <- ofRows(draws(actionWhole), -2L)
       expect_equal(draws(actionNew, na.action = na.omit), kept, info = info)
-      expect_equal(draws(actionNew, na.action = own), kept, info = info)
       placed <- draws(actionNew, na.action = "na.exclude")
       expect_equal(ofRows(placed, -2L), kept, info = info)
       expect_true(all(is.na(ofRows(placed, 2L))), info = info)
@@ -119,6 +117,26 @@ test_that("na.action is used for a fit with random intercepts", {
   skip_if_not_installed("stan4bart")
   call <- quote(bartc(y, z, x1 + x2, group.by = g, offset.rsp = w))
   expectLeftOut(actionFit(call), c("p.score", actionTypes), "grouped")
+})
+
+test_that("a new row missing its group follows na.action, and is at a new group without one", {
+  skip_if_not_installed("stan4bart")
+  new <- actionWhole
+  new$g[2L] <- NA
+  fit <- actionFit(quote(bartc(y, z, x1 + x2, group.by = g)))
+  for (type in c("p.score", actionTypes)) {
+    draws <- function(rows, ...) predict(fit, rows, type = type, ...)
+    kept <- ofRows(draws(actionWhole), -2L)
+    expect_equal(draws(new, na.action = na.omit), kept, info = type)
+    placed <- draws(new, na.action = na.exclude)
+    expect_equal(ofRows(placed, -2L), kept, info = type)
+    expect_true(all(is.na(ofRows(placed, 2L))), info = type)
+    expect_error(draws(new, na.action = na.fail), "missing values")
+    for (drawn in list(draws(new), draws(new, na.action = na.pass))) {
+      expect_false(anyNA(drawn), info = type)
+      expect_identical(dim(drawn), c(10L, 5L), info = type)
+    }
+  }
 })
 
 test_that("an outcome is not drawn at a new row that na.action leaves out", {

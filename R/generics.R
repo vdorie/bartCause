@@ -530,22 +530,29 @@ predict.bartcFit <-
       )
       predictArgs
     }
+    ## the new rows 'x' in the columns of the stan4bart 'fit'. A row missing its
+    ## group is at a new group of its own, where 'na.action' does not see it, whose
+    ## effects stan4bart draws from the fitted distribution of the groups, as bartc
+    ## draws those of a row it models that is missing its group and its response.
+    atGroups <- function(x, fit) {
+      x <- withGroupColumns(x, object[["groupColumns"]])
+      if (naAction$seesGroups) {
+        x
+      } else {
+        withNewGroups(x, formula(fit), fittedGroupLevels(fit))
+      }
+    }
     ## the new rows 'x', each at its treatment in 'z', in the response model's
-    ## columns. A row missing its group is at a new group of its own, whose effects
-    ## stan4bart draws from the fitted distribution of the groups, as bartc draws
-    ## those of a row it models that is missing its group and its response.
+    ## columns
     atTreatment <- function(x, z) {
       ## FALSE or TRUE where the treatment was fit as a logical
       x[[object$name.trt]] <- if (is.logical(object$trt)) as.logical(z) else z
       x <- withTreatedColumns(x, object[["treated"]], z)
-      if (!inherits(object$fit.rsp, "stan4bartFit")) {
-        return(x)
+      if (inherits(object$fit.rsp, "stan4bartFit")) {
+        atGroups(x, object$fit.rsp)
+      } else {
+        x
       }
-      withNewGroups(
-        withGroupColumns(x, object[["groupColumns"]]),
-        formula(object$fit.rsp),
-        fittedGroupLevels(object$fit.rsp)
-      )
     }
     ## the response model's predictions with every row at each of the 'treatments',
     ## in one call so that a new group's effects are drawn once for a row under
@@ -634,11 +641,7 @@ predict.bartcFit <-
         x.new.trt <- withGroups(x.new, object$fit.trt, "trt")
         if (inherits(object$fit.trt, "stan4bartFit")) {
           # stan4bart returns n.obs x n.samples x n.chains
-          x.new.trt <- withNewGroups(
-            withGroupColumns(x.new.trt, object[["groupColumns"]]),
-            formula(object$fit.trt),
-            fittedGroupLevels(object$fit.trt)
-          )
+          x.new.trt <- atGroups(x.new.trt, object$fit.trt)
           p.score <- predictStan4bart(
             object$fit.trt,
             x.new.trt,

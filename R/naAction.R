@@ -44,36 +44,20 @@ asNaAction <- function(action, env) {
   action
 }
 
-## The 'action' of predict for the models that it asks, which each leave out the
-## rows missing what they read: 'apply', which keeps the places of those rows, as
-## na.exclude does, so that the rows of one model are those of another; and 'cut',
-## which takes them out of the draws or scores that predict returns, their rows
-## last, where the action itself does not keep their places. One that leaves out
-## no row, or keeps the places, is 'apply' itself, as dbarts tells it by what it is.
+isOneOf <- function(action, ...) any(vapply(list(...), identical, NA, action))
+
+## The 'action' of predict for the models that it asks: 'apply', by which each keeps
+## the places of the rows it leaves out, so that the rows of one model are those of
+## another; and 'cut', which for na.omit takes them out of the draws or scores that
+## predict returns, their rows last. 'seesGroups' is whether a row missing its group
+## is the action's, and not at a new group.
 naActionInPlace <- function(action) {
-  isCut <- FALSE
-  inPlace <- function(object, ...) {
-    kept <- action(object, ...)
-    left <- which(rownames(object) %not_in% rownames(kept))
-    if (length(left) > 0L && !inherits(attr(kept, "na.action"), "exclude")) {
-      isCut <<- TRUE
-      names(left) <- rownames(object)[left]
-      attr(kept, "na.action") <- structure(left, class = "exclude")
-    }
-    kept
-  }
-  asItIs <- list(
-    NULL,
-    dbarts::na.keepPredictors,
-    stats::na.exclude,
-    stats::na.pass,
-    stats::na.fail
-  )
-  isAsItIs <- any(vapply(asItIs, identical, NA, action))
+  isOmit <- identical(action, stats::na.omit)
   list(
-    apply = if (isAsItIs) action else inPlace,
+    apply = if (isOmit) stats::na.exclude else action,
+    seesGroups = isOmit || isOneOf(action, stats::na.exclude, stats::na.fail),
     cut = function(result) {
-      if (!isCut) {
+      if (!isOmit) {
         result
       } else if (is.null(dim(result))) {
         result[!is.na(result)]
@@ -89,46 +73,37 @@ naActionInPlace <- function(action) {
   )
 }
 
-## predict of a stan4bart fit, whose own method has no 'na.action'. A row of
-## 'newdata' missing a variable of the fit that 'na.action' leaves out is missing in
-## each draw. A group is not such a variable, as a row without one is at a new
-## group.
+## predict of a stan4bart fit, whose own method has no 'na.action': na.fail stops for
+## a row of 'newdata' missing a variable of the fit, and with na.exclude it is missing
+## in each draw. One that is not R's or dbarts' is stan4bart's to say it does not use.
 predictStan4bart <- function(fit, newdata, offset = NULL, na.action, ...) {
   terms <- attr(fit$frame, "terms")
   ## each has the response first
   variables <- lapply(c("variables.fixed", "variables.bart"), function(part) {
     lapply(as.list(attr(terms, part))[-(1L:2L)], all.vars)
   })
-  reads <- intersect(names(newdata), unlist(variables))
-  isIncomplete <- rowSums(is.na(newdata[reads])) > 0L
-  rows <- data.frame(
-    complete = ifelse(isIncomplete, NA, TRUE),
-    row.names = rownames(newdata)
-  )
+  groups <- parametricVariables(formula(fit)[[3L]])$groups
+  reads <- newdata[intersect(names(newdata), c(unlist(variables), groups))]
   isKept <- rep_len(TRUE, nrow(newdata))
-  if (any(isIncomplete) && !is.null(na.action)) {
-    isKept <- rownames(rows) %in% rownames(na.action(rows))
+  args <- list(fit, ...)
+  if (identical(na.action, stats::na.fail)) {
+    stats::na.fail(reads)
+  } else if (identical(na.action, stats::na.exclude)) {
+    isKept <- stats::complete.cases(reads)
+  } else if (
+    !isOneOf(na.action, NULL, stats::na.pass, dbarts::na.keepPredictors)
+  ) {
+    args$na.action <- na.action
   }
+  if (!any(isKept) && nrow(newdata) > 0L) {
+    size <- dim(extract(fit, combine_chains = FALSE))
+    return(array(NA_real_, c(nrow(newdata), size[-1L])))
+  }
+  args$newdata <- newdata[isKept, , drop = FALSE]
   ## stan4bart takes any 'offset' it is given, NULL too, as one to use in place of
   ## the fit's
-  drawsAt <- function(rows, offset) {
-    if (is.null(offset)) {
-      predict(fit, rows, ...)
-    } else {
-      predict(fit, rows, offset = offset, ...)
-    }
-  }
-  if (all(isKept)) {
-    return(drawsAt(newdata, offset))
-  }
-  if (length(offset) > 1L) {
-    offset <- offset[isKept]
-  }
-  if (!any(isKept)) {
-    size <- dim(extract(fit, combine_chains = FALSE))
-    return(array(NA_real_, c(length(isKept), size[-1L])))
-  }
-  draws <- drawsAt(newdata[isKept, , drop = FALSE], offset)
+  args$offset <- if (length(offset) > 1L) offset[isKept] else offset
+  draws <- do.call("predict", args)
   draws[match(seq_along(isKept), which(isKept)), , , drop = FALSE]
 }
 

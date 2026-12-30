@@ -859,7 +859,7 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   \code{extract} and the fit's \code{group.by} show the groups of the data
   alone, and with \code{group.effects = TRUE} such a row is in no group's
   estimate, and is in the total. \code{predict} reads a missing group in \code{newdata} as a new group,
-  drawing it anew at each call.
+  drawing it anew at each call, unless its \code{na.action} leaves the row out.
 
   What still needs complete values, refused before any fit with the name of
   the variable: a covariate of the \code{parametric} equation, which
