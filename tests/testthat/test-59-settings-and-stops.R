@@ -450,7 +450,7 @@ test_that("predict does not take the call's groups for those of a list held by n
   )
   expect_match(
     said(quote(list(group.by = data$u))),
-    "group.by = data$u, which newdata does not hold; refit with the groups as a column of 'data' that is named in the call, as in args.trt = list(group.by = clinic)",
+    "group.by = data$u, which newdata does not say; add the groups to 'data' as a column and fit again",
     fixed = TRUE
   )
   outcome <- setFit(quote(bartc(
@@ -464,7 +464,7 @@ test_that("predict does not take the call's groups for those of a list held by n
   )))
   expect_error(
     predict(outcome, data),
-    "as in args.rsp = list(group.by = clinic)",
+    "args.rsp gave the model its groups as values",
     fixed = TRUE
   )
 })
@@ -642,7 +642,7 @@ test_that("predict reads the groups that args.trt gave the propensity model", {
     )
     expect_error(
       predict(fit, setData[names(setData) != "h"], type = "p.score"),
-      "args.trt gave the model group.by = h, which newdata does not hold",
+      "args.trt gave the model group.by = h, which newdata does not have",
       fixed = TRUE
     )
   }
@@ -657,7 +657,7 @@ test_that("a matrix of confounders can have columns without a name", {
   for (pair in list(
     alist(cbind(x1, x1^2), cbind(x1, V2 = x1^2)),
     alist(cbind(x1^2, x1), cbind(V1 = x1^2, x1)),
-    alist(cbind(x1, z * g), cbind(x1, V2 = z * g)),
+    alist(cbind(x1, x2 * g), cbind(x1, V2 = x2 * g)),
     alist(cbind(V2 = x1, x2^2), cbind(V2 = x1, V2_ = x2^2))
   )) {
     fits <- lapply(pair, function(confounders) {

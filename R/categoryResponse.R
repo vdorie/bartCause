@@ -110,22 +110,15 @@ offRouteFamily <- function(family, env) {
   NULL
 }
 
-## The refusal, before any fit, of a response family that the route fitting
-## the response cannot fit: bcf and the crossvalidation of the response fit a
+## The refusal, before any fit, of a response family 'given' that the route fitting
+## the response cannot fit. stan4bart reads the family itself: bcf and the crossvalidation of the response fit a
 ## continuous or a binary response only.
 refuseFamilyOffRoute <- function(
-  matchedCall,
-  args.rsp,
+  given,
   env,
   method.rsp,
-  stan4bartRoute,
   crossvalidate
 ) {
-  ## stan4bart reads the family itself and refuses one it cannot fit
-  if (stan4bartRoute) {
-    return(invisible(NULL))
-  }
-  given <- givenResponseFamily(matchedCall, args.rsp)
   family <- offRouteFamily(given, env)
   if (is.null(family)) {
     return(invisible(NULL))
@@ -149,53 +142,6 @@ refuseFamilyOffRoute <- function(
     )
   }
   invisible(NULL)
-}
-
-## The response as written, over every row; NULL where it cannot be read here
-## (the fits then find any problem with it).
-responseAsWritten <- function(matchedCall, env) {
-  tryCatch(
-    {
-      data <- if (!is.null(matchedCall[["data"]])) {
-        eval(matchedCall[["data"]], env)
-      } else {
-        NULL
-      }
-      y <- eval(matchedCall[["response"]], data, env)
-      if (inherits(y, "AsIs")) {
-        class(y) <- setdiff(class(y), "AsIs")
-      }
-      y
-    },
-    error = function(e) NULL
-  )
-}
-
-## The response on the rows modeled, as written; NULL where it cannot be read
-## here, or is not one column.
-responseOnRowsKept <- function(matchedCall, env) {
-  y <- responseAsWritten(matchedCall, env)
-  if (is.null(y) || !is.null(dim(y))) {
-    return(NULL)
-  }
-  tryCatch(
-    {
-      if (!is.null(matchedCall[["subset"]])) {
-        data <- if (!is.null(matchedCall[["data"]])) {
-          eval(matchedCall[["data"]], env)
-        } else {
-          NULL
-        }
-        y <- y[normalizeBCFSubset(
-          eval(matchedCall[["subset"]], data, env),
-          NROW(y),
-          if (is.data.frame(data)) rownames(data) else NULL
-        )]
-      }
-      y
-    },
-    error = function(e) NULL
-  )
 }
 
 ## The categories of a response, over the rows modeled: the levels of a factor
@@ -286,129 +232,38 @@ categoryResponseMessage <- function(categories, ordered, name) {
   )
 }
 
-## The response fit of a call whose response is of categories: refused at
-## three or more, or under family = "multinomial", before any model is fit;
-## at two under family = "ordinal", fit by dbarts's probit model, which is the
-## same model there, of the response coded 0/1 by its second category, the
-## family taken out of the call and of args.rsp (stan4bart is given
-## binomial("probit") in its place, which it reads). stan4bart, which reads no
-## factor response as bartc codes it, is given a two-category factor or
-## character response so coded under any binary family ('stan4bart'). A
-## matrix response is refused.
-## Returns the call and the environment to read it in, and the value of
-## args.rsp where it is not written as a list() call and the family is taken
-## out of it; a list() call is not evaluated here. args.rsp's family governs in
-## the response fit where both give one. 'written' holds the expressions
-## forwarded through dots as they were written.
-categoryResponseCall <- function(
-  matchedCall,
-  args.rsp,
-  env,
-  written,
-  stan4bart = FALSE
-) {
-  result <- list(call = matchedCall, env = env)
-  name <- responseLabel(written[["response"]])
-  whole <- responseAsWritten(matchedCall, env)
-  if (NCOL(whole) > 1L) {
-    stop(
-      "bartc takes a response of one column, and ",
-      name,
-      " has ",
-      NCOL(whole),
-      " columns. A matrix ",
-      "response is not supported, successes and failures included. Give a continuous, count or binary ",
-      "response",
-      call. = FALSE
-    )
-  }
-  argsExpr <- matchedCall[["args.rsp"]]
-  argsWritten <- is.call(argsExpr) && identical(argsExpr[[1L]], quote(list))
-  given <- if (argsWritten && "family" %in% names(argsExpr)) {
-    argsExpr[["family"]]
-  } else if (
-    !argsWritten && is.list(args.rsp) && "family" %in% names(args.rsp)
-  ) {
-    args.rsp[["family"]]
-  } else {
-    matchedCall[["family"]]
-  }
+## The response fit of 'rows' whose response is of categories: refused at three or
+## more, or under family = "multinomial", before any model is fit; at two under
+## family = "ordinal", fit by dbarts's probit model, which is the same model there,
+## of the response coded 0/1 by its second category, 'isProbit' then. stan4bart,
+## which reads no factor response as bartc codes it, is given a two-category factor
+## or character response so coded under any binary family ('isStan4bart'). 'given' is
+## the family of the response fit, read in 'env'.
+withCategoriesCoded <- function(rows, given, env, isStan4bart) {
+  rows$isProbit <- FALSE
+  name <- responseLabel(rows$written$response$expr)
+  whole <- rows$table[[rows$response]]
   token <- if (is.null(given)) "auto" else familyToken(given, env)
   ## binomial is the binary family of glm, read by dbarts as logistic
   if (is.na(token) && !is.null(given) && isBinomialFamily(given)) {
     token <- "logistic"
   }
   if (
-    is.na(token) ||
-      token %not_in% c("auto", "probit", "logistic", "ordinal", "multinomial")
+    token %not_in%
+      c("auto", "probit", "logistic", "ordinal", "multinomial")
   ) {
-    return(result)
+    return(rows)
   }
-  y <- responseOnRowsKept(matchedCall, env)
-  if (is.null(y)) {
-    return(result)
+  y <- whole[rows$keptBy$rsp]
+  isLabel <- is.factor(y) || is.character(y)
+  isBinary <- token %in% c("auto", "probit", "logistic")
+  if (isBinary && !isLabel) {
+    return(rows)
   }
   categories <- responseCategories(y)
-  ## a factor or character response of one category among the rows fit has no
-  ## effect to estimate; a numeric or logical one is left to dbarts
-  onlyOne <- function() {
-    if ((is.factor(y) || is.character(y)) && length(categories) == 1L) {
-      stop(
-        "the response ",
-        name,
-        " has one category among the rows fit, ",
-        deparse(categories),
-        ". bartc needs two",
-        call. = FALSE
-      )
-    }
-  }
-  ## the success of a character response of two values is not stated by it
-  refuseCharacter <- function() {
-    if (is.character(y) && length(categories) == 2L) {
-      stop(characterResponseMessage(categories, name), call. = FALSE)
-    }
-  }
-  coded <- function(result) {
-    result[c("call", "env")] <- responseCodedInData(
-      matchedCall,
-      env,
-      as.numeric(whole == categories[[2L]])
-    )
-    result
-  }
-
-  if (token %in% c("auto", "probit", "logistic")) {
-    if (!is.factor(y) && !is.character(y)) {
-      return(result)
-    }
-    ## dbarts fits a factor or character response of three or more categories
-    ## as one of them, ordinal where it is ordered
-    onlyOne()
-    refuseCharacter()
-    if (token == "auto" && length(categories) >= 3L) {
-      stop(
-        categoryResponseMessage(categories, is.ordered(y), name),
-        call. = FALSE
-      )
-    }
-    ## a factor declaring a level that no row fit holds is read by the two in use
-    if (
-      length(categories) == 2L &&
-        (stan4bart || (is.factor(y) && nlevels(y) > 2L))
-    ) {
-      result <- coded(result)
-    }
-    return(result)
-  }
-
   if (token == "multinomial") {
     stop(
-      categoryResponseMessage(
-        if (is.null(categories)) character() else categories,
-        is.ordered(y),
-        name
-      ),
+      categoryResponseMessage(as.character(categories), is.ordered(y), name),
       call. = FALSE
     )
   }
@@ -418,85 +273,47 @@ categoryResponseCall <- function(
       call. = FALSE
     )
   }
-  onlyOne()
-  refuseCharacter()
-  if (length(categories) >= 3L) {
-    stop(categoryResponseMessage(categories, TRUE, name), call. = FALSE)
+  ## a factor or character response of one category among the rows fit has no
+  ## effect to estimate; a numeric or logical one is left to dbarts
+  if (isLabel && length(categories) == 1L) {
+    stop(
+      "the response ",
+      name,
+      " has one category among the rows fit, ",
+      deparse(categories),
+      ". bartc needs two",
+      call. = FALSE
+    )
+  }
+  ## the success of a character response of two values is not stated by it
+  if (is.character(y) && length(categories) == 2L) {
+    stop(characterResponseMessage(categories, name), call. = FALSE)
+  }
+  ## dbarts fits a factor or character response of three or more categories
+  ## as one of them, ordinal where it is ordered
+  if (length(categories) >= 3L && token %in% c("auto", "ordinal")) {
+    stop(
+      categoryResponseMessage(
+        categories,
+        token == "ordinal" || is.ordered(y),
+        name
+      ),
+      call. = FALSE
+    )
   }
   ## dbarts refuses fewer than two categories itself
-  if (length(categories) < 2L) {
-    return(result)
+  if (length(categories) != 2L) {
+    return(rows)
   }
-
-  if (!(is.numeric(y) && all(categories %in% c(0, 1)))) {
-    result <- coded(result)
-  }
-  if (!is.null(result$call[["family"]])) {
-    result$call[["family"]] <- NULL
-  }
-  ## stan4bart reads no "ordinal", so it is handed the probit model it is here
-  if (stan4bart) {
-    result$call[["family"]] <- quote(binomial("probit"))
-  }
-  if (argsWritten && "family" %in% names(argsExpr)) {
-    argsExpr[["family"]] <- NULL
-    result$call[["args.rsp"]] <- argsExpr
-  } else if (is.list(args.rsp) && "family" %in% names(args.rsp)) {
-    result$args.rsp <- args.rsp[names(args.rsp) != "family"]
-  }
-  result
-}
-
-## The call with its response replaced by 'coded', the response's value over
-## every row, as treatmentCodedInData places a coded treatment: a column of a
-## copy of data where data can be read by row, named as the response is (an
-## expression by make.names), else a variable in a new frame of the
-## environment. A 'subset' that reads a variable the coding replaces is read
-## first, on the response as given. Returns the call and the environment.
-responseCodedInData <- function(matchedCall, env, coded) {
-  data <- if (!is.null(matchedCall[["data"]])) {
-    eval(matchedCall[["data"]], env)
+  ## a factor declaring a level that no row fit holds is read by the two in use
+  isCoded <- if (isBinary) {
+    isStan4bart || nlevels(y) > 2L
   } else {
-    NULL
+    isLabel || !all(categories %in% c(0, 1))
   }
-  byRow <- !is.null(data) && is.list(data) && length(coded) == NROW(data)
-  response <- matchedCall[["response"]]
-  name <- if (is.symbol(response)) {
-    as.character(response)
-  } else {
-    make.names(paste0(deparse(response), collapse = ""))
+  if (isCoded) {
+    rows$table[[rows$response]] <- as.numeric(whole == categories[[2L]])
   }
-  taken <- c(all.vars(matchedCall), if (byRow) names(data))
-  while (!is.symbol(response) && name %in% taken) {
-    name <- paste0(name, "_")
-  }
-  taken <- c(taken, name)
-  freeName <- function(name) {
-    while (name %in% taken) {
-      name <- paste0(name, "_")
-    }
-    taken <<- c(taken, name)
-    name
-  }
-  call <- matchedCall
-  codedEnv <- new.env(parent = env)
-  if (
-    is.symbol(response) &&
-      !is.null(call[["subset"]]) &&
-      name %in% all.vars(call[["subset"]])
-  ) {
-    subsetName <- freeName("subset")
-    codedEnv[[subsetName]] <- eval(call[["subset"]], data, env)
-    call[["subset"]] <- as.symbol(subsetName)
-  }
-  if (byRow) {
-    data[[name]] <- coded
-    dataName <- freeName("data")
-    codedEnv[[dataName]] <- data
-    call[["data"]] <- as.symbol(dataName)
-  } else {
-    codedEnv[[name]] <- coded
-  }
-  call[["response"]] <- as.symbol(name)
-  list(call = call, env = codedEnv)
+  rows$isProbit <- token == "ordinal"
+  rows
 }

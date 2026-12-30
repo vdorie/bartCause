@@ -69,9 +69,10 @@ bcf(formula, data, subset, weights, offset,
     fit takes up to half as long again, and up to half as much memory again
     while it runs, and is a quarter larger. A term whose value in a row depends
     on the treatment of other rows, as \code{I((z - mean(z)) * x)}, is refused:
-    compute \code{mean(z)} before the call and write the number. So is
-    \code{I(z * (x - mean(x)))}, whose value depends on the other rows: add
-    \code{x - mean(x)} to \code{data} as a column. Everything else
+    compute \code{mean(z)} before the call and write the number. One that goes
+    by the other rows' confounders, as \code{x - mean(x)} does, is fit, but
+    \code{predict} stops for it: to predict, add it to \code{data} as a
+    column. Everything else
     is used as given under both treatments, as are numbers computed beforehand
     and a copy of the treatment under another name. A term that has the name of
     the treatment in it but is the same at both, as \code{I(d$z * x)} is, stops

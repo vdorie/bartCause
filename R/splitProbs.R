@@ -297,25 +297,19 @@ withoutColumns <- function(given, columns) {
   values
 }
 
-## The propensity model's 'call', read in 'env', whose arguments with values by the
-## names of columns leave out the columns that the outcome model alone has: those
-## that 'isTreatment' says, and the propensity score. 'shared' names the arguments
-## that the outcome model reads from the same call, and so checks those names.
-withoutOutcomeColumns <- function(
-  call,
-  env,
-  data,
-  confounders,
-  isTreatment,
-  shared
-) {
+## The settings that the propensity 'model' has of the call, read in 'env', whose
+## values by the names of columns leave out the columns that the outcome model alone
+## has: those that 'isTreatment' says, and the propensity score. 'shared' names the
+## settings that the outcome model reads from the call too, and so checks those names.
+withoutOutcomeColumns <- function(call, env, model, isTreatment, shared) {
+  confounders <- model$trees[[1L]]
   outcomeOwn <- function(given) {
     named <- names(valuesByColumn(given))
     named <- unique(named[isTreatment(named) | grepl("^(ps)+$", named)])
     if (length(named) == 0L) {
       return(named)
     }
-    own <- readAhead(eval(confounders, data, env))
+    own <- readAhead(eval(confounders, model$data, model$termsEnv))
     setdiff(named, c(all.vars(confounders), colnames(own)))
   }
   if ("split.probs" %in% shared) {

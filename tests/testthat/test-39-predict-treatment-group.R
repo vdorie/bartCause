@@ -113,7 +113,7 @@ test_that("predict reads the groups of the new rows from newdata, or refuses nam
     )
     expect_error(
       predict(fit, ptNew[, c("x1", "x2", "z")]),
-      "the fit is grouped by group.by = g, which newdata does not hold",
+      "the fit is grouped by group.by = g, which newdata does not have",
       fixed = TRUE,
       info = info
     )
@@ -239,25 +239,20 @@ test_that("groups that newdata lacks are not those of a variable of the caller's
     fit <- ptFit(quote(z), group.by = quote(g), use.ranef = use.ranef)
     expect_error(
       predict(fit, rows),
-      "the fit is grouped by group.by = g, which newdata does not hold",
+      "the fit is grouped by group.by = g, which newdata does not have",
       fixed = TRUE
     )
   }
 })
 
-test_that("predict on a grouped fit that keeps no call names keepCall where it needs the call", {
+test_that("predict on a grouped fit that keeps no call has its groups", {
   fit <- ptFit(
     quote(z),
     group.by = quote(g),
     use.ranef = FALSE,
     keepCall = FALSE
   )
-  expect_error(
-    predict(fit, ptNew),
-    "the fit keeps no call (keepCall = FALSE)",
-    fixed = TRUE
-  )
-  ## the groups that are passed need no call, with or without their column
+  expect_equal(predict(fit, ptNew), predict(fit, ptNew, group.by = ptNew$g))
   for (rows in list(ptNew, ptNew[, c("x1", "x2", "z")])) {
     expect_equal(
       predict(fit, rows, group.by = ptNew$g),
@@ -486,7 +481,7 @@ test_that("predict on a stan4bart fit made without data names the columns newdat
   expect_equal(names(fit$data.rsp), c("y", "z", "ps", "V1", "V1_bart"))
   expect_error(
     predict(fit, data.frame(V1 = x1[1:4], x2 = x2[1:4], z = z[1:4])),
-    "newdata lacks the column 'V1_bart' of the response model",
+    "newdata lacks the column 'V1_bart' of the treatment model",
     fixed = TRUE
   )
   ## named as the fit names them, the rows predict

@@ -217,7 +217,7 @@ predict.bartcFit <-
     isScoreRead <- !(type == "icate" &&
       inherits(object$fit.rsp, "bartBCF") &&
       object$fit.rsp$family == "gaussian" &&
-      is.null(object[["treated"]]))
+      !object$newRows$reads)
 
     if (type != "p.score") {
       if (object$method.rsp %not_in% c("bart", "bcf")) {
@@ -264,33 +264,36 @@ predict.bartcFit <-
 
     ## a list of columns is read as a list given as 'data' is
     x.new <- rowsAsFrame(newdata)
-    ## what is given for a factor treatment is its labels where it all is, and
-    ## numbers are 0 and 1 where they are not
-    given <- x.new[[object$name.trt]]
-    labels <- object$levels.trt
-    if (!is.null(labels) && !is.null(given) && !is.factor(given)) {
-      if (all(given %in% c(labels, NA))) {
-        x.new[[object$name.trt]] <- factor(given, labels)
-      } else if (!is.character(given) && all(given %in% c(0, 1, NA))) {
-        x.new[[object$name.trt]] <- factor(+given, 0:1, labels)
-      }
+    n.new <- nrow(x.new)
+    record <- object[["newRows"]]
+    isAtOwn <- type %in% c("mu", "y")
+    arm <- armOfNewRows(record, x.new, isStrict = isAtOwn)
+    if (isAtOwn && (is.null(arm) || anyNA(arm))) {
+      lacking <- setdiff(record$treatment$columns, names(x.new))
+      stop(
+        "for predict type '",
+        type,
+        "', newdata must have '",
+        object$name.trt,
+        "' column filled",
+        if (length(lacking) > 0L) {
+          paste0(
+            ", or '",
+            paste(lacking, collapse = "', '"),
+            "', which the treatment is computed from"
+          )
+        },
+        call. = FALSE
+      )
     }
-    ## what each model that is asked read beside the data
-    beside <- object[["besideData"]]
-    if (type != "p.score") {
-      x.new <- withColumnsBeside(x.new, beside$args.rsp)
-    }
-    if (type == "p.score" || p.scoreAsCovariate) {
-      x.new <- withColumnsBeside(x.new, beside$args.trt)
-    }
-    x.new <- withReadColumns(x.new, object[["readColumns"]])
-    x.new <- withGroupColumns(x.new, object[["groupColumns"]])
+    ## a row's own treatment is what its groups read
+    x.new <- withArmSet(record, x.new, arm, isOwn = TRUE)
 
     if (!is.null(offset)) {
       offset <- checkedOffset(
         offset,
         "'offset'",
-        nrow(x.new),
+        n.new,
         hurdle = inherits(object$fit.rsp, "bartHurdle"),
         ofNew = " of 'newdata'"
       )
@@ -300,322 +303,74 @@ predict.bartcFit <-
         ))
       }
     }
-
-    ## a treatment written as an expression of the columns (z > 0) is read from
-    ## newdata where it does not hold the column the fit made of it (z...0); one
-    ## made of a factor is what the terms of a treatment model read as well
-    treatmentExpr <- if (!is.null(object$call)) object$call$treatment
-    if (
-      (type %in%
-        c("mu", "y") ||
-        !is.null(object$levels.trt)) &&
-        is.call(treatmentExpr) &&
-        is.null(x.new[[object$name.trt]])
-    ) {
-      z <- valueOnNewRows(object[["newRows"]]$treatment, x.new)
-      if (inherits(z, "AsIs")) {
-        class(z) <- setdiff(class(z), "AsIs")
-      }
-      z <- oneColumn(z)
-      if (length(z) == nrow(x.new)) x.new[[object$name.trt]] <- z
-    }
-    x.given <- x.new
-    ## a two-level factor treatment was fit as 0/1 by its levels, second treated;
-    ## newdata's, a factor or its labels, is coded by the fit's levels. Only the
-    ## types at the treatment a row got read it; the others set it or ignore it.
-    if (
-      !is.null(object$levels.trt) &&
-        (is.factor(x.new[[object$name.trt]]) ||
-          is.character(x.new[[object$name.trt]]))
-    ) {
-      given <- as.character(x.new[[object$name.trt]])
-      if (type %in% c("mu", "y") && !all(given %in% c(object$levels.trt, NA))) {
-        stop(
-          "newdata's treatment holds values other than the levels it was fit with, ",
-          paste0("'", object$levels.trt, "'", collapse = " and "),
-          call. = FALSE
-        )
-      }
-      x.new[[object$name.trt]] <- as.numeric(given == object$levels.trt[2L])
-    }
-    ## stan4bart reads the treatment column as its class in the fit: a logical
-    ## column of data stays logical, and the numeric matrix a fit made without
-    ## data binds makes it numeric; the one newdata gives takes that class
-    stored <- if (inherits(object$fit.rsp, "stan4bartFit")) {
-      object$fit.rsp$frame[[object$name.trt]]
-    }
-    given <- x.new[[object$name.trt]]
-    if (is.numeric(stored) && is.logical(given)) {
-      x.new[[object$name.trt]] <- as.numeric(given)
-    } else if (
-      is.logical(stored) && is.numeric(given) && all(given %in% c(0, 1))
-    ) {
-      x.new[[object$name.trt]] <- as.logical(given)
-    }
-
-    ## a stan4bart fit made without data names its columns itself, and its model
-    ## frame would look a column newdata lacks up outside newdata: refuse it,
-    ## naming the columns, as dbarts does for its own fits. The treatment model
-    ## is read for p.score, and for the response model's score column.
-    if (!is.null(object$call) && is.null(object$call$data)) {
-      columnsOf <- function(terms, drop) {
-        if (!is.null(terms)) {
-          setdiff(
-            c(attr(terms, "varnames.fixed"), attr(terms, "varnames.bart")),
-            drop
-          )
-        }
-      }
-      terms.trt <- if (inherits(object$fit.trt, "stan4bartFit")) {
-        attr(object$fit.trt$frame, "terms")
-      }
-      lacking <- c(
-        if (type != "p.score") {
-          columnsOf(
-            attr(object$data.rsp, "terms"),
-            c(object$name.trt, p.scoreName)
-          )
-        },
-        if (type == "p.score" || p.scoreAsCovariate) {
-          columnsOf(terms.trt, deparse1(attr(terms.trt, "variables")[[2L]]))
-        }
-      )
-      lacking <- setdiff(unique(lacking), names(x.new))
-      if (length(lacking) > 0L) {
-        stop(
-          "newdata lacks the column",
-          if (length(lacking) > 1L) "s " else " ",
-          paste0("'", lacking, "'", collapse = ", "),
-          " of the ",
-          if (type == "p.score") "treatment" else "response",
-          " model",
-          "; a fit made without data names its columns as names(fit$data.rsp) shows",
-          call. = FALSE
-        )
-      }
-    }
-
-    ## the new rows' groups are read as bartc reads them, from newdata
-    groupExpr <- if (!is.null(object$call)) object$call$group.by
-    groupNames <- as.list(object[["groupNames"]])
     models <- c(
       if (type != "p.score") "rsp",
       if (type == "p.score" || p.scoreAsCovariate) "trt"
     )
-    models <- intersect(models, names(groupNames))
-    isOwn <- paste0("group.by.", models) %in% names(object[["newRows"]])
-    if (length(models) == 0L || all(isOwn)) {
-      if (!missing(group.by) && !is.null(group.by)) {
-        warnArgumentsNotUsed(c(
-          group.by = if (length(models) > 0L) {
-            "the model has groups of its own, from args.rsp or args.trt, which are read from 'newdata'"
-          } else if (is.null(object[["group.by"]])) {
-            "the model was fit without groups"
-          } else {
-            "the fit's group.by reads the treatment, so the groups are worked out from 'newdata'"
-          }
-        ))
+    groups <- groupsOfNewRows(
+      record,
+      x.new,
+      models,
+      if (!missing(group.by)) group.by
+    )
+
+    ## the new rows 'x' in the columns of a 'model', each at the treatment 'arm'
+    rowsOf <- function(x, model, arm = NULL) {
+      fit <- object[[paste0("fit.", model)]]
+      x <- atNewRows(record, x, model, arm, isAtOwn, groups[[model]])
+      isDbarts <- inherits(fit, c("bart", "bartHurdle", "bartBCF"))
+      if (!isDbarts) {
+        lacking <- setdiff(record$models[[model]]$columns, names(x))
+        refuseLacking(lacking, model, record$hasData)
       }
-    } else if (missing(group.by)) {
-      group.by <- valueOnNewRows(object[["newRows"]]$group.by, x.given)
-      if (length(group.by) != nrow(x.new)) {
-        stop(
-          if (is.null(groupExpr)) {
-            "the fit keeps no call (keepCall = FALSE) to read the new rows' groups from newdata by; pass them as group.by"
-          } else {
-            paste0(
-              "the fit is grouped by group.by = ",
-              deparse1(groupExpr),
-              ", which newdata does not hold; add it ",
-              "to newdata, or pass the new rows' groups as group.by"
-            )
-          },
-          call. = FALSE
-        )
+      of <- record$models[[model]]$group
+      if (isTRUE(of$isFixed)) {
+        checkFixedGroups(fit, of$name, groups[[model]])
       }
-    }
-    ## the new rows with their groups in the column that a model's fit has them in,
-    ## where it has them and withTreatedColumns does not
-    withGroups <- function(rows, fit, model) {
-      column <- groupNames[[model]]
-      if (is.null(column)) {
-        return(rows)
+      ## a row missing its group is at a new group of its own, where 'na.action'
+      ## does not see it, whose effects stan4bart draws from the fitted distribution
+      ## of the groups, as bartc draws those of a row it models that is missing its
+      ## group and its response
+      if (inherits(fit, "stan4bartFit") && !naAction$seesGroups) {
+        x <- withNewGroups(x, formula(fit), fittedGroupLevels(fit))
       }
-      groups <- groupsOf(model)
-      if (model %in% object[["fixedGroups"]]) {
-        checkFixedGroups(fit, column, groups)
-        groups <- asGroups(groups)
-      }
-      rows[[column]] <- groups
-      rows
-    }
-    ## the new rows as given, for an offset: a model's 'rows' have a factor where
-    ## its groups were numbers
-    forOffset <- function(rows) {
-      rows[names(x.new)] <- x.new
-      rows
-    }
-    ## the new rows' groups for a model: its own, where args.rsp or args.trt gave
-    ## it some, or the fit's
-    groupsOf <- function(model) {
-      read <- object[["newRows"]][[paste0("group.by.", model)]]
-      if (is.null(read)) {
-        return(group.by)
-      }
-      groups <- valueOnNewRows(read, x.given)
-      if (length(groups) != nrow(x.new)) {
-        from <- if (model == "trt") "args.trt" else "args.rsp"
-        lacks <- setdiff(read$columns, names(x.given))
-        if (length(lacks) == 0L && is.symbol(read$own)) {
-          lacks <- as.character(read$own)
-        }
-        stop(
-          from,
-          " gave the model ",
-          if (is.null(read$own)) {
-            "its groups as values"
-          } else {
-            paste0("group.by = ", deparse1(read$own))
-          },
-          ", which newdata does not hold; ",
-          if (length(lacks) > 0L) {
-            paste0("add '", paste(lacks, collapse = "' and '"), "' to newdata")
-          } else {
-            paste0(
-              "refit with the groups as a column of 'data' that is named in the call, as in ",
-              from,
-              " = list(group.by = clinic)"
-            )
-          },
-          call. = FALSE
-        )
-      }
-      groups
-    }
-    ## the response model's predictions, of the arguments of predict, laid out as
-    ## bartc's draws
-    responseDraws <- function(predictArgs) {
-      isBCF <- inherits(object$fit.rsp, "bartBCF")
-      isGrouped <- inherits(object$fit.rsp, "stan4bartFit")
-      predictRows <- if (isBCF) {
-        "replayBCF"
-      } else if (isGrouped) {
-        "predictStan4bart"
-      } else {
-        "predict"
-      }
-      mu <- do.call(predictRows, predictArgs)
-      if (isGrouped) {
-        return(aperm(mu, c(3L, 2L, 1L)))
-      }
-      ## dbarts >= 1.0-0 keeps the one-chain margin predict() used to drop
-      dropSingleChainDim(mu, object$n.chains, 2L)
-    }
-    ## the arguments of predict with the response model's offset on the new rows,
-    ## each at its treatment in 'z', or all at the one that 'z' is
-    withNewOffset <- function(predictArgs, z) {
-      predictArgs[["offset"]] <- offsetOnNewRows(
-        object$offsets$rsp,
-        forOffset(predictArgs[[2L]]),
-        z,
-        offset
-      )
-      predictArgs
-    }
-    ## the new rows 'x' in the columns of the stan4bart 'fit'. A row missing its
-    ## group is at a new group of its own, where 'na.action' does not see it, whose
-    ## effects stan4bart draws from the fitted distribution of the groups, as bartc
-    ## draws those of a row it models that is missing its group and its response.
-    atGroups <- function(x, fit) {
-      x <- withGroupColumns(x, object[["groupColumns"]])
-      if (naAction$seesGroups) {
-        x
-      } else {
-        withNewGroups(x, formula(fit), fittedGroupLevels(fit))
-      }
-    }
-    ## the new rows 'x', each at its treatment in 'z', in the response model's
-    ## columns
-    atTreatment <- function(x, z) {
-      ## FALSE or TRUE where the treatment was fit as a logical
-      x[[object$name.trt]] <- if (is.logical(object$trt)) as.logical(z) else z
-      x <- withTreatedColumns(x, object[["treated"]], z)
-      if (inherits(object$fit.rsp, "stan4bartFit")) {
-        atGroups(x, object$fit.rsp)
-      } else {
-        x
-      }
-    }
-    ## the response model's predictions with every row at each of the 'treatments',
-    ## in one call so that a new group's effects are drawn once for a row under
-    ## both; each keeps the names of the rows of newdata
-    predictAtTreatments <- function(predictArgs, treatments) {
-      x <- predictArgs[[2L]]
-      at <- lapply(treatments, function(z) atTreatment(x, rep_len(z, nrow(x))))
-      offsets <- lapply(treatments, function(z) {
-        withNewOffset(predictArgs, z)[["offset"]]
-      })
-      predictArgs[["offset"]] <- if (is.list(offsets[[1L]])) {
-        do.call(Map, c(list(c), offsets))
-      } else {
-        unlist(offsets)
-      }
-      predictArgs[[2L]] <- do.call(rbind, at)
-      mu <- responseDraws(predictArgs)
-      blocks <- lapply(seq_along(treatments) - 1L, function(i) {
-        rows <- i * nrow(x) + seq_len(nrow(x))
-        if (length(dim(mu)) > 2L) {
-          mu[,, rows, drop = FALSE]
-        } else {
-          mu[, rows, drop = FALSE]
-        }
-      })
-      names(blocks) <- treatments
-      lapply(blocks, function(block) {
-        dimnames(block) <- dimnames(blocks[[1L]])
-        block
-      })
+      x
     }
 
-    if (type == "p.score" || p.scoreAsCovariate) {
+    n.chains <- object$n.chains
+    laidOut <- function(draws) {
+      naAction$cut(
+        if (combineChains) {
+          combineChains(draws, n.chains)
+        } else if (n.chains == 1L) {
+          addSingleChainDim(draws, 2L)
+        } else {
+          draws
+        }
+      )
+    }
+    if ("trt" %in% models) {
       if (object$method.trt %in% c("given", "none")) {
         stop(
           "predict(type = 'p.score', ...) requires method.trt to specify a model"
         )
       }
-
-      if (object$method.trt == "glm") {
-        if (!is.null(groupNames$trt)) {
-          # uses lmer where the groups have an intercept each, else lm
-          groups <- groupsOf("trt")
-          if ("trt" %not_in% object[["fixedGroups"]] && anyNA(groups)) {
-            stop(
-              "method.trt = \"glm\" cannot use a row with a missing group, and group.by is missing in ",
-              sum(is.na(groups)),
-              if (sum(is.na(groups)) == 1L) " row" else " rows",
-              " of newdata; leave such rows out, or fit with method.trt = \"bart\"",
-              call. = FALSE
-            )
-          }
-          x.new.g <- withGroups(x.new, object$fit.trt, "trt")
-          p.score <- predictGLMScores(
-            object$fit.trt,
-            x.new.g,
-            offsetOnNewRows(object$offsets$trt, forOffset(x.new.g)),
-            na.action = naAction$apply,
-            ...
-          )
-        } else {
-          p.score <- predictGLMScores(
-            object$fit.trt,
-            x.new,
-            offsetOnNewRows(object$offsets$trt, x.new),
-            na.action = naAction$apply,
-            ...
-          )
-        }
-      } else {
-        if (
+      isMissing <- is.na(groups$trt)
+      if (
+        object$method.trt == "glm" &&
+          any(isMissing) &&
+          !record$models$trt$group$isFixed
+      ) {
+        stop(
+          "method.trt = \"glm\" cannot use a row with a missing group, and group.by is missing in ",
+          sum(isMissing),
+          if (sum(isMissing) == 1L) " row" else " rows",
+          " of newdata; leave such rows out, or fit with method.trt = \"bart\"",
+          call. = FALSE
+        )
+      }
+      if (
+        object$method.trt != "glm" &&
           is.null(
             if (inherits(object$fit.trt, "stan4bartFit")) {
               object$fit.trt$sampler.bart
@@ -623,78 +378,77 @@ predict.bartcFit <-
               object$fit.trt$fit
             }
           )
-        ) {
-          stop(noTreesMessage(
-            "treatment",
-            paste0("method.trt = '", object$method.trt, "'")
-          ))
-        }
-
-        x.new.trt <- withGroups(x.new, object$fit.trt, "trt")
-        if (inherits(object$fit.trt, "stan4bartFit")) {
-          # stan4bart returns n.obs x n.samples x n.chains
-          x.new.trt <- atGroups(x.new.trt, object$fit.trt)
-          p.score <- predictStan4bart(
+      ) {
+        stop(noTreesMessage(
+          "treatment",
+          paste0("method.trt = '", object$method.trt, "'")
+        ))
+      }
+      x.trt <- rowsOf(x.new, "trt")
+      offset.trt <- offsetOnNewRows(record$offsets$trt, x.new)
+      p.score <- if (object$method.trt == "glm") {
+        predictGLMScores(
+          object$fit.trt,
+          x.trt,
+          offset.trt,
+          na.action = naAction$apply,
+          ...
+        )
+      } else if (inherits(object$fit.trt, "stan4bartFit")) {
+        # stan4bart returns n.obs x n.samples x n.chains
+        aperm(
+          predictStan4bart(
             object$fit.trt,
-            x.new.trt,
-            offset = offsetOnNewRows(object$offsets$trt, forOffset(x.new.trt)),
+            x.trt,
+            offset = offset.trt,
             na.action = naAction$apply,
             combine_chains = FALSE,
             ...
-          )
-          p.score <- aperm(p.score, c(3L, 2L, 1L))
-        } else {
-          p.score <- predict(
+          ),
+          c(3L, 2L, 1L)
+        )
+      } else {
+        ## dbarts >= 1.0-0 keeps the one-chain margin predict() used to drop
+        dropSingleChainDim(
+          predict(
             object$fit.trt,
-            x.new.trt,
-            offset = offsetOnNewRows(object$offsets$trt, forOffset(x.new.trt)),
+            x.trt,
+            offset = offset.trt,
             combineChains = FALSE,
             na.action = naAction$apply,
             ...
-          )
-          ## dbarts >= 1.0-0 keeps the one-chain margin predict() used to drop
-          p.score <- dropSingleChainDim(p.score, object$n.chains, 2L)
-        }
+          ),
+          n.chains,
+          2L
+        )
       }
-    }
-
-    n.chains <- object$n.chains
-    if (type == "p.score") {
-      return(naAction$cut(
-        if (object$method.trt %in% "glm") {
-          p.score
-        } else if (combineChains) {
-          combineChains(p.score, n.chains)
-        } else if (n.chains == 1L) {
-          addSingleChainDim(p.score, 2L)
-        } else {
-          p.score
-        }
-      ))
-    }
-
-    if (p.scoreAsCovariate) {
+      if (type == "p.score") {
+        return(
+          if (object$method.trt == "glm") {
+            naAction$cut(p.score)
+          } else {
+            laidOut(p.score)
+          }
+        )
+      }
       if (!is.null(dim(p.score))) {
         p.score <- apply(p.score, length(dim(p.score)), mean)
       }
       x.new[[p.scoreName]] <- p.score
     } else if (!isScoreRead && !is.null(p.scoreName)) {
-      x.new[[p.scoreName]] <- rep_len(0, nrow(x.new))
+      x.new[[p.scoreName]] <- rep_len(0, n.new)
     }
 
-    x.new.g <- withGroups(x.new, object$fit.rsp, "rsp")
-    predictArgs <- list(
-      object$fit.rsp,
-      x.new.g,
-      combineChains = FALSE,
-      na.action = naAction$apply,
-      ...
-    )
-
-    if (inherits(predictArgs[[1L]], "stan4bartFit")) {
-      isCombined <- names(predictArgs) == "combineChains"
-      names(predictArgs)[isCombined] <- "combine_chains"
+    isGrouped <- inherits(object$fit.rsp, "stan4bartFit")
+    predictRows <- if (inherits(object$fit.rsp, "bartBCF")) {
+      "replayBCF"
+    } else if (isGrouped) {
+      "predictStan4bart"
+    } else {
+      "predict"
     }
+    predictArgs <- list(na.action = naAction$apply, ...)
+    predictArgs[[if (isGrouped) "combine_chains" else "combineChains"]] <- FALSE
     ## dbarts draws a hurdle or Student t fit's outcomes itself, in place of the
     ## expected values the draws are otherwise made at; a new row is drawn at
     ## weight 1, as bartc draws one
@@ -705,83 +459,71 @@ predict.bartcFit <-
       predictArgs[["type"]] <- "ppd"
       if (!is.null(object$fit.rsp[["weights"]])) predictArgs[["weights"]] <- 1
     }
-
-    if (type %in% c("mu", "y")) {
-      if (
-        is.null(x.new[[object$name.trt]]) || anyNA(x.new[[object$name.trt]])
-      ) {
-        lacking <- setdiff(
-          object[["newRows"]]$treatment$columns,
-          names(x.new)
+    ## the response model's predictions with every row at each of 'arms', one for
+    ## all the rows or one for each, in one call so that a new group's effects are
+    ## drawn once for a row under both; each keeps the names of the rows of newdata
+    drawsAt <- function(arms) {
+      at <- lapply(arms, function(arm) {
+        arm <- rep_len(arm, n.new)
+        list(
+          x = rowsOf(x.new, "rsp", arm),
+          offset = offsetOnNewRows(
+            record$offsets$rsp,
+            withArmSet(record, x.new, arm, isAtOwn),
+            offset
+          )
         )
-        stop(
-          "for predict type '",
-          type,
-          "', newdata must have '",
-          object$name.trt,
-          "' column filled",
-          if (length(lacking) > 0L) {
-            paste0(
-              ", or '",
-              paste(lacking, collapse = "', '"),
-              "', which the treatment is computed from"
-            )
-          }
-        )
-      }
-
-      z <- as.numeric(x.new[[object$name.trt]])
-      object$offsets$rsp <- asRowsHaveIt(object$offsets$rsp, x.new)
-      object$treated <- asRowsHaveIt(object[["treated"]], x.new)
-      predictArgs <- withNewOffset(predictArgs, z)
-      predictArgs[[2L]] <- atTreatment(predictArgs[[2L]], z)
-      mu <- responseDraws(predictArgs)
-
-      if (type == "y") {
-        y <- if (drawn) mu else sampleFromPPD(object, mu)
-      }
-    }
-
-    if (type %not_in% c("mu", "y")) {
-      ## stan4bart's draws for a new group are those of a call with both
-      isOne <- type %not_in%
-        c("icate", "ite") &&
-        !inherits(object$fit.rsp, "stan4bartFit")
-      treatments <- if (isOne) as.integer(sub(".*[.]", "", type)) else 0:1
-      draws <- predictAtTreatments(predictArgs, treatments)
-      mu.0 <- draws[["0"]]
-      mu.1 <- draws[["1"]]
-    }
-
-    if (type %in% c("y.0", "ite")) {
-      y.0 <- if (drawn) mu.0 else sampleFromPPD(object, mu.0)
-    }
-    if (type %in% c("y.1", "ite")) {
-      y.1 <- if (drawn) mu.1 else sampleFromPPD(object, mu.1)
-    }
-
-    result <-
-      switch(
-        type,
-        mu = mu,
-        y = y,
-        mu.0 = mu.0,
-        mu.1 = mu.1,
-        icate = mu.1 - mu.0,
-        y.0 = y.0,
-        y.1 = y.1,
-        ite = y.1 - y.0
-      )
-
-    naAction$cut(
-      if (combineChains) {
-        combineChains(result, n.chains)
-      } else if (n.chains == 1L) {
-        addSingleChainDim(result, 2L)
+      })
+      offsets <- lapply(at, `[[`, "offset")
+      predictArgs$offset <- if (is.list(offsets[[1L]])) {
+        do.call(Map, c(list(c), offsets))
       } else {
-        result
+        unlist(offsets)
       }
-    )
+      rows <- lapply(at, `[[`, "x")
+      x <- if (length(rows) > 1L) do.call(rbind, rows) else rows[[1L]]
+      mu <- do.call(predictRows, c(list(object$fit.rsp, x), predictArgs))
+      mu <- if (isGrouped) {
+        aperm(mu, c(3L, 2L, 1L))
+      } else {
+        ## dbarts >= 1.0-0 keeps the one-chain margin predict() used to drop
+        dropSingleChainDim(mu, n.chains, 2L)
+      }
+      blocks <- lapply(seq_along(arms) - 1L, function(i) {
+        rows <- i * n.new + seq_len(n.new)
+        if (length(dim(mu)) > 2L) {
+          mu[,, rows, drop = FALSE]
+        } else {
+          mu[, rows, drop = FALSE]
+        }
+      })
+      lapply(blocks, function(block) {
+        dimnames(block) <- dimnames(blocks[[1L]])
+        block
+      })
+    }
+    outcomes <- function(mu) if (drawn) mu else sampleFromPPD(object, mu)
+    if (isAtOwn) {
+      mu <- drawsAt(list(arm))[[1L]]
+      return(laidOut(if (type == "y") outcomes(mu) else mu))
+    }
+    ## stan4bart's draws for a new group are those of a call with both
+    isOne <- type %not_in% c("icate", "ite") && !isGrouped
+    arms <- if (isOne) as.integer(sub(".*[.]", "", type)) else 0:1
+    draws <- drawsAt(as.list(arms))
+    names(draws) <- arms
+    laidOut(switch(
+      type,
+      mu.0 = draws[["0"]],
+      mu.1 = draws[["1"]],
+      icate = draws[["1"]] - draws[["0"]],
+      y.0 = outcomes(draws[["0"]]),
+      y.1 = outcomes(draws[["1"]]),
+      ite = {
+        y.0 <- outcomes(draws[["0"]])
+        outcomes(draws[["1"]]) - y.0
+      }
+    ))
   }
 
 fitted.bartcFit <-

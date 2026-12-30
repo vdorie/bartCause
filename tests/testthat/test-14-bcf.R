@@ -333,6 +333,7 @@ test_that("the effect is the difference of the whole prediction at the two treat
       new <- frame
       new$beside <- beside
       new[["I(x3 * k)"]] <- 5 * frame$x3
+      new$arm <- factor(arms[z + 1], arms)
       new[[form[[2L]]]] <- form[[3L]](z)
       new[[fit$name.trt]] <- z
       new <- new[rows, ]
@@ -602,7 +603,7 @@ test_that("every subset kind reaches the same fit, and the basis covers the full
   ## a subset that loses an arm is refused by name
   expect_error(
     fitBy(which(namedFrame$z == 1)),
-    "treatment arm with no observations"
+    "the treatment is 1 in every row that is fit"
   )
   expect_error(fitBy(c("r1", "nope")), "names rows not present in the data")
 })

@@ -42,64 +42,17 @@ refuseFrequencyWeightsForStan4Bart <- function(hasParametric) {
   )
 }
 
-## A stan4bart fit's call whose outcome is a column of data where it was written
-## with a string, as d[["z"]], which stan4bart does not find, and the
-## environment to read it in.
-withOutcomeAsColumn <- function(call, env) {
-  outcome <- call[[2L]][[2L]]
-  hasString <- function(e) {
-    is.character(e) ||
-      (is.call(e) && any(vapply(givenArguments(e), hasString, NA)))
-  }
-  if (!hasString(outcome)) {
-    return(list(call = call, env = env))
-  }
-  data <- eval(call$data, envir = env)
-  name <- make.names(deparse1(outcome))
-  while (name %in% c(names(data), all.vars(call))) {
-    name <- paste0(name, "_")
-  }
-  data[[name]] <- eval(outcome, data, environment(call[[2L]]))
-  call[[2L]][[2L]] <- as.symbol(name)
-  withValueBound(call, env, "data", data)
-}
-
-## The rows 'modeled', those 'at' of the data, with the treatment each did not
-## get, in its own column and in 'other', those of the terms that read it
-atOtherTreatment <- function(modeled, treatmentName, other, at) {
-  modeled[[treatmentName]] <- otherTreatment(modeled[[treatmentName]])
-  for (name in names(other)) {
-    modeled[[name]] <- rowsOfColumn(other[[name]], at)
-  }
-  modeled
-}
-
 refuseCrossvalidation <- function() {
   stop(
     "crossvalidation not yet supported for varying intercept or semiparametric BART models"
   )
 }
 
-## The outcome model of bartc by 'method', its method.rsp, of 'call', which has its
-## arguments as expressions of 'env'; the rest are as readModel has them
-fitOutcome <- function(
-  method,
-  call,
-  env,
-  p.score = NULL,
-  rows.trt = NULL,
-  offset = NULL,
-  columns.other = NULL
-) {
-  model <- readModel(
-    call,
-    env,
-    isOutcome = TRUE,
-    offset = offset,
-    p.score = p.score,
-    rows.trt = rows.trt,
-    columns.other = columns.other
-  )
+## The outcome model of bartc by 'method', its method.rsp, of 'rows', with the
+## settings of 'call', which are expressions of 'env', and the 'weights' of the fit
+fitOutcome <- function(method, rows, call, env, p.score, weights) {
+  taken <- all.vars(call)
+  model <- modelOf(rows, "rsp", env, p.score, weights, taken)
   fitModel <- if (method == "bcf") {
     fitOutcomeBCF
   } else if (isSemiparametric(model)) {
@@ -124,24 +77,30 @@ fitOutcome <- function(
   result$missingRows <- model$missingRows
   result$name.trt <- model$treatment
   result$name.p.score <- model$p.score
-  if (!is.null(model$group)) {
-    result$groupName <- as.character(model$group)
-  }
+  result$model <- model
   result
 }
 
 ## The rows that the fit of an outcome predicts: every row modeled, at the treatment
 ## it did not get, then those with a missing response, at the one they got
 testRows <- function(model) {
-  ## a tibble takes no row names
-  modeled <- as.data.frame(model$data[model$rows, , drop = FALSE])
-  flipped <- atOtherTreatment(
-    modeled,
-    model$treatment,
-    model$columns.other,
-    model$rows
-  )
+  modeled <- model$data[model$rows, , drop = FALSE]
+  flipped <- if (is.null(model$other)) {
+    z <- modeled[[model$treatment]]
+    modeled[[model$treatment]] <- if (is.logical(z)) !z else 1 - z
+    modeled
+  } else {
+    model$other[model$rows, , drop = FALSE]
+  }
+  modeled <- model$data[model$rows, , drop = FALSE]
   rows <- rbind(flipped, modeled[model$missingRows, , drop = FALSE])
+  ## the outcomes that are drawn there have the noise of the rows' weights
+  weights <- model$arguments$weights
+  if (!is.null(weights)) {
+    full <- model$env[[as.character(weights)]]
+    kept <- c(model$rows, model$rows[model$missingRows])
+    rows[[as.character(weights)]] <- full[kept]
+  }
   rownames(rows) <- make.unique(c(
     rownames(flipped),
     rownames(modeled)[model$missingRows]
@@ -165,20 +124,13 @@ fitOutcomeStan4bart <- function(model, call, env) {
   if (isTRUE(getDotsArgument(call, "crossvalidate", env, FALSE))) {
     refuseCrossvalidation()
   }
-  ## stan4bart reads its weights as precisions, and has no reading of them as
-  ## counts
-  if (
-    identical(getDotsArgument(call, "weights.type", env, NULL), "frequency")
-  ) {
-    refuseFrequencyWeightsForStan4Bart(!is.null(call[["parametric"]]))
-  }
   call <- call[names(call) != "weights.type"]
 
   rows <- list()
-  if (!any(model$missingRows) && length(model$columns.other) == 0L) {
+  if (!any(model$missingRows) && is.null(model$other)) {
     rows$treatment <- as.name(model$treatment)
   } else {
-    ## stan4bart does not have the 'columns.other', and its own counterfactual
+    ## stan4bart does not have the 'other' values, and its own counterfactual
     ## leaves out a row with a missing response
     model$env$.bartc.test <- testRows(model)
     rows$test <- quote(.bartc.test)
@@ -202,8 +154,7 @@ fitOutcomeStan4bart <- function(model, call, env) {
       fit = fit,
       data = fit$frame,
       trt = fit$frame[[model$treatment]],
-      newGroup = newGroup,
-      groupColumns = model$groupColumns
+      newGroup = newGroup
     ),
     stan4bartResponseDraws(fit, combineChains, model$missingRows, newGroup)
   )
@@ -246,10 +197,9 @@ fitOutcomeBART <- function(model, call, env) {
   if (any(missingRows)) {
     ## dbarts reads the rows with a missing response from the test rows alone
     refuseConfounderWithoutRoute(model)
-    model$arguments$subset <- model$rows[!missingRows]
+    model <- withArgument(model, "subset", model$rows[!missingRows])
   }
-  ## found by dbarts from here, and not kept with the formula
-  fitEnv <- new.env(parent = model$env)
+  fitEnv <- model$env
   fitEnv$.bartc.test <- testRows(model)
   offset.test <- testOffset(model)
   dataCall <- modelCall(model, quote(dbarts::dbartsData))
@@ -276,11 +226,8 @@ fitOutcomeBART <- function(model, call, env) {
   given <- withBartSettings(
     bartCall,
     call,
-    binary = all(responseData@y %in% c(0, 1)),
-    setdiff(
-      c(names(formals(dbarts::bart)), names(formals(dbarts::dbartsControl))),
-      c("test", "factors")
-    )
+    binary = dataAreZeroOne(responseData),
+    leftOut = c("test", "factors")
   )
   notUsed <- given$notUsed
   notUsed[intersect("test", names(call))] <- testUnused
@@ -332,8 +279,7 @@ fitOutcomeBART <- function(model, call, env) {
 ## The Bayesian causal forest arm of bartc. A multi-forest sampler takes no test
 ## rows, so fitBCF works the counterfactual out instead (see R/bcf.R)
 fitOutcomeBCF <- function(model, call, env) {
-  refuseKForBCF(names(call))
-  if (!is.null(call[["parametric"]])) {
+  if (length(model$linear) > 0L) {
     stop(
       "response method 'bcf' does not support 'parametric'; semiparametric surfaces are fit by stan4bart, which has no multi-forest form"
     )
@@ -348,8 +294,6 @@ fitOutcomeBCF <- function(model, call, env) {
       "response method 'bcf' cannot fit with missing response values; recovering them rides a counterfactual test surface, which a multi-forest sampler refuses at creation, so drop the incomplete rows or use method.rsp = 'bart'"
     )
   }
-  ## the whole of the treatment, which the basis is built from before a subset
-  z <- as.vector(oneColumn(model$data[[model$treatment]]))
   own <- c(modelArguments, outcomeArguments, names(notOfLists))
   settings <- as.list(call)[-1L]
   settings <- lapply(settings[names(settings) %not_in% own], eval, env)
@@ -360,19 +304,7 @@ fitOutcomeBCF <- function(model, call, env) {
   ## quote = TRUE: a call given to do.call is spliced into the one it makes
   fit <- do.call(
     fitBCF,
-    c(
-      list(
-        dbartsDataCall = modelCall(model, quote(dbarts::dbartsData)),
-        evalEnv = model$env,
-        z = z,
-        treatmentName = model$treatment,
-        p.scoreName = model$p.score,
-        offset.effect = offsetEffect(model$offset$is, model$offset$other, z),
-        columns.other = model$columns.other,
-        call = call
-      ),
-      settings
-    ),
+    c(list(model, priorEnv = model$env, call = call), settings),
     quote = TRUE
   )
   c(list(fit = fit), fit[c("data", "mu.hat.obs", "mu.hat.cf", "trt")])
@@ -617,7 +549,8 @@ estimatesByScore <- function(
 }
 
 ## The effect by the response method 'method' from the fit 'of' an outcome, with
-## the settings of 'call', read in 'env', and what they were, as 'fitPars'
+## the settings of 'call', read in 'env', and what they were, as 'fitPars', by the
+## groups 'group.by' where the call asks for these
 adjustedEstimates <- function(
   method,
   of,
@@ -626,6 +559,7 @@ adjustedEstimates <- function(
   p.score,
   weights,
   estimand,
+  group.by,
   group.effects,
   verbose
 ) {
@@ -643,11 +577,8 @@ adjustedEstimates <- function(
       cat("calculating TMLE adjustment\n")
     }
   }
-  group.by <- if (
-    setting("group.effects", group.effects) && !is.null(call[["group.by"]])
-  ) {
-    data <- eval(call[["data"]], env)
-    getGroupBy(call[["group.by"]], data, env, call[["subset"]])
+  if (!setting("group.effects", group.effects)) {
+    group.by <- NULL
   }
   ## the estimates, the treatment and the scores run over every row
   y <- responseOnRows(of$fit, of$data, of$missingRows)

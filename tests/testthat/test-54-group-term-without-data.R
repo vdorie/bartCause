@@ -68,10 +68,8 @@ test_that("without data, a group's term is read as with data", {
         info = info
       )
       new <- gtData[1:8, c("z", "v", "k", "kNumber", "x")]
-      newWithout <- new[c("z", "v", "k", "kNumber")]
-      newWithout$gtX <- gtX[1:8, , drop = FALSE]
       expect_equal(
-        unname(predict(without, newWithout)),
+        unname(predict(without, new)),
         unname(predict(with, new)),
         info = info
       )

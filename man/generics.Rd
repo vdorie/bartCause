@@ -84,9 +84,10 @@ refit(object, newresp, \dots)
   \item{group.by}{
     The groups of the rows of \code{newdata}, for a fit with \code{group.by}; see \code{\link{bartc}}. When not
     given, the expression for \code{group.by} in the fit's call is evaluated in \code{newdata}, which must have
-    the variables it is written with. One that reads the treatment is worked out in \code{newdata} at each
-    treatment. Groups given here for such a fit, or for one without groups, are not used, with a warning. A
-    fit made with \code{keepCall = FALSE} has no expression to read: pass the groups, and leave a grouping column fit as a fixed effect out of \code{newdata}.
+    the variables it is written with. One that reads the treatment is the group that a new row is in, by the
+    treatment that \code{newdata} has for it. One that depends on the other rows, as \code{cut(x, 4)} does, or
+    that was given as values, cannot be worked out: pass the groups. Groups given here for a fit without groups
+    are not used, with a warning.
     Unless \code{na.action} leaves its row out, a missing group of a fit by \pkg{stan4bart} is a new group, its
     effects drawn from the fitted distribution of
     the groups in each posterior draw, the same draw at both treatments. Where \code{group.by} looks groups up,

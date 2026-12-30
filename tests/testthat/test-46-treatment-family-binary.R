@@ -257,7 +257,7 @@ test_that("a family expression is evaluated once, fit with its value, and shown 
   }
   ## the fit's call reruns
   userFamilyCalls$n <- 0L
-  again <- update(given$fit.trt)
+  again <- update(given$fit.trt, data = given$fit.trt$data)
   expect_equal(userFamilyCalls$n, 1L)
   expect_equal(family(again)$link, "probit")
 })
@@ -280,7 +280,7 @@ test_that("a name bartc translated is kept translated, and the call reruns", {
       info = deparse(family)[1L]
     )
     expect_equal(
-      family(update(given$fit.trt))$link,
+      family(update(given$fit.trt, data = given$fit.trt$data))$link,
       family(given$fit.trt)$link,
       info = deparse(family)[1L]
     )

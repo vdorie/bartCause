@@ -79,8 +79,10 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     A matrix or data frame of covariates to be used in estimating the treatment
     and response model. Can also be the right-hand-side of a formula (e.g.
     \code{x1 + x2 + ...}), or a formula with no left side (\code{~ x1 + x2}),
-    written or held in a variable. Without \code{data}, \code{~ x1 + x2} is two
-    confounders, and \code{x1 + x2} is one, the sum of the two vectors. The \code{data} argument
+    written or held in a variable. With or without \code{data},
+    \code{x1 + x2} is two confounders; write \code{I(x1 + x2)} for their sum.
+    Without \code{data}, anything that is not a sum is used as it is given: a
+    matrix, a data frame, one vector, or arithmetic such as \code{x1 * x2}. The \code{data} argument
     will be searched if supplied, and then where \code{bartc} was called, or,
     for the variables of a formula, where the formula was made. As in \code{\link{lm}}, \code{.} reads every column of
     \code{data} but the response and the treatment, or the columns they are
@@ -94,17 +96,19 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     \code{parametric}: compute \code{mean(z)} before the call and write the
     number. Terms such as \code{I(x - mean(x))}, \code{rank(x)} and
     \code{cut(x, 4)}, whose value in a row depends on the other rows, and
-    \code{jitter(x)}, which draws random numbers, stop the call too, here, in
-    \code{parametric} and in \code{group.by}, since
-    \code{predict} would give new rows other values: add such a term to
-    \code{data} as a column instead.
+    \code{jitter(x)}, which draws random numbers, are fit, here and in
+    \code{parametric}, but \code{predict} stops for them, since new rows
+    would get other values. A fit that keeps its trees warns of that. To
+    predict, add such a term to \code{data} as a column instead.
     \code{cut(x, c(0, 5, 10))}, \code{scale(x)} and \code{poly(x, 2)} are used
     as they are, as the last two keep the center and the scale that the fit had.
     A term that reads the treatment, as \code{I(z * x)} does, is worked
     out at both treatments, and reads a factor by its levels, as in
     \code{I((arm == "drug") * x)}. A term can call a function of your own, as in
-    \code{\link{lm}}. The propensity score model, which predicts
-    the treatment, leaves such a term out: write \code{x + I(z * x)} for the
+    \code{\link{lm}}, and the fit keeps that function for \code{predict}. The
+    propensity score model, which predicts
+    the treatment, leaves a term that reads it out, all of
+    \code{cbind(x, z * w)} too: write \code{x + I(z * x)} for the
     scores to adjust for \code{x}. It leaves out the columns that the treatment
     is computed from as well, where all of them are confounders, as \code{dose}
     with \code{treatment = dose > 5}. The treatment in a term is what
@@ -232,8 +236,9 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     its bare name, as in \code{group.by = country}, or an expression of the
     columns and of variables in the calling frame, such as
     \code{as.factor(country)} or \code{dat[[name]]}, that has one value for each
-    row; a string naming a column is refused, and so is a group that depends on
-    the other rows, as \code{cut(x, 4)} does. Numbers, as the ids of clinics
+    row; a string naming a column is refused. For groups that depend on
+    the other rows, as those of \code{cut(x, 4)} do, \code{predict} asks for
+    the groups of the new rows. Numbers, as the ids of clinics
     are, name groups too. With \code{use.ranef = FALSE} the groups are a
     predictor under the name that they are written with, by which
     \code{split.probs} and the like can name it, or, for numbers that are among
@@ -242,10 +247,10 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     variable of the same name.
 
     A \code{group.by} that reads the treatment, as \code{paste(z, g)} does, is
-    worked out at both treatments, as a term of the confounders is, and is left
-    out of the propensity score model; the effects are reported for the groups
-    that the rows are in. Each such group has the rows of one arm; for the effect
-    in each \code{g}, use \code{group.by = g}.
+    the group that each row is in, and stays so at the other treatment, as does a
+    grouping factor of \code{parametric}, such as \code{(1 | z:g)}. It is left
+    out of the propensity score model. Each such group has the rows of one arm;
+    for the effect in each \code{g}, use \code{group.by = g}.
 
     Where whole clusters were treated, as in a trial that assigns clinics, the
     treatment was given to clusters and not to people. Model the probability of
@@ -258,10 +263,8 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     each cluster.
 
     Clusters that are numbered from 1 in each arm need names of their own over the
-    whole trial, in a column made before the call, as in
-    \code{data$clinic.id <- factor(paste(data$z, data$clinic))}. Use that column for
-    the score model too. With \code{group.by = paste(z, clinic)} in place of the
-    column, the intervals are too short.
+    whole trial: write \code{group.by = paste(z, clinic)}, or make a column of
+    these names, which can serve the score model too.
   }
   \item{commonSup.rule}{
     Rule for exclusion of observations lacking in common support. Options are
@@ -380,8 +383,10 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     treatment and the propensity score, which the propensity score model, having
     neither column, leaves out. Any other setting that names them, as
     \code{blocks} does, or that only the response model can take, as
-    \code{storage = "single"}, goes in \code{args.rsp}. A \code{subset} or
-    \code{data} in either list must leave both models the same rows.
+    \code{storage = "single"}, goes in \code{args.rsp}. A \code{subset} in
+    either list must leave both models the same rows. \code{data},
+    \code{response} and \code{treatment} are the same for both, and cannot be
+    given in a list.
     Semiparametric models are fit by
     \code{\link[stan4bart]{stan4bart}}, which names its sampling arguments
     differently; the \code{\link[dbarts]{bart}} spellings are translated for

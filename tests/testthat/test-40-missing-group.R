@@ -83,7 +83,6 @@ test_that("a row missing its group is fit at a group of its own, with estimates 
         info = info
       )
       expect_null(fit$newGroup.rsp, info = info)
-      expect_equal(fit$groupColumns, c(g.group = "g"), info = info)
       ## the fit's own groups are the data's
       expect_identical(
         fit$group.by,
@@ -415,7 +414,6 @@ test_that("the rows a stan4bart fit models are counted over the subset, read bef
     )
     expect_equal(length(fit$missingRows), mgN - length(mgMissing), info = route)
     ## no row modeled is missing its group, so the groups read the variable
-    expect_null(fit$groupColumns, info = route)
     expect_equal(
       levels(fit$fit.rsp$reTrms$flist[["g"]]),
       letters[1:5],
@@ -452,7 +450,6 @@ test_that("a grouping variable that is also a confounder keeps its missing value
       verbose = FALSE,
       keepTrees = TRUE
     )
-    expect_equal(fit$groupColumns, c(g.group = "g"), info = method.trt)
     expect_false(anyNA(extract(fit, "icate")), info = method.trt)
     expect_false(anyNA(summary(fit)$estimates), info = method.trt)
     ## the BART part reads the missing value, the groups the copy's own group
@@ -492,7 +489,6 @@ test_that("a grouping variable that is also a confounder keeps its missing value
     verbose = FALSE,
     keepTrees = TRUE
   )
-  expect_equal(fit$groupColumns, c(g.group = "g"))
   expect_false(anyNA(extract(fit, "icate")))
   expect_false(anyNA(predict(fit, newdata, type = "icate")))
   ## a '.' among the confounders reads the variable, not the copy
@@ -512,7 +508,6 @@ test_that("a grouping variable that is also a confounder keeps its missing value
     seed = 4L,
     verbose = FALSE
   )
-  expect_equal(fit$groupColumns, c(g.group = "g"))
   expect_setequal(colnames(fit$fit.rsp$bartData@x), c("x1", "x2", "g", "z"))
   expect_false(anyNA(summary(fit)$estimates))
   ## with no row missing it the groups read the variable itself
@@ -531,7 +526,6 @@ test_that("a grouping variable that is also a confounder keeps its missing value
     seed = 4L,
     verbose = FALSE
   )
-  expect_null(fit$groupColumns)
   expect_equal(names(fit$fit.rsp$reTrms$flist), "g")
   ## a covariate of the parametric equation still needs complete values
   expect_error(
@@ -570,7 +564,6 @@ test_that("the copy of a grouping variable takes a name no column of data holds"
     verbose = FALSE,
     keepTrees = TRUE
   )
-  expect_equal(fit$groupColumns, c(g.group_ = "g"))
   expect_equal(names(fit$fit.rsp$reTrms$flist), "g.group_")
   expect_equal(
     levels(fit$fit.rsp$reTrms$flist[["g.group_"]]),

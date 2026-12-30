@@ -299,7 +299,8 @@ test_that("group.by written as a term of an equation is one column with it", {
     quote(interaction(g, a)),
     quote((g == "a"))
   )) {
-    name <- deparse1(written)
+    ## a term is named without its parentheses
+    name <- sub("^[(](.*)[)]$", "\\1", deparse1(written))
     groups <- eval(written, fgData)[3:10]
     ## numbers are a predictor in the equation and groups in group.by
     if (is.numeric(groups)) {

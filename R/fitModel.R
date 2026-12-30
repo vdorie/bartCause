@@ -12,229 +12,194 @@ modelArguments <- c(
   "use.ranef"
 )
 
-## The model of a fit, read once from 'call', which has bartc's arguments for it as
-## expressions of 'env': the outcome's or, where not 'isOutcome', the propensity
-## model's, whose response is the treatment. It has one data frame, 'data', the
-## positions of its 'rows' that are modeled, and the terms of the formula: the
-## 'trees' are those that trees split on, the 'linear' ones those of a parametric
-## part, 'treesAfter' of which come before the trees, and 'group' is group.by's
-## column. 'treatment' and 'p.score' name the
-## columns that bartc adds to the caller's predictors, 'missingRows' the rows
-## modeled that have no response, and 'arguments' are what a fit's call has beside
-## its formula. 'offset' has the values at both treatments, as resolveOffset has
-## them, and 'columns.other' those of the columns that depend on the treatment.
-## 'rows.trt' are the rows of the propensity scores, one for each row modeled.
-readModel <- function(
-  call,
-  env,
-  isOutcome,
-  offset = NULL,
-  p.score = NULL,
-  rows.trt = NULL,
-  columns.other = NULL
-) {
-  for (argument in c(if (isOutcome) "response", "treatment", "confounders")) {
-    if (is.null(call[[argument]])) {
-      stop("'", argument, "' variable must be specified")
+## The equations and the groups of the propensity model of 'rows': those that it
+## was given, without the terms that read the treatment, that model's response.
+## With every variable that the treatment is computed from among its predictors the
+## model has its answer there, and is without these too. 'lost' and 'madeOf' name
+## the variables that no equation has any longer, the latter those of the treatment.
+propensityTerms <- function(rows) {
+  arguments <- c(confounders = "confounders", parametric = "parametric")
+  given <- lapply(arguments, ofModel, rows = rows, of = "equations", "trt")
+  given <- Filter(Negate(is.null), given)
+  group <- rows$groupOf$trt$name
+  ## the variables of a term, by the names that the caller has for them
+  sources <- function(e) {
+    if (is.symbol(e)) {
+      name <- as.character(e)
+      of <- c(rows$made[name], rows$groups[name])
+      of <- Filter(Negate(is.null), of)
+      if (length(of) == 0L) {
+        return(name)
+      }
+      e <- of[[1L]]$expr
     }
+    union(all.vars(withoutElements(e)), columnsMadeOf(e, rows$table, rows$env))
   }
-  given <- call
-  call <- call[c(TRUE, names(call)[-1L] %in% modelArguments)]
-  use.ranef <- eval(call[["use.ranef"]], env)
-  isRandom <- is.null(use.ranef) || use.ranef
-  data <- if (!is.null(call[["data"]])) eval(call[["data"]], env)
-  isTable <- is.data.frame(data)
-  read <- if (isTable) modelOfTable else modelOfValues
-  model <- read(call, data, env, isRandom, isOutcome)
-  env <- new.env(parent = env)
-
-  rows <- normalizeBCFSubset(
-    eval(model$subset, model$data, env),
-    nrow(model$data),
-    rownames(model$data)
-  )
-  if (!is.null(rows.trt) && !identical(rows, rows.trt)) {
+  ## a term that is taken out of a sum, as after a '.', is not read
+  readBy <- function(expr) {
+    terms <- expandedTerms(withoutBars(expr))
+    of <- unlist(lapply(terms, function(e) lapply(variablesOf(e), sources)))
+    intersect(of, names(rows$table))
+  }
+  exprs <- lapply(given, `[[`, "expr")
+  read <- unique(unlist(lapply(
+    c(exprs, if (!is.null(group)) as.name(group)),
+    readBy
+  )))
+  isAnswer <- length(rows$treatmentFrom) > 0L &&
+    all(rows$treatmentFrom %in% read)
+  answers <- if (isAnswer) rows$treatmentFrom
+  ofTreatment <- c(names(rows$sets), answers)
+  ## a term with the treatment's name in it is known by its values: a function's own
+  ## argument can have that name
+  isOfTreatment <- function(e) {
+    text <- if (is.symbol(e)) as.character(e) else deparse1(e)
+    text %in%
+      c(rows$reads, rows$computed) ||
+      isTRUE(rows$groups[[text]]$reads) ||
+      any(sources(e) %in% if (is.symbol(e)) ofTreatment else answers)
+  }
+  reads <- function(e) any(vapply(variablesOf(e), isOfTreatment, NA))
+  kept <- lapply(exprs, withoutTreatmentTerms, reads)
+  ## an intercept is no confounder
+  if (length(all.vars(kept$confounders)) == 0L) {
     stop(
-      "the propensity scores are for other rows (",
-      length(rows.trt),
-      ") than the response model (",
-      length(rows),
-      "); both need the same rows",
+      "the propensity score model has no confounders: it leaves out the terms that read the ",
+      "treatment, and all of them do; add a confounder that does not, or use method.trt = \"none\"",
       call. = FALSE
     )
   }
-  if (!is.null(p.score)) {
-    name <- freeName("ps", c(names(model$data), model$read))
-    model$data[[name]] <- replace(numeric(nrow(model$data)), rows, p.score)
-    model$p.score <- name
+  if (!is.null(group) && reads(as.name(group))) {
+    group <- NULL
   }
-  model$treesAfter <- length(model$linear)
-  if (isOutcome) {
-    response <- eval(model$response, model$data, env)
-    model$missingRows <- is.na(as.vector(response))[rows]
-    added <- lapply(c(model$treatment, model$p.score), as.name)
-    model$trees <- if (length(model$linear) > 0L) {
-      c(model$trees, added)
-    } else if (isTable) {
-      c(model$trees, rev(added))
-    } else {
-      c(added[1L], model$trees, added[-1L])
-    }
-    if (length(model$linear) > 0L) {
-      model$linear <- c(added, model$linear)
-      model$treesAfter <- length(if (isTable) added else model$linear)
-    }
-  }
-
-  if (!identical(model$data, data)) {
-    name <- freeName("data", c(names(model$data), model$read, all.vars(given)))
-    env[[name]] <- model$data
-    call[["data"]] <- as.name(name)
-  }
-  if (!is.null(offset)) {
-    env$.bartc.offset <- offset$is
-  }
-  model$arguments <- list(
-    data = call[["data"]],
-    subset = model$subset,
-    weights = model$weights,
-    offset = if (!is.null(offset)) quote(.bartc.offset)
+  has <- lapply(c(kept, if (!is.null(group)) as.name(group)), readBy)
+  ## a column that only the treatment's own expression names was no confounder
+  named <- lapply(given, function(of) {
+    all.vars(withTreatmentNamed(of$written, rows))
+  })
+  list(
+    confounders = kept$confounders,
+    parametric = kept$parametric,
+    group = group,
+    lost = setdiff(read, c(ofTreatment, unlist(has))),
+    madeOf = if (isAnswer) intersect(rows$treatmentFrom, unlist(named))
   )
-  model$arguments <- Filter(Negate(is.null), model$arguments)
-  c(model, namedList(rows, env, isRandom, offset, columns.other))
 }
 
-## 'stem', or it repeated until it is none of the names 'taken'
-freeName <- function(stem, taken) {
+## The model of a fit: the outcome's, 'model' "rsp", or the propensity model, "trt",
+## whose response is the treatment. The 'trees' are the terms that trees split on,
+## the 'linear' ones those of a parametric part, 'treesAfter' of which come before
+## the trees, and 'group' is group.by's column. 'treatment' and 'p.score' name the
+## columns that bartc adds to the caller's predictors, 'missingRows' the 'rows'
+## modeled that have no response, and 'arguments' are what a fit's call has beside
+## its formula, to be read in 'env', a child of the 'from' that the settings are
+## read in, whose names are 'taken'. 'other' is the table with each row at the treatment it did not get,
+## NULL where the treatment's is the only column of it that differs.
+modelOf <- function(
+  rows,
+  model,
+  from,
+  p.score = NULL,
+  weights = NULL,
+  taken = character()
+) {
+  isOutcome <- model == "rsp"
+  terms <- if (isOutcome) {
+    of <- c(confounders = "confounders", parametric = "parametric")
+    of <- lapply(of, ofModel, rows = rows, of = "equations", "rsp")
+    c(lapply(of, `[[`, "expr"), list(group = rows$groupOf$rsp$name))
+  } else {
+    propensityTerms(rows)
+  }
+  kept <- rows$keptBy[[model]]
+  if (!is.null(p.score)) {
+    kept.trt <- if ("trt" %in% rows$models) rows$keptBy$trt else rows$kept
+    if (!identical(kept, kept.trt)) {
+      stop(
+        "the propensity scores are for other rows (",
+        length(kept.trt),
+        ") than the response model (",
+        length(kept),
+        "); both need the same rows",
+        call. = FALSE
+      )
+    }
+    name.p.score <- freeName("ps", c(names(rows$table), rows$taken))
+    rows$table[[name.p.score]] <- replace(numeric(rows$n), kept, p.score)
+  } else {
+    name.p.score <- NULL
+  }
+  result <- list(
+    response = as.name(if (isOutcome) rows$response else rows$treatment),
+    trees = list(terms$confounders),
+    linear = if (!is.null(terms$parametric)) list(terms$parametric),
+    treesAfter = as.integer(!is.null(terms$parametric)),
+    group = if (!is.null(terms$group)) as.name(terms$group),
+    isRandom = !is.null(terms$group) && !rows$groupOf[[model]]$isFixed,
+    data = rows$table,
+    rows = kept,
+    offset = rows$offsets[[model]]
+  )
+  if (isOutcome) {
+    result$treatment <- rows$treatment
+    result$p.score <- name.p.score
+    result$missingRows <- is.na(rows$table[[rows$response]])[kept]
+    changing <- c(names(rows$sets), rows$reads, rows$computed)
+    changing <- setdiff(changing, rows$treatment)
+    read <- unlist(lapply(terms[c("confounders", "parametric")], variablesOf))
+    if (any(vapply(read, deparse1, "") %in% changing)) {
+      result$other <- atArm(rows, 1L - rows$z$arm)
+    }
+    added <- lapply(c(rows$treatment, name.p.score), as.name)
+    equation <- ofModel(rows, "equations", "confounders", "rsp")
+    isTable <- !isByValue(rows, equation)
+    if (length(result$linear) > 0L) {
+      result$trees <- c(result$trees, added)
+      result$linear <- c(added, result$linear)
+      result$treesAfter <- length(if (isTable) added else result$linear)
+    } else if (isTable) {
+      result$trees <- c(result$trees, rev(added))
+    } else {
+      result$trees <- c(added[1L], result$trees, added[-1L])
+    }
+  }
+  result$notes <- terms[c("lost", "madeOf")]
+
+  ## the formula finds what is no column among what the terms read, and the
+  ## settings of the fit are the caller's
+  result$env <- new.env(parent = from)
+  result$termsEnv <- new.env(parent = rows$env)
+  data <- freeName("data", taken)
+  result$env[[data]] <- result$data
+  result$arguments <- list(data = as.name(data))
+  if (!identical(kept, seq_len(rows$n))) {
+    result <- withArgument(result, "subset", kept)
+  }
+  if (!is.null(weights)) {
+    result <- withArgument(result, "weights", weights)
+  }
+  if (!is.null(result$offset)) {
+    result <- withArgument(result, "offset", result$offset$is)
+  }
+  result
+}
+
+## A 'model' with the 'value' of one of its 'arguments', which a fit looks for in
+## its data and then beside its formula
+withArgument <- function(model, argument, value) {
+  name <- paste0(".bartc.", argument)
+  model$env[[name]] <- model$termsEnv[[name]] <- value
+  model$arguments[[argument]] <- as.name(name)
+  model
+}
+
+## 'stem', with 'suffix' after it until it is none of the names 'taken'
+freeName <- function(stem, taken, suffix = stem) {
   name <- stem
   while (name %in% taken) {
-    name <- paste0(name, stem)
+    name <- paste0(name, suffix)
   }
   name
-}
-
-## The model of a call whose variables are columns of the data frame 'data', or
-## are found from 'env'. 'read' are the names of what it reads.
-modelOfTable <- function(call, data, env, isRandom, isOutcome) {
-  call <- withEquationsRead(call, data, env)
-  if (!is.null(call[["group.by"]])) {
-    withGroups <- if (isRandom) withRandomGroups else withFixedGroups
-    grouped <- withGroups(call, data, env)
-    call <- grouped$call
-    data <- grouped$data
-  }
-  treatment <- call[["treatment"]]
-  read <- namesRead(call, env, "data")
-  equations <- call[c("confounders", "parametric")]
-  if (isOutcome) {
-    ## the fits set the treatment by its column of the data
-    name <- if (is.symbol(treatment)) {
-      as.character(treatment)
-    } else {
-      make.names(deparse1(treatment))
-    }
-    while (!is.symbol(treatment) && name %in% c(names(data), read)) {
-      name <- paste0(name, "_")
-    }
-    if (name %not_in% names(data)) {
-      data[[name]] <- oneColumn(eval(treatment, data, env))
-    }
-    swap <- list(from = treatment, to = as.name(name))
-    equations <- lapply(as.list(equations), swapTerms, list(swap))
-  }
-  list(
-    response = if (isOutcome) call[["response"]] else treatment,
-    treatment = if (isOutcome) name,
-    trees = list(equations[["confounders"]]),
-    linear = if (!is.null(call[["parametric"]])) {
-      list(equations[["parametric"]])
-    },
-    group = call[["group.by"]],
-    data = data,
-    subset = call[["subset"]],
-    weights = call[["weights"]],
-    read = read
-  )
-}
-
-## The model of a call without a data frame, whose arguments are vectors and
-## matrices, found in 'data', a list, or from 'env'
-modelOfValues <- function(call, data, env, isRandom, isOutcome) {
-  if (!is.null(data)) {
-    env <- list2env(data, parent = env)
-  }
-  valueOf <- function(argument) eval(call[[argument]], env)
-  treatment <- treatmentCoded(valueOf("treatment"))
-  confounders <- valueOf("confounders")
-  parametric <- valueOf("parametric")
-  hasParametric <- !is.null(call[["parametric"]])
-
-  linear <- if (hasParametric) columnLabels(parametric)
-  trees <- columnLabels(confounders, if (hasParametric) "_bart" else "")
-  isTwice <- trees %in% linear
-  trees[isTwice] <- paste0(trees[isTwice], "_bart")
-  predictors <- c(trees, linear)
-  name <- if (isOutcome) {
-    written <- attr(treatment, "written")
-    literalTreatmentName(
-      if (is.null(written)) call[["treatment"]] else written,
-      predictors
-    )
-  } else {
-    freeName("z", predictors)
-  }
-  data <- as.data.frame(
-    if (hasParametric) {
-      cbind(treatment, confounders, parametric)
-    } else {
-      cbind(treatment, confounders)
-    }
-  )
-  names(data) <- c(name, predictors)
-  if (isOutcome) {
-    ## beside the others and not bound to them, which keeps the class of a factor
-    response <- data.frame(valueOf("response"), stringsAsFactors = FALSE)
-    names(response) <- freeName("y", predictors)
-    data <- cbind(response, data)
-  }
-
-  group <- weights <- NULL
-  if (!is.null(call[["group.by"]])) {
-    groups <- valueOf("group.by")
-    checkGroupByLength(groups, nrow(data))
-    group <- freeName("g", names(data))
-    data[[group]] <- if (isRandom) groups else asGroups(groups)
-    group <- as.name(group)
-  }
-  if (!is.null(call[["weights"]])) {
-    weights <- freeName("wts", names(data))
-    data[[weights]] <- valueOf("weights")
-    weights <- as.name(weights)
-  }
-  list(
-    response = as.name(names(data)[1L]),
-    treatment = if (isOutcome) name,
-    trees = lapply(trees, as.name),
-    linear = lapply(linear, as.name),
-    group = group,
-    data = data,
-    subset = valueOf("subset"),
-    weights = weights
-  )
-}
-
-## The 'call' of a model with varying intercepts, its groups a column of the 'data'
-## under a name that nothing in the call uses, as the mixed-model fitters look for
-## them in the model frame. A column given as group.by stays what it is.
-withRandomGroups <- function(call, data, env) {
-  expr <- call[["group.by"]]
-  groups <- getGroupBy(expr, data, env)
-  if (!is.symbol(expr) || as.character(expr) %not_in% names(data)) {
-    name <- freeName("g", c(names(data), namesRead(call, env)))
-    data[[name]] <- groups
-    call[["group.by"]] <- as.name(name)
-  }
-  list(call = call, data = data)
 }
 
 ## The formula of a 'model', whose trees are of a bart() term where 'hasBartTerm'
@@ -253,7 +218,7 @@ modelFormula <- function(model, hasBartTerm = FALSE) {
       if (model$isRandom) call("(", call("|", 1, model$group)) else model$group
     )
   }
-  eval(call("~", model$response, right), model$env)
+  eval(call("~", model$response, right), model$termsEnv)
 }
 
 ## The call of 'fn', a fitting function as an expression, for a 'model'
@@ -265,7 +230,12 @@ modelCall <- function(model, fn) {
 ## Whether only stan4bart fits a 'model': one with a parametric part or a varying
 ## intercept
 isSemiparametric <- function(model) {
-  length(model$linear) > 0L || (!is.null(model$group) && model$isRandom)
+  length(model$linear) > 0L || model$isRandom
+}
+
+## Whether a 'model' has groups with coefficients of their own, which glmer fits
+isMixedModel <- function(model) {
+  model$isRandom || any(vapply(model$linear, hasBarTerm, NA))
 }
 
 ## 'fitCall', the call of a fit, with the arguments of 'call' that are for how a
@@ -279,18 +249,17 @@ withSettings <- function(fitCall, call, accepted) {
 }
 
 ## 'fitCall', the call of a fit by dbarts::bart, with the arguments of 'call' that
-## it takes, in the spellings of 1.0-0, and as 'notUsed' the others, with why
-withBartSettings <- function(fitCall, call, binary, accepted) {
+## it takes but for those 'leftOut', in the spellings of 1.0-0, and as 'notUsed' the
+## others, with why
+withBartSettings <- function(fitCall, call, binary, leftOut = character()) {
   translated <- translateRetiredBartArguments(call, binary)
   given <- setdiff(names(translated$call), "")
-  known <- c(
-    names(formals(dbarts::bart)),
-    names(formals(dbarts::dbartsControl))
-  )
+  ## bart still takes the mixture of tree moves, in its '...'
+  known <- c(names(formals(dbarts::bart)), "proposal.probs")
   notUsed <- translated$notUsed
   dropped <- setdiff(given, c(known, responseMethodArguments()))
-  notUsed[dropped] <- "not an argument of dbarts::bart or dbartsControl"
-  fitCall <- withSettings(fitCall, translated$call, accepted)
+  notUsed[dropped] <- "not an argument of dbarts::bart"
+  fitCall <- withSettings(fitCall, translated$call, setdiff(known, leftOut))
   fitCall$verbose <- FALSE
   if (is.null(fitCall[["n.chains"]])) {
     fitCall[["n.chains"]] <- 10L
@@ -330,24 +299,50 @@ fitStan4bart <- function(
   )
   withSecondInterceptRefused(
     eval(fitCall, model$env),
-    if (model$isRandom && !is.null(model$group)) as.character(model$group)
+    if (model$isRandom) as.character(model$group)
   )
 }
 
-## A 'model' as stan4bart is given it: 'call' is its call so far, with an outcome
-## that is found in the data, and a row that is missing its group at a group of its
-## own, which the added 'groupColumns' hold.
+## A 'model' as stan4bart is given it: a row that is missing its group is at a group
+## of its own (withNewLevels), so that its response informs its group's effect, the
+## trees and the groups' spread. The groups read a copy of the variable, which holds
+## the new levels, so that the variable itself is what the rest of the model reads.
+## 'copies' has by the name of each the variable it copies.
 stan4bartModel <- function(model) {
   requireStan4bart()
-  call <- modelCall(model, quote(stan4bart::stan4bart))
-  asColumn <- withOutcomeAsColumn(call, model$env)
-  own <- withOwnGroups(asColumn$call, asColumn$env)
-  model$call <- own$call
-  model$env <- own$env
-  model$data <- eval(own$call$data, own$env)
-  model$groupColumns <- own$columns
-  if (!is.null(model$group)) {
-    model$group <- as.name(groupName(own$call))
+  data <- model$data
+  terms <- c(model$linear, model$trees)
+  if (!is.null(model$group) && model$isRandom) {
+    terms <- c(terms, call("|", 1, model$group))
   }
+  groups <- unlist(lapply(terms, function(e) parametricVariables(e)$groups))
+  isMissing <- function(name) anyNA(data[[name]][model$rows])
+  copied <- Filter(isMissing, intersect(groups, names(data)))
+  for (name in copied) {
+    copy <- freeName(paste0(name, ".group"), names(data), "_")
+    data[[copy]] <- as.factor(withNewLevels(data[[name]], name, rownames(data)))
+    if (!is.null(model$other)) {
+      model$other[[copy]] <- data[[copy]]
+    }
+    inBars <- function(e) {
+      if (isBar(e)) {
+        e[[3L]] <- swapTerm(e[[3L]], as.name(name), as.name(copy))
+      } else if (isFormulaOperator(e)) {
+        e[-1L] <- lapply(as.list(e)[-1L], inBars)
+      }
+      e
+    }
+    model$linear <- lapply(model$linear, inBars)
+    model$trees <- lapply(model$trees, inBars)
+    if (model$isRandom && identical(model$group, as.name(name))) {
+      model$group <- as.name(copy)
+    }
+    model$copies[[copy]] <- name
+  }
+  if (length(copied) > 0L) {
+    model$data <- data
+    model$env[[as.character(model$arguments$data)]] <- data
+  }
+  model$call <- modelCall(model, quote(stan4bart::stan4bart))
   model
 }

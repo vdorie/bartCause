@@ -238,12 +238,18 @@
             \code{data}, its variables are found where the formula was made.
             It stopped with \dQuote{invalid model formula} or, without
             \code{data}, \dQuote{invalid type (list) for variable 'z'}.
-      \item A confounder, a term of \code{parametric} or a \code{group.by}
-            whose value in a row depends on the other rows stops the call, as
-            \code{I(x - mean(x))}, \code{rank(x)} and \code{cut(x, 4)} do, and
-            so does one that draws random numbers, as \code{jitter(x)}: add
-            it to \code{data} as a column instead. \code{predict} worked such a
-            term out from the new rows alone, so its values were wrong.
+      \item Without \code{data}, \code{confounders = x1 + x2} is two
+            confounders, as it is with \code{data}, and so are the terms of
+            \code{parametric}. It was one, the sum of the two, so estimates
+            from such calls change; write \code{I(x1 + x2)} for the sum.
+      \item \code{predict} stops for a confounder, a term of
+            \code{parametric} or a \code{group.by} whose value in a row
+            depends on the other rows, as \code{I(x - mean(x))},
+            \code{rank(x)} and \code{cut(x, 4)} do, or that draws random
+            numbers, as \code{jitter(x)}: add it to \code{data} as a column
+            instead, or give \code{predict} the groups. It worked such a term
+            out from the new rows alone, so its values were wrong. The call is
+            fit as before, and warns where the trees are kept.
             \code{scale(x)} and \code{poly(x, 2)} are taken as before.
       \item A term that is computed, as \code{log(x)}, has backticks in the
             name of its coefficient in a model with a \code{parametric} part
@@ -545,17 +551,18 @@
             \code{cbind(x, x^2)} has, are all in the propensity score model.
             1.0-10 used only the first of each name there. The second is
             now \code{a.1} where the first is \code{a}.
-      \item A \code{subset} or \code{data} in \code{args.trt} or
-            \code{args.rsp} that gives the two models different rows is an
-            error. 1.0-10 could give an estimate with the scores of other rows.
+      \item A \code{subset} in \code{args.trt} or \code{args.rsp} that gives
+            the two models different rows is an error, and so is \code{data} in
+            either list. 1.0-10 could give an estimate with the scores of other
+            rows.
       \item An \code{estimand} or a \code{p.score} in \code{args.rsp}, which
             1.0-10 used, is named in a warning as not used: \code{estimand} is
             an argument of \code{bartc} itself, and propensity scores are given
             by \code{method.trt}.
       \item A \code{group.by} that reads the treatment, such as
-            \code{paste(z, g)}, is treated as such a term is: worked out at both
-            treatments, and left out of the propensity score model. 1.0-10 did
-            neither, and its effects could come out much too small.
+            \code{paste(z, g)}, is left out of the propensity score model.
+            1.0-10 gave that model the groups, which have the treatment in
+            them, and its effects could come out much too small.
       \item A \code{parametric} equation with missing responses fit, and
             \code{summary} then stopped with \dQuote{non-conformable
             arrays}; the rows are predicted at both treatments, as without a

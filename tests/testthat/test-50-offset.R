@@ -226,7 +226,7 @@ test_that("an offset that reads the treatment of other rows stops", {
   expect_equal(draws[[2L]], draws[[1L]])
 })
 
-test_that("an offset that needs both treatments among the rows has them in newdata", {
+test_that("an offset that goes by the other rows has both treatments in the fit, and predict asks for it", {
   effects <- function(offset, treatment = quote(z)) {
     fit <- offFit(bquote(
       bartc(
@@ -239,14 +239,15 @@ test_that("an offset that needs both treatments among the rows has them in newda
         keepTrees = TRUE
       )
     ))
-    ## the rows that were fit have the fit's own, those of one treatment as well
     own <- unname(extract(fit, "icate"))
+    ## one that goes by the other rows is asked for
     if (!identical(offset, quote(0.5 * z))) {
       expect_error(
-        predict(fit, offData[3L, ], type = "icate"),
-        "'offset.rsp' has no value for the rows of 'newdata': it reads all of the rows, and there is one; give newdata more rows, or the row twice if it reads only the treatment of the others, or give predict an 'offset'",
+        predict(fit, offData[1:10, ], type = "icate"),
+        "'offset.rsp' has no value for the rows of 'newdata'; give predict an 'offset'",
         fixed = TRUE
       )
+      return(own)
     }
     for (rows in list(1:10, which(offData$z == 1)[1:4], c(3L, 3L))) {
       expect_equal(
@@ -302,9 +303,9 @@ test_that("an offset that finds the treatment by a string is evaluated at both",
   call <- as
   call$offset.rsp <- quote(2 * get("z") + o)
   offSame(call, as)
-  expect_equal(
+  expect_error(
     predict(offFit(call), offData[1:5, ], type = "icate"),
-    predict(offFit(as), offData[1:5, ], type = "icate")
+    "'offset.rsp' has no value for the rows of 'newdata'"
   )
 })
 
@@ -794,7 +795,6 @@ test_that("an offset that says neither model, or both, stops before a fit", {
   y <- offData$y
   z <- offData$z
   o <- offData$o
-  own <- function(rhs) bartc(y, z, rhs)
   equation <- ~ x1 + offset(o)
   for (form in alist(
     bartc(y, z, x1, data = offData, offset = o),
@@ -812,7 +812,6 @@ test_that("an offset that says neither model, or both, stops before a fit", {
   )) {
     expect_error(offFit(form), twoWays, fixed = TRUE, info = deparse1(form))
   }
-  expect_error(own(z + offset(o)), twoWays, fixed = TRUE)
   for (name in c("off", "offset.rsp", "offset.test")) {
     given <- structure(list(quote(list), quote(o)), names = c("", name))
     call <- quote(bartc(y, z, x1, data = offData))

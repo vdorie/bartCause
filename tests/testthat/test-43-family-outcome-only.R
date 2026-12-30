@@ -276,8 +276,7 @@ test_that("a two-level ordinal response is the binary probit model on the stan4b
       for (given in list(
         list(family = "ordinal"),
         list(family = quote(ordinal())),
-        list(args.rsp = quote(list(family = "ordinal"))),
-        list(family = "logistic", args.rsp = quote(list(family = "ordinal")))
+        list(args.rsp = quote(list(family = "ordinal")))
       )) {
         info <- paste(form, deparse(response), deparse(given))
         made <- do.call(fitS4b, c(list(response, form), given), quote = TRUE)

@@ -158,7 +158,7 @@ test_that("a retired name and its successor together are refused, naming both", 
 })
 
 test_that("tree.prior is named as not used, as any argument bartc never had is", {
-  warned <- "arguments not used: 'tree.prior' (not an argument of dbarts::bart or dbartsControl)"
+  warned <- "arguments not used: 'tree.prior' (not an argument of dbarts::bart)"
   prior <- quote(cgm(2, 0.9))
   plain <- smallFit(method.trt = "none", seed = 1L)
   given <- fitAndWarn(method.trt = "none", seed = 1L, tree.prior = prior)
@@ -261,7 +261,7 @@ test_that("an argument no fit takes is named in one warning for the call, whiche
     expect_equal(length(warned), 1L, info = method.trt)
     expect_equal(
       warned,
-      "arguments not used: 'foo' (not an argument of dbarts::bart or dbartsControl)",
+      "arguments not used: 'foo' (not an argument of dbarts::bart)",
       info = method.trt
     )
   }
@@ -312,36 +312,16 @@ test_that("a retired name beside its successor in args.rsp or args.trt is overri
   )
 
   ## each set of retired names has its successor, in either direction
-  drop <- bartCause:::dropOverriddenSpellings
-  call <- quote(f(
-    a = 1,
-    power = 1,
-    base = 2,
-    split.probs = 3,
-    sigdf = 4,
-    sigquant = 5,
-    rngSeed = 6
-  ))
+  left <- function(listNames) {
+    given <- c("a", "power", "sigdf", "sigquant", "rngSeed")
+    names(bartCause:::overriddenSpellings(given, listNames, "args.rsp"))
+  }
+  expect_equal(left("family"), c("sigdf", "sigquant"))
+  expect_equal(left("seed"), "rngSeed")
+  expect_null(left("base"))
   expect_equal(
-    names(drop(call, "family")),
-    c("", "a", "power", "base", "split.probs", "rngSeed")
-  )
-  expect_equal(
-    names(drop(call, "seed")),
-    c("", "a", "power", "base", "split.probs", "sigdf", "sigquant")
-  )
-  expect_equal(names(drop(call, "base")), names(call))
-  expect_equal(
-    names(drop(quote(f(sigdf = 1, family = 2)), "sigquant")),
-    c("", "sigdf")
-  )
-  expect_equal(
-    names(drop(quote(f(sigdf = 1, family = 2)), "n.trees")),
-    c("", "sigdf", "family")
-  )
-  expect_equal(
-    attr(drop(quote(f(sigdf = 1, family = 2)), "family"), "overridden"),
-    c(sigdf = "the list gives 'family', which governs")
+    bartCause:::overriddenSpellings("family", "sigquant", "args.rsp"),
+    c(family = "args.rsp gives 'sigquant', which governs in the response fit")
   )
 })
 
@@ -384,7 +364,7 @@ test_that("rngSeed is the seed of the fit", {
 test_that("an argument that does not reach the sampler is named in one warning", {
   expect_warning(
     smallFit(method.trt = "none", foo = 1, bar = 2),
-    "arguments not used: 'foo', 'bar' \\(not an argument of dbarts::bart or dbartsControl\\)"
+    "arguments not used: 'foo', 'bar' \\(not an argument of dbarts::bart\\)"
   )
   expect_warning(
     smallFit(method.trt = "none", rngKind = "default"),
@@ -398,7 +378,7 @@ test_that("an argument that does not reach the sampler is named in one warning",
   ## the propensity model says the same of the arguments it is given
   expect_warning(
     smallFit(args.trt = quote(list(foo = 1))),
-    "'foo' \\(not an argument of dbarts::bart or dbartsControl\\)"
+    "'foo' \\(not an argument of dbarts::bart\\)"
   )
 
   ## a binary response has no residual scale to give a prior

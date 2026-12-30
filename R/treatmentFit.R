@@ -1,15 +1,7 @@
-## whether the glm propensity model is a mixed one, fit by lme4::glmer
-glmTreatmentUsesLmer <- function(matchedCall, use.ranef) {
-  (!is.null(matchedCall[["group.by"]]) && use.ranef) ||
-    (!is.null(matchedCall[["parametric"]]) &&
-      hasBarTerm(matchedCall[["parametric"]]))
-}
-
 ## the arguments a glm propensity model reads: its own fit function's, and those
 ## that say what the model is
-glmTreatmentArguments <- function(matchedCall, use.ranef) {
-  usesLmer <- glmTreatmentUsesLmer(matchedCall, use.ranef) &&
-    requireNamespace("lme4", quietly = TRUE)
+glmTreatmentArguments <- function(model) {
+  usesLmer <- isMixedModel(model) && requireNamespace("lme4", quietly = TRUE)
   fn <- if (usesLmer) lme4::glmer else stats::glm
   setdiff(c(names(formals(fn)), modelArguments), "...")
 }
@@ -27,34 +19,22 @@ bartTreatmentArguments <- function() {
   )
 }
 
-## The propensity model of bartc by 'method', "glm" or "bart", of 'call', which has
-## its arguments as expressions of 'env': the 'fit', each row's 'p.score' and, for
+## The propensity 'model' of bartc by 'method', "glm" or "bart", with the settings of
+## 'call', which are expressions of 'env': the 'fit', each row's 'p.score' and, for
 ## BART, their draws, 'samples'
-fitPropensity <- function(method, call, env, offset = NULL) {
-  if (method == "bart" && !is.null(call[["weights"]])) {
-    ## a probit has no weighted form; the weights carry the design into the
-    ## estimators of the treatment effect
-    call[["weights"]] <- NULL
-    message(
-      "propensity score model is fit unweighted: BART's probit has no weighted form"
-    )
-  }
-  model <- readModel(call, env, isOutcome = FALSE, offset = offset)
+fitPropensity <- function(method, model, call, env) {
   if (method == "bart" && isSemiparametric(model)) {
     model <- stan4bartModel(model)
   }
   fitModel <- if (method == "glm") fitPropensityGLM else fitPropensityBART
   result <- fitModel(model, call, env)
-  result$rows <- model$rows
-  if (!is.null(model$group)) {
-    result$groupName <- as.character(model$group)
-  }
+  result$model <- model
   result
 }
 
 fitPropensityGLM <- function(model, call, env) {
   fn <- quote(stats::glm)
-  if (glmTreatmentUsesLmer(call, model$isRandom)) {
+  if (isMixedModel(model)) {
     if (!requireNamespace("lme4", quietly = TRUE)) {
       stop(
         "random effect model for glm treatment requires lme4 package to be available"
@@ -402,8 +382,7 @@ fitPropensityBART <- function(model, call, env) {
     given <- withBartSettings(
       modelCall(model, quote(dbarts::bart)),
       call,
-      binary = TRUE,
-      names(formals(dbarts::bart))
+      binary = TRUE
     )
     ## bartc's '...' reaches the response and the propensity fits alike, and the
     ## response's sigdf and sigquant are not the propensity model's to report
@@ -432,7 +411,6 @@ fitPropensityBART <- function(model, call, env) {
   list(
     fit = fit,
     p.score = apply(samples, length(dim(samples)), mean),
-    samples = samples,
-    groupColumns = model$groupColumns
+    samples = samples
   )
 }

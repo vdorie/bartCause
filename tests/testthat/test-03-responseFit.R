@@ -297,7 +297,8 @@ test_that("varying intercept fit matches manual call", {
   expect_true(inherits(bartcFit$fit.rsp, "stan4bartFit"))
   expect_equal(
     bartcFit$fit.rsp$call$formula,
-    str2lang("y ~ bart(z + V1 + V2 + V3) + (1 | g)")
+    y ~ bart(z + (V1 + V2 + V3)) + (1 | g),
+    ignore_attr = TRUE
   )
 
   set.seed(22)

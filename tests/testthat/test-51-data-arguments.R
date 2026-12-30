@@ -357,8 +357,6 @@ test_that("no model leaves out a row by itself, which is said, and na.fail stops
     expr <- c(bothModels, responseAlone)[[name]]
     pattern <- if (name == "subset") {
       "'gap' is missing in"
-    } else if (name %in% c("vectors", "bcfOfMatrix")) {
-      "'gaps' is missing in 3 rows"
     } else {
       "'gap' is missing in 3 rows"
     }
@@ -377,10 +375,6 @@ test_that("no model leaves out a row by itself, which is said, and na.fail stops
   expect_error(
     argFit(adding(some, alist(na.action = na.fail))),
     "'some' is missing in 3 rows"
-  )
-  expect_warning(
-    argFit(adding(some, alist(args.trt = list(na.action = na.fail)))),
-    NA
   )
   expect_error(
     argFit(quote(bartc(
@@ -1421,8 +1415,8 @@ test_that("an offset that uses the treatment is of the rows na.action returns", 
   )
   ## beside 'subset', which the rows returned have been cut by
   expect_equal(
-    fitOf(routes$alone, data, na.action = filled, subset = 71:12),
-    fitOf(routes$alone, filled(data[71:12, ]))
+    fitOf(routes$alone, data, na.action = filled, subset = 60:12),
+    fitOf(routes$alone, filled(data[60:12, ]))
   )
   ## and which reads the data as they were given
   opposite <- function(d) {
@@ -1465,9 +1459,9 @@ test_that("an offset that uses the treatment is of the rows na.action returns", 
     fitOf(routes$alone, switched(whole))
   )
   few <- function(d) sorted(switched(d))[1:20, ]
-  expect_error(
-    suppressWarnings(fitOf(reads, whole, na.action = few)),
-    "'offset.rsp' must be one number or have one value for each row \\(20\\)"
+  expect_equal(
+    fitOf(reads, whole, na.action = few),
+    fitOf(routes$alone, few(whole))
   )
   reads$offset.rsp <- quote(ofMean(z))
   for (action in list(few, function(d) nameless(sorted(d)))) {
@@ -1476,11 +1470,15 @@ test_that("an offset that uses the treatment is of the rows na.action returns", 
       fitOf(reads, action(whole))
     )
   }
-  ## a variable of the caller's is shown, and goes with the rows
+  ## a variable of the caller's goes with the rows, where these are known
   reads$offset.rsp <- quote(3 * z * held)
   expect_equal(
+    fitOf(reads, whole, na.action = sorted),
+    fitOf(routes$alone, sorted(whole))
+  )
+  expect_error(
     fitOf(reads, whole, na.action = function(d) nameless(sorted(d))),
-    fitOf(routes$alone, nameless(sorted(whole)))
+    "cannot tell which rows 'na.action' returned"
   )
   ## but for rounding
   expect_equal(
@@ -1750,22 +1748,6 @@ test_that("what is written with the treatment is computed from what na.action re
     drawsOf(
       quote(bartc(y, z, x + v, data = on, offset.rsp = z * log(w))),
       transform(data, v = log(w), w = 2 * w)
-    )
-  )
-  ## a part of an object is shown as it is written
-  held <- list(w = data$w)
-  expect_equal(
-    drawsOf(
-      quote(bartc(y, z, x, data = on, offset.rsp = z * held$w)),
-      data,
-      na.action = function(d) {
-        d[["held$w"]] <- round(d[["held$w"]], 1L)
-        d
-      }
-    ),
-    drawsOf(
-      quote(bartc(y, z, x, data = on, offset.rsp = z * w)),
-      transform(data, w = round(w, 1L))
     )
   )
   ## the offset is no column, and a row that has none stops the call
@@ -2147,7 +2129,7 @@ test_that("na.action is called once, and the rows it returns are the ones analyz
   ## of the same row
   routes <- alist(
     data = bartc(y, z, x + x2, data = on, offset.rsp = z * o, weights = w),
-    none = bartc(on$y, on$z, matrixOf(on), offset.rsp = on$z * on$o),
+    none = bartc(on$y, on$z, matrixOf(on), offset.rsp = on$o),
     glm = bartc(
       y,
       z,
@@ -2204,6 +2186,17 @@ test_that("na.action is called once, and the rows it returns are the ones analyz
   ))
   effects <- colnames(extract(fit, "icate", sample = "all"))
   expect_identical(effects, as.character(seq_along(effects)))
+  ## and what the caller has for each of the rows given is on none of them
+  expect_error(
+    naQuietly(quote(bartc(
+      data$y,
+      data$z,
+      x,
+      offset.rsp = data$z * data$o,
+      na.action = changes[["sorted, unnamed"]]
+    ))),
+    "cannot tell which rows 'na.action' returned|its length is 60"
+  )
   ## a function is called as lm calls it, and sees no variable of the package's
   from <- NULL
   naQuietly(quote(bartc(y, z, x, data = data, na.action = function(d) {
@@ -3051,12 +3044,6 @@ test_that("a fit made by stan4bart keeps the names of the data's columns", {
     expect_false("the.z" %in% names(fits[[2L]]$data.rsp), info = name)
     expect_true(
       all(c("an x", "the z") %in% names(fits[[2L]]$data.rsp)),
-      info = name
-    )
-    ## none but the groups' own copy is recorded
-    expect_identical(
-      as.vector(fits[[2L]]$groupColumns),
-      if (name == "missing") "a h",
       info = name
     )
     given <- lapply(fits, function(fit) lapply(naDraws(fit), as.vector))

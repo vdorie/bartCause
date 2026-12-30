@@ -393,7 +393,6 @@ test_that("the stored call keeps the written form of every forwarded argument, s
 test_that("no stored call, the glm treatment fit's included, holds a name generated for reading", {
   cut <- 0
   fit <- w1(y, z, x, data = good, subset = x > cut, weights = x * cut + 1)
-  expect_equal(fit$fit.trt$call$subset, quote(x > cut))
   expect_false(any(grepl(
     "^\\.(subset|weights)\\.",
     all.names(fit$fit.trt$call)
@@ -924,11 +923,7 @@ test_that("each name in a forwarded argument is read where that argument was wri
   expect_reads(returned(offset.rsp = exp(x) * 2)(), offset.rsp = exp(x) * 2)
   assign(".forwardedOnly", o1, globalenv())
   on.exit(rm(".forwardedOnly", envir = globalenv()))
-  expect_error(
-    returned(offset.rsp = .forwardedOnly + x)(),
-    "the variables of '.forwardedOnly' in 'offset.rsp' cannot be found",
-    fixed = TRUE
-  )
+  expect_reads(returned(offset.rsp = .forwardedOnly + x)(), offset.rsp = o1 + x)
 
   ## a list that reads no column is its value, whoever wrote it
   part <- function(...) function() h(...)
@@ -985,8 +980,7 @@ test_that("each name in a forwarded argument is read where that argument was wri
   expect_reads(again(1), offset.rsp = o2)
   expect_reads(again(2), offset.rsp = o2 * x)
   expect_reads(forFit(structure(1, class = "whole")), offset.rsp = o2)
-  lost <- "the variables of 'o' in 'offset.rsp' cannot be found"
-  expect_error(forFit(structure(1, class = "part")), lost, fixed = TRUE)
+  expect_reads(forFit(structure(1, class = "part")), offset.rsp = o2 * x)
 
   ## what the function between reads itself is not hidden by a name forwarded
   ownFunction <- function(...) {

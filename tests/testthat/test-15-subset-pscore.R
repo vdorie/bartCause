@@ -494,13 +494,15 @@ test_that("propensity scores for other rows than the response model's stop", {
     "both need the same rows"
   )
   expect_error(fit(args.rsp = list(subset = first)), "both need the same rows")
-  expect_error(
-    fit(method.trt = runif(n), args.rsp = list(subset = first)),
-    "both need the same rows"
+  ## scores that are given are of the rows of the data
+  given <- runif(n)
+  expect_equal(
+    fit(method.trt = given, args.rsp = list(subset = first))$est,
+    fit(method.trt = given, subset = first)$est
   )
   expect_error(
     fit(args.trt = list(data = frame[1:40, ])),
-    "for other rows (40) than the response model (60)",
+    "'data' cannot be given in 'args.trt'",
     fixed = TRUE
   )
   ## as many rows, of other people
