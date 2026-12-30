@@ -1193,6 +1193,18 @@ bartc <- function(
     result[["groupColumns"]] <- groupColumns[!duplicated(names(groupColumns))]
   }
 
+  ## sate, ite and the propensity weighted estimates read the response of rows
+  ## of weight 0 too
+  if (
+    responseIsBinary(result) &&
+      !all(observedResponse(result) %in% c(0, 1, NA, NaN))
+  ) {
+    stop(
+      "the response of a binary fit must be 0 or 1 in every row, also where the weight is 0; give any other row a 0 or a 1, or leave it out with 'subset'",
+      call. = FALSE
+    )
+  }
+
   ## a row out of a continuous response fit has no noise scale for its
   ## counterfactual, and one out of a hurdle fit no predicted outcomes, so
   ## it cannot be in an average; with a family given, the fit says which it is

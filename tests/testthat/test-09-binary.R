@@ -122,3 +122,45 @@ test_that("extract and predict draw {0,1} posterior predictive samples for binar
   manual <- array(rbinom(length(mu), 1L, mu), dim(mu), dimnames = dimnames(mu))
   expect_equal(y.pred, manual)
 })
+
+test_that("a binary response other than 0 or 1 is refused, at weight 0 too", {
+  set.seed(1)
+  n <- 40L
+  d <- data.frame(x = rnorm(n), z = rep(c(0, 1), n / 2L))
+  d$y <- rep(c(0, 0, 1, 1), n / 4L)
+  d$w <- rep(c(0, 1, 1, 1, 1), n / 5L)
+  d$y[d$w == 0] <- 999
+  fit <- function(...) {
+    bartc(
+      y,
+      z,
+      x,
+      data = d,
+      method.trt = "glm",
+      weights.rsp = w,
+      n.samples = 5L,
+      n.burn = 3L,
+      n.chains = 1L,
+      n.threads = 1L,
+      n.trees = 5L,
+      verbose = FALSE,
+      ...
+    )
+  }
+  refusal <- "must be 0 or 1 in every row, also where the weight is 0"
+
+  methods <- c("bart", "p.weight", "tmle")
+  for (method in methods) {
+    expect_error(
+      fit(method.rsp = method, args.rsp = list(family = "probit")),
+      refusal
+    )
+  }
+
+  ## with no family named, the fit is binary where the rows of 999 weigh 0 in
+  ## the average too
+  skip_if_not_installed("tmle")
+  for (method in methods) {
+    expect_error(fit(method.rsp = method, weights = w), refusal)
+  }
+})
