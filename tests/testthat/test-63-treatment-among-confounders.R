@@ -595,7 +595,8 @@ test_that("a power of one variable is that variable, as in lm", {
 
 test_that("groups that read the treatment as data$z are not in the scores", {
   d <- amongData
-  for (use.ranef in c(TRUE, FALSE)) {
+  hasStan4bart <- requireNamespace("stan4bart", quietly = TRUE)
+  for (use.ranef in c(if (hasStan4bart) TRUE, FALSE)) {
     fits <- lapply(alist(paste(d$z, g), paste(z, g)), function(groups) {
       expect_message(
         fit <- amongFit(bquote(bartc(
@@ -629,6 +630,7 @@ test_that("groups that read the treatment as data$z are not in the scores", {
       expect_equal(scores[[1L]], fits[[2L]][[1L]])
     }
   }
+  skip_if_not_installed("stan4bart", "0.0-14")
   fits <- lapply(alist(paste(d$z, g), paste(z, g)), function(groups) {
     call <- bquote(bartc(y, z, x1, data = d, group.by = .(groups)))
     suppressMessages(amongFit(call))

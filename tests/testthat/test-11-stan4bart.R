@@ -272,6 +272,7 @@ test_that("dbarts sampling arguments reach stan4bart", {
 })
 
 test_that("stan4bart runs as many chains at once as n.threads allows, and is handed no seed", {
+  skip_if_not_installed("stan4bart", "0.0-14")
   mapArgs <- function(...) {
     bartCause:::addStan4BartSamplingArguments(
       quote(stan4bart::stan4bart(y ~ bart(x))),

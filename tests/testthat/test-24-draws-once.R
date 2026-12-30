@@ -309,6 +309,7 @@ test_that("a propensity matrix that was given is held, as no fit has it", {
 })
 
 test_that("a stan4bart fit's draws are laid out as bartc laid them out", {
+  skip_if_not_installed("stan4bart", "0.0-14")
   ## the sampler's draws are observations by samples by chains, and combined
   ## observations by (samples * chains)
   fake <- structure(list(), class = "stan4bartFit")

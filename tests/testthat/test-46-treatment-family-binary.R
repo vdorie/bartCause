@@ -177,6 +177,7 @@ test_that("the glmer propensity model refuses a family that is not binomial and 
     binaryHint,
     fixed = TRUE
   )
+  skip_if_not_installed("stan4bart", "0.0-14")
   grouped <- suppressMessages(fit(
     method.trt = "glm",
     group.by = quote(g),

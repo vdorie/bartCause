@@ -599,13 +599,14 @@ test_that("a part of the caller's data that the treatment is computed from is kn
     quote(bartc(d$y, d$trt == 1, d$x1, offset.rsp = 0.5 * d$trt)),
     quote(bartc(y, trt == 1, x1, offset.rsp = 0.5 * trt))
   )
-  same(
-    quote(bartc(d$y, d$trt == 1, d$x1, group.by = paste(d$trt, d$clinic))),
-    quote(bartc(y, trt == 1, x1, group.by = paste(trt, g)))
-  )
   said <- same(
     quote(bartc(d$y, d$dose > 4, d$x1 + d$dose)),
     quote(bartc(y, dose > 4, x1 + dose))
   )
   expect_match(said, "leaves out 'd$dose', since", fixed = TRUE)
+  skip_if_not_installed("stan4bart", "0.0-14")
+  same(
+    quote(bartc(d$y, d$trt == 1, d$x1, group.by = paste(d$trt, d$clinic))),
+    quote(bartc(y, trt == 1, x1, group.by = paste(trt, g)))
+  )
 })
