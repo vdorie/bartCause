@@ -33,6 +33,7 @@ propensityTerms <- function(rows) {
       }
       e <- of[[1L]]$expr
     }
+    e <- withPartsNamed(e, rows)
     union(all.vars(withoutElements(e)), columnsMadeOf(e, rows$table, rows$env))
   }
   ## a term that is taken out of a sum, as after a '.', is not read
@@ -75,14 +76,18 @@ propensityTerms <- function(rows) {
   has <- lapply(c(kept, if (!is.null(group)) as.name(group)), readBy)
   ## a column that only the treatment's own expression names was no confounder
   named <- lapply(given, function(of) {
-    all.vars(withTreatmentNamed(of$written, rows))
+    all.vars(withPartsNamed(withTreatmentNamed(of$written, rows), rows))
   })
+  madeOf <- if (isAnswer) intersect(rows$treatmentFrom, unlist(named))
+  asWritten <- vapply(rows$treatmentParts, deparse1, "")
+  isPart <- madeOf %in% names(asWritten)
+  madeOf[isPart] <- asWritten[madeOf[isPart]]
   list(
     confounders = kept$confounders,
     parametric = kept$parametric,
     group = group,
     lost = setdiff(read, c(ofTreatment, unlist(has))),
-    madeOf = if (isAnswer) intersect(rows$treatmentFrom, unlist(named))
+    madeOf = madeOf
   )
 }
 

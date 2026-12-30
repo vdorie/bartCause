@@ -536,3 +536,50 @@ test_that("a variable of the caller's stops where 'na.action' does not tell its 
   expr$na.action <- quote(lost)
   expect_error(fitTo(expr), "cannot tell which rows 'na.action' returned")
 })
+
+test_that("a part of the caller's data that the treatment is computed from is known", {
+  d <- rowsOf
+  d$trt <- d$z
+  d$dose <- ifelse(d$z == 1, 5, 1) + abs(d$x2)
+  m <- cbind(a = d$x1, t = d$z)
+  y <- d$y
+  x1 <- d$x1
+  x2 <- d$x2
+  trt <- d$z
+  dose <- d$dose
+  g <- d$clinic
+  same <- function(expr, byHand) {
+    said <- character()
+    fit <- withCallingHandlers(fitTo(expr), message = function(m) {
+      said <<- c(said, conditionMessage(m))
+      invokeRestart("muffleMessage")
+    })
+    byHand <- suppressMessages(fitTo(byHand))
+    expect_equal(drawsTo(fit), drawsTo(byHand), info = deparse1(expr))
+    expect_equal(fit$p.score, byHand$p.score, info = deparse1(expr))
+    paste(said, collapse = "")
+  }
+  plain <- quote(bartc(y, trt, x1 + I(trt * x1)))
+  for (expr in alist(
+    bartc(d$y, d$trt == 1, d$x1 + I(d$trt * d$x1)),
+    bartc(d$y, d[["trt"]] > 0, d$x1 + I(d[["trt"]] * d$x1)),
+    bartc(d$y, m[, "t"] == 1, m[, "a"] + I(m[, "t"] * m[, "a"])),
+    bartc(d$y, with(d, trt), d$x1 + I(d$trt * d$x1)),
+    bartc(d$y, with(d, trt == 1), d$x1 + I(d$trt * d$x1))
+  )) {
+    same(expr, plain)
+  }
+  same(
+    quote(bartc(d$y, d$trt == 1, d$x1, offset.rsp = 0.5 * d$trt)),
+    quote(bartc(y, trt == 1, x1, offset.rsp = 0.5 * trt))
+  )
+  same(
+    quote(bartc(d$y, d$trt == 1, d$x1, group.by = paste(d$trt, d$clinic))),
+    quote(bartc(y, trt == 1, x1, group.by = paste(trt, g)))
+  )
+  said <- same(
+    quote(bartc(d$y, d$dose > 4, d$x1 + d$dose)),
+    quote(bartc(y, dose > 4, x1 + dose))
+  )
+  expect_match(said, "leaves out 'd$dose', since", fixed = TRUE)
+})

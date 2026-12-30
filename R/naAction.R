@@ -477,7 +477,7 @@ variablesShown <- function(rows, isWhole) {
       if (is.symbol(e)) {
         showColumns(as.character(e), as = c(of$label, text)[1L])
       } else if (readsTreatment(e)) {
-        showColumns(all.vars(withoutElements(e)))
+        showColumns(all.vars(withoutElements(withPartsNamed(e, rows))))
       } else {
         value <- valueIfAny(eval(e, visibleIn(rows, of$env), of$env))
         if (NROW(value) == rows$n) {
@@ -492,7 +492,7 @@ variablesShown <- function(rows, isWhole) {
     expr <- rows$written[[argument]]$expr
     value <- rows$values[[argument]]
     if (startsWith(argument, "offset.rsp") && readsTreatment(expr)) {
-      showColumns(all.vars(withoutElements(expr)))
+      showColumns(all.vars(withoutElements(withPartsNamed(expr, rows))))
       next
     }
     isParts <- is.list(value) && !is.data.frame(value)

@@ -21,6 +21,9 @@
 ## - sets: the values under control and treatment of each variable that changes with
 ##   the treatment, by name: the treatment, and z where it is z == 1; 'hiddenSets',
 ##   those of a name that another column has
+## - treatmentNames: the variables that the treatment is computed from, and
+##   'treatmentParts', those of them that are a part of another, as d$z is, by the
+##   names of their columns
 ## - equations: the confounders and the parametric part, as readEquation has them
 ## - groups: what each column of groups was written as (withGroup), and 'groupOf',
 ##   the column of each model and whether it 'isFixed'
@@ -263,6 +266,7 @@ readRows <- function(
   }
   rows$written$treatment$expr <- treatment
   rows$treatmentNames <- namesOfTreatment(treatment, rows)
+  rows <- withTreatmentParts(rows)
   rows <- withEquations(rows)
   rows <- withValues(rows, z)
   if (identical(action, stats::na.fail)) {
@@ -931,7 +935,8 @@ withTreatment <- function(rows) {
   }
   ## z in z == 1 has one value in each arm too, and is known by it
   for (other in rows$treatmentNames) {
-    x <- if (other %in% rows$given) rows$table[[other]] else get(other, env)
+    isOfTable <- other %in% c(rows$given, names(rows$treatmentParts))
+    x <- if (isOfTable) rows$table[[other]] else get(other, env)
     ## a column of the confounders can have its name and be no such variable
     isOther <- other %in%
       names(rows$table) &&
@@ -946,7 +951,11 @@ withTreatment <- function(rows) {
     } else if (isOne) {
       rows$sets[[other]] <- both
       rows$table[[other]] <- x
-    } else if (!isOther && length(unique(stats::na.omit(x[rows$kept]))) > 1L) {
+    } else if (
+      !isOther &&
+        (isOfTable || other %in% all.vars(withoutElements(expr))) &&
+        length(unique(stats::na.omit(x[rows$kept]))) > 1L
+    ) {
       rows$treatmentFrom <- c(rows$treatmentFrom, other)
     }
   }
@@ -1017,6 +1026,46 @@ namesOfTreatment <- function(expr, rows) {
   Filter(isOne, union(all.vars(expr), columnsMadeOf(expr, rows$table, env)))
 }
 
+## 'rows' with a column, of a name of its own, for each part of the caller's data that
+## the treatment is computed from, as the d$z of d$z == 1, by which the terms that
+## have it are known
+withTreatmentParts <- function(rows) {
+  env <- rows$written$treatment$env
+  partsOf <- function(e) {
+    if (is.call(e) && !isPart(e)) {
+      inside <- givenArguments(e)
+      if (identical(e[[1L]], quote(with)) && length(inside) == 2L) {
+        names <- lapply(all.vars(inside[[2L]]), as.name)
+        inside <- lapply(names, function(name) call("$", inside[[1L]], name))
+      }
+      return(do.call(c, lapply(inside, partsOf)))
+    }
+    value <- if (is.call(e)) valueIfAny(eval(e, rows$table, env))
+    isOne <- is.atomic(value) && is.null(dim(value)) && length(value) == rows$n
+    isOwn <- length(columnsMadeOf(e, rows$table, env)) > 0L
+    if (isOne && !isOwn) list(e)
+  }
+  expr <- rows$written$treatment$expr
+  for (part in if (!isPart(expr)) unique(partsOf(expr))) {
+    written <- lapply(rows$written, function(of) all.vars(of$expr))
+    name <- make.names(deparse1(part))
+    name <- freeName(name, c(names(rows$table), unlist(written)))
+    rows$table[[name]] <- eval(part, rows$table, env)
+    rows$treatmentParts[[name]] <- part
+    rows$treatmentNames <- c(rows$treatmentNames, name)
+  }
+  rows
+}
+
+## 'e' with the columns of the parts that the treatment is computed from, or of
+## the 'columns' among them
+withPartsNamed <- function(e, rows, columns = names(rows$treatmentParts)) {
+  for (name in columns) {
+    e <- swapTerm(e, rows$treatmentParts[[name]], as.name(name))
+  }
+  e
+}
+
 ## Whether 'e' has a name of the treatment of 'rows' in it, or of what that is
 ## computed from, by which it can read it: of a variable, or as a string, as
 ## get("z") has it
@@ -1027,7 +1076,8 @@ mayReadTreatment <- function(e, rows) {
 
 ## Whether 'e' has the treatment in it as that was written, as d$z
 hasTreatment <- function(e, rows) {
-  !identical(swapTerm(e, rows$written$treatment$expr, quote(.)), e)
+  named <- withPartsNamed(e, rows)
+  !identical(swapTerm(named, rows$written$treatment$expr, quote(.)), e)
 }
 
 stringsIn <- function(e) {
@@ -1056,13 +1106,16 @@ swapTerm <- function(e, from, to) {
 }
 
 ## 'e' with the column of the treatment where that is an expression that 'e' has
-## in it, as (dose > 5) * x does
+## in it, as (dose > 5) * x does, and of each part of it that changes with it
 withTreatmentNamed <- function(e, rows) {
   if (is.call(rows$z$expr)) {
-    swapTerm(e, rows$z$expr, as.name(rows$treatment))
-  } else {
-    e
+    e <- swapTerm(e, rows$z$expr, as.name(rows$treatment))
   }
+  withPartsNamed(
+    e,
+    rows,
+    intersect(names(rows$treatmentParts), names(rows$sets))
+  )
 }
 
 ## The groups
