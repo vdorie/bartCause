@@ -399,6 +399,76 @@ test_that("the rows that a treatment is taken from are no part of it", {
   )
 })
 
+test_that("columns made from another table's treatment stop", {
+  d <- amongData
+  for (confounders in alist(
+    model.matrix(~ x1 * z, d)[, -1],
+    with(d, cbind(x1, zx = z * x1))[, 1:2],
+    transform(d, zx = z * x1)[c("x1", "zx")],
+    within(d, zx <- z * x1)[c("x1", "zx")]
+  )) {
+    expect_error(
+      amongFit(bquote(bartc(y, z, .(confounders), data = d))),
+      "has 'z' in it but is the same at both treatments"
+    )
+  }
+  expect_equal(
+    givenOf(amongFit(quote(bartc(
+      y,
+      z,
+      subset(d, select = -c(y, z)),
+      data = d
+    )))),
+    givenOf(amongFit(quote(bartc(y, z, . - y, data = d))))
+  )
+})
+
+test_that("a matrix with a column without a name is without the treatment", {
+  y <- amongData$y
+  z <- amongData$z
+  x1 <- amongData$x1
+  x2 <- amongData$x2
+  expect_left_out(
+    quote(bartc(y, z, cbind(x1, z, x2^2))),
+    leftOut("'z'"),
+    quote(bartc(y, z, cbind(x1, x2^2)))
+  )
+})
+
+test_that("a power of one variable is that variable, as in lm", {
+  expect_equal(
+    givenOf(amongFit(quote(bartc(y, z, x1 + x1^2 + x2^2, data = amongData)))),
+    givenOf(amongFit(quote(bartc(y, z, x1 + x2, data = amongData))))
+  )
+})
+
+test_that("groups that read the treatment as data$z are not in the scores", {
+  d <- amongData
+  for (use.ranef in c(TRUE, FALSE)) {
+    fits <- lapply(alist(paste(d$z, g), paste(z, g)), function(groups) {
+      expect_message(
+        fit <- amongFit(bquote(bartc(
+          y,
+          z,
+          x1,
+          data = d,
+          group.by = .(groups),
+          use.ranef = .(use.ranef)
+        ))),
+        "does not have 'g'"
+      )
+      fit
+    })
+    expect_equal(fits[[1L]]$p.score, fits[[2L]]$p.score)
+  }
+  ## as a column made beforehand is, where each clinic lies in one arm
+  d$clinic <- paste(d$z, d$g)
+  expect_silent(
+    fit <- amongFit(quote(bartc(y, z, x1, data = d, group.by = clinic)))
+  )
+  expect_false(isTRUE(all.equal(fit$p.score, fits[[1L]]$p.score)))
+})
+
 test_that("groups in the confounders and groups that are the treatment stop", {
   d <- amongData
   expect_error(

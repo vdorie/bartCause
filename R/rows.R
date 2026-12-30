@@ -645,7 +645,7 @@ readEquation <- function(written, argument, rows, isList) {
 refuseInteraction <- function(expr) {
   if (is.call(expr) && deparse1(expr[[1L]]) %in% c("+", "-", "(")) {
     lapply(as.list(expr)[-1L], refuseInteraction)
-  } else if (isFormulaOperator(expr)) {
+  } else if (any(vapply(expandedTerms(expr), isFormulaOperator, NA))) {
     stop(
       variableLabel(expr, "confounders"),
       " is an interaction, as in lm, and 'confounders' cannot have one: trees ",
@@ -1263,7 +1263,7 @@ withoutAnswers <- function(rows, argument) {
     rows$leftOut <<- union(rows$leftOut, said)
     if (any(isLeft)) {
       names <- colnames(value)
-      isNamed <- !is.null(names) && !anyNA(names) && !anyDuplicated(names)
+      isNamed <- length(setdiff(names, c(NA, ""))) == ncol(value)
       left <- if (isNamed) names[isLeft] else -which(!isLeft)
       call("[", e, quote(expr = ), left, drop = FALSE)
     }
@@ -1307,7 +1307,7 @@ withGroup <- function(rows, written, value, name) {
   }
   seed <- .GlobalEnv[[".Random.seed"]]
   of$reads <- is.language(expr) &&
-    readsTreatment(expr, rows) ||
+    any(names(rows$sets) %in% all.vars(inColumns(expr, rows))) ||
     is.call(expr) && atBoth(expr, value, rows, given, written$env, seed)$changes
   rows$groups[[added$name]] <- of
   list(rows = rows, name = added$name)
@@ -1499,10 +1499,19 @@ readVariable <- function(e, rows, given, env, role) {
   label <- if (is.call(e)) paste0("'", text, "'")
   at <- atBoth(kept, value, rows, given, env, seed, label)
   reads <- is.call(e) && at$changes
+  ## a column can be the same where what it is taken from is not, as the first of
+  ## cbind(x, z * x); subset() only has the names of columns and rows
+  whole <- if (isPart(now) && is.call(now[[2L]])) now
+  while (isPart(whole) || is.call(whole) && whole[[1L]] == "subset") {
+    whole <- whole[[2L]]
+  }
   if (reads) {
     refuseNoValue(text, value, at$other, rows, role)
-  } else if (is.call(e) && !(isPart(e) && is.call(e[[2L]]))) {
-    ## a part of what is computed, as the first column of cbind(x, z * x), can be
+  } else if (
+    is.call(e) &&
+      !is.symbol(whole) &&
+      !atBoth(whole, NULL, rows, given, env, seed)$changes
+  ) {
     dbartsInternal("refuseSameAtBoth")(
       e,
       text,
