@@ -541,6 +541,10 @@
             treatment, such as \code{I(z * x1)}. 1.0-10 gave the treatment's
             model that term, which has the treatment in it, so a BART model's
             scores came out near 0 and 1.
+      \item Confounders given as a matrix with two columns of one name, as
+            \code{cbind(x, x^2)} has, are all in the propensity score model.
+            1.0-10 used only the first of each name there. The second is
+            now \code{a.1} where the first is \code{a}.
       \item A \code{group.by} that reads the treatment, such as
             \code{paste(z, g)}, is treated as such a term is: worked out at both
             treatments, and left out of the propensity score model. 1.0-10 did

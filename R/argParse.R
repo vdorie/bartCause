@@ -189,18 +189,20 @@ listAsDataFrame <- function(data, n) {
 }
 
 ## Rows as a data frame, given as one, as a matrix, as a list of columns or, for
-## one row, as a vector
+## one row, as a vector. Columns of one name are named as columnLabels names a fit's.
 rowsAsFrame <- function(rows) {
   if (isListOfColumns(rows)) {
     rows <- listAsDataFrame(rows, max(vapply(rows, NROW, 0L)))$data
   }
-  as.data.frame(
+  rows <- as.data.frame(
     if (is.null(dim(rows)) && length(rows) > 0L) {
       matrix(rows, ncol = length(rows))
     } else {
       rows
     }
   )
+  names(rows) <- make.unique(names(rows))
+  rows
 }
 
 isListOfColumns <- function(data) {
@@ -1407,7 +1409,8 @@ checkGroupByLength <- function(group.by, n, data = NULL) {
 
 ## The names of the columns of 'x', a vector or a matrix given without data: V1, V2
 ## and so on for those without one, as as.data.frame has them. cbind(x1, x1^2) names
-## only the first of its two.
+## only the first of its two. The model's formula has them by these names, so no two
+## are the same: cbind(X, X^2) has a, b, a.1 and b.1.
 columnLabels <- function(x, suffix = "") {
   labels <- colnames(x)
   if (is.null(labels)) {
@@ -1420,7 +1423,7 @@ columnLabels <- function(x, suffix = "") {
     }
     labels[i] <- label
   }
-  labels
+  make.unique(labels)
 }
 
 ## The name of the treatment's column in a fit of vectors by themselves. One

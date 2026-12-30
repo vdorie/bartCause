@@ -140,3 +140,49 @@ test_that("a vector given through a wrapper fits, is stored as written with data
     extract(inFn(d$y, d$z, xm, d$x2, direct), "cate")
   )
 })
+
+test_that("columns that share a name are each a predictor of both models", {
+  d <- mkVec()
+  y <- d$y
+  z <- d$z
+  same <- cbind(a = d$x, a = d$x2)
+  distinct <- cbind(a = d$x, b = d$x2)
+  fitTo <- function(x, ...) {
+    bartc(
+      y,
+      z,
+      x,
+      n.samples = 12L,
+      n.burn = 8L,
+      n.trees = 8L,
+      n.chains = 1L,
+      n.threads = 1L,
+      seed = 3L,
+      verbose = FALSE,
+      ...
+    )
+  }
+  for (method.rsp in c("bart", "bcf")) {
+    for (method.trt in c("bart", "glm")) {
+      label <- paste(method.rsp, method.trt)
+      fit <- fitTo(same, method.rsp = method.rsp, method.trt = method.trt)
+      ref <- fitTo(distinct, method.rsp = method.rsp, method.trt = method.trt)
+      expect_equal(unname(fit$p.score), unname(ref$p.score), label = label)
+      expect_equal(extract(fit, "cate"), extract(ref, "cate"), label = label)
+    }
+  }
+  fit <- fitTo(same, keepTrees = TRUE)
+  expect_equal(colnames(fit$data.rsp@x), c("z", "a", "a.1", "ps"))
+  ref <- fitTo(distinct, keepTrees = TRUE)
+  expect_equal(
+    predict(fit, same, type = "mu.1"),
+    predict(ref, distinct, type = "mu.1")
+  )
+
+  skip_if_not_installed("stan4bart")
+  g <- rep_len(1:5, length(y))
+  fit <- suppressWarnings(fitTo(same, group.by = g))
+  ref <- suppressWarnings(fitTo(distinct, group.by = g))
+  expect_equal(fit$p.score, ref$p.score)
+  expect_equal(extract(fit, "cate"), extract(ref, "cate"))
+})
