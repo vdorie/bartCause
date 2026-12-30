@@ -62,7 +62,7 @@ test_that("bcf fit matches manual call", {
     data.frame(y = y, z = z, V1 = x[, 1], V2 = x[, 2], V3 = x[, 3])
   )
   data <- dbarts::dbartsData(
-    y ~ z + V1 + V2 + V3,
+    y ~ V1 + V2 + V3 + z,
     data = df,
     subset = seq_len(n),
     keep.data = FALSE
@@ -104,11 +104,13 @@ test_that("bcf fit matches manual call", {
   burn <- sampler$run(0L, 3L, updateState = FALSE)
   samples <- sampler$run(0L, 13L, updateState = FALSE)
 
-  expect_identical(bcfFit$fit.rsp$forests$mu, t(samples$forestFits[, 1L, ]))
-  expect_identical(bcfFit$fit.rsp$forests$tau, t(samples$forestFits[, 2L, ]))
-  expect_identical(bcfFit$mu.hat.obs, t(samples$train))
-  expect_identical(bcfFit$fit.rsp$sigma, matrix(samples$sigma, nrow = 1L))
-  expect_identical(bcfFit$fit.rsp$first.sigma, matrix(burn$sigma, nrow = 1L))
+  ## equal and not identical, since sums can round differently where the
+  ## columns lie elsewhere in memory
+  expect_equal(bcfFit$fit.rsp$forests$mu, t(samples$forestFits[, 1L, ]))
+  expect_equal(bcfFit$fit.rsp$forests$tau, t(samples$forestFits[, 2L, ]))
+  expect_equal(bcfFit$mu.hat.obs, t(samples$train))
+  expect_equal(bcfFit$fit.rsp$sigma, matrix(samples$sigma, nrow = 1L))
+  expect_equal(bcfFit$fit.rsp$first.sigma, matrix(burn$sigma, nrow = 1L))
   expect_equal(bcfFit$name.trt, "z")
   expect_equal(as.vector(bcfFit$trt), testData$z)
   expect_equal(bcfFit$missingRows, rep_len(FALSE, n))
