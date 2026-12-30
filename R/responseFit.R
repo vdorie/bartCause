@@ -87,6 +87,7 @@ fitOutcome <- function(
   call,
   env,
   p.score = NULL,
+  rows.trt = NULL,
   offset = NULL,
   columns.other = NULL
 ) {
@@ -96,6 +97,7 @@ fitOutcome <- function(
     isOutcome = TRUE,
     offset = offset,
     p.score = p.score,
+    rows.trt = rows.trt,
     columns.other = columns.other
   )
   fitModel <- if (method == "bcf") {

@@ -45,6 +45,7 @@ fitPropensity <- function(method, call, env, offset = NULL) {
   }
   fitModel <- if (method == "glm") fitPropensityGLM else fitPropensityBART
   result <- fitModel(model, call, env)
+  result$rows <- model$rows
   if (!is.null(model$group)) {
     result$groupName <- as.character(model$group)
   }

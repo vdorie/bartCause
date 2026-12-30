@@ -380,7 +380,8 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     treatment and the propensity score, which the propensity score model, having
     neither column, leaves out. Any other setting that names them, as
     \code{blocks} does, or that only the response model can take, as
-    \code{storage = "single"}, goes in \code{args.rsp}.
+    \code{storage = "single"}, goes in \code{args.rsp}. A \code{subset} or
+    \code{data} in either list must leave both models the same rows.
     Semiparametric models are fit by
     \code{\link[stan4bart]{stan4bart}}, which names its sampling arguments
     differently; the \code{\link[dbarts]{bart}} spellings are translated for

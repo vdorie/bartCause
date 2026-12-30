@@ -626,7 +626,7 @@ bartc <- function(
     )
   )
 
-  fit.trt <- p.score <- samples.p.score <- groupColumns.trt <- groupName.trt <- NULL
+  fit.trt <- p.score <- samples.p.score <- rows.trt <- groupColumns.trt <- groupName.trt <- NULL
   ## an args.trt entry reaches no fit where there is no propensity model to fit
   ## an entry of NULL gives nothing, and is not among the names
   argsTrtGiven <- function() {
@@ -665,6 +665,7 @@ bartc <- function(
     } else {
       p.score <- method.trt
     }
+    rows.trt <- treatmentAndRows(matchedCall, callingEnv)$rows
     method.trt <- "given"
     reportUnusedArgsTrt(
       "the propensity scores are given, so no propensity model is fit"
@@ -828,6 +829,7 @@ bartc <- function(
       fit.trt <- propensity$fit
       p.score <- propensity$p.score
       samples.p.score <- propensity$samples
+      rows.trt <- propensity$rows
       groupColumns.trt <- propensity$groupColumns
       groupName.trt <- propensity$groupName
     }
@@ -1039,6 +1041,7 @@ bartc <- function(
       responseCall,
       callingEnv,
       if (p.scoreAsCovariate || readsScores) p.score,
+      rows.trt,
       offsets$rsp,
       treated$other
     ),

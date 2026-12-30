@@ -446,3 +446,66 @@ test_that("a missing value in subset drops its row on every route, with data and
     }
   }
 })
+
+test_that("propensity scores for other rows than the response model's stop", {
+  set.seed(35)
+  n <- 60L
+  frame <- data.frame(x1 = rnorm(n), x2 = rnorm(n))
+  frame$z <- rbinom(n, 1, 0.5)
+  frame$y <- rnorm(n)
+  frame$first <- rep(c(TRUE, FALSE), each = 30L)
+  fit <- function(...) {
+    bartc(
+      y,
+      z,
+      x1 + x2,
+      data = frame,
+      n.samples = 6L,
+      n.burn = 3L,
+      n.trees = 5L,
+      n.chains = 1L,
+      n.threads = 1L,
+      verbose = FALSE,
+      seed = 35L,
+      ...
+    )
+  }
+  for (method.rsp in c("bart", "bcf", "p.weight", "tmle")) {
+    expect_error(
+      fit(method.rsp = method.rsp, args.trt = list(subset = 1:32)),
+      "propensity scores are for other rows (32) than the response model (60); both need the same rows",
+      fixed = TRUE,
+      label = method.rsp
+    )
+  }
+  ## a length that divides that of the data, and scores that are no covariate
+  expect_error(
+    fit(
+      method.rsp = "p.weight",
+      p.scoreAsCovariate = FALSE,
+      args.trt = list(subset = first)
+    ),
+    "both need the same rows"
+  )
+  expect_error(fit(args.rsp = list(subset = first)), "both need the same rows")
+  expect_error(
+    fit(method.trt = runif(n), args.rsp = list(subset = first)),
+    "both need the same rows"
+  )
+  expect_error(
+    fit(args.trt = list(data = frame[1:40, ])),
+    "for other rows (40) than the response model (60)",
+    fixed = TRUE
+  )
+  ## as many rows, of other people
+  expect_error(
+    fit(args.trt = list(subset = first), args.rsp = list(subset = !first)),
+    "for other rows (30) than the response model (30)",
+    fixed = TRUE
+  )
+  ## the same rows, given to each
+  expect_equal(
+    fit(args.trt = list(subset = first), args.rsp = list(subset = 1:30))$est,
+    fit(subset = first)$est
+  )
+})

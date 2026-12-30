@@ -23,12 +23,14 @@ modelArguments <- c(
 ## modeled that have no response, and 'arguments' are what a fit's call has beside
 ## its formula. 'offset' has the values at both treatments, as resolveOffset has
 ## them, and 'columns.other' those of the columns that depend on the treatment.
+## 'rows.trt' are the rows of the propensity scores, one for each row modeled.
 readModel <- function(
   call,
   env,
   isOutcome,
   offset = NULL,
   p.score = NULL,
+  rows.trt = NULL,
   columns.other = NULL
 ) {
   for (argument in c(if (isOutcome) "response", "treatment", "confounders")) {
@@ -51,6 +53,16 @@ readModel <- function(
     nrow(model$data),
     rownames(model$data)
   )
+  if (!is.null(rows.trt) && !identical(rows, rows.trt)) {
+    stop(
+      "the propensity scores are for other rows (",
+      length(rows.trt),
+      ") than the response model (",
+      length(rows),
+      "); both need the same rows",
+      call. = FALSE
+    )
+  }
   if (!is.null(p.score)) {
     name <- freeName("ps", c(names(model$data), model$read))
     model$data[[name]] <- replace(numeric(nrow(model$data)), rows, p.score)
