@@ -674,10 +674,10 @@ fitBCF <- function(
 
   ## the state is stored so that a fit saved with its trees predicts when it is
   ## read back
-  if (keepTrees) {
-    sampler$storeState()
-  }
   if (keepSampler || keepTrees) {
+    if (control@keepTrees) {
+      sampler$storeState()
+    }
     result$fit <- sampler
   }
 
@@ -821,7 +821,10 @@ bcf <- function(
   newRows <- withSeedKept(argumentsOnNewRows(
     as.call(list(quote(bcf), treatment = matchedCall$treatment)),
     callingEnv,
-    if (is.list(dataValue)) rowsAsFrame(dataValue),
+    columnsOfRows(
+      dataValue,
+      NROW(valueIfAny(eval(matchedCall$treatment, dataValue, callingEnv)))
+    ),
     list()
   ))
   asBartc <- matchedCall
@@ -1001,7 +1004,7 @@ bcf <- function(
         names(naAnswer$read),
         callingEnv,
         length(z),
-        if (!is.null(columns)) rowsAsFrame(columns)
+        columnsOfRows(columns, length(z))
       )
     }
   }
@@ -1095,12 +1098,13 @@ withNaActionAppliedToBCF <- function(call, env, outcome) {
 }
 
 ## The 'confounders' of a formula of bcf, whose call is 'call', with each term that
-## reads the treatment a column of 'data' (withTreatedTerms), and the values of
-## those columns at the 'other' treatment. NULL where there is none. A variable of
-## the formula that is not in 'data' is a column of it too, so that a subset takes
-## its rows. 'read' has what predict needs of them (withTreatedColumns). The treatment, whose values are 'z', goes by what is 'written' where
-## the formula reads the same values by that, as its terms name it so. Stops for a
-## term that reads the treatment of other rows.
+## reads the treatment a column of 'data' (withTreatedTerms), the values of those
+## columns at the 'other' treatment, and what predict needs to 'read' them on new
+## rows (withTreatedColumns). NULL where there is none. A variable of the formula
+## that is not in 'data' is a column of it too, so that a subset takes its rows.
+## The treatment, whose values are 'z', goes by what is 'written' where the formula
+## reads the same values by that, as its terms name it so. Stops for a term that
+## reads the treatment of other rows.
 withTreatedTermsOfBCF <- function(confounders, call, written, z, data, env) {
   beside <- setdiff(all.vars(confounders), names(data))
   columns <- c(
@@ -1138,6 +1142,16 @@ withTreatedTermsOfBCF <- function(confounders, call, written, z, data, env) {
       other = treated$other,
       read = treated[c("treatment", "read")]
     )
+  }
+}
+
+## The columns of 'data', a data frame or a list, that have a value for each of 'n'
+## rows; NULL where it is neither
+columnsOfRows <- function(data, n) {
+  if (isListOfColumns(data)) {
+    listAsDataFrame(data, n)$data
+  } else if (is.data.frame(data)) {
+    data
   }
 }
 
