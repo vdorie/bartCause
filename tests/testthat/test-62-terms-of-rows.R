@@ -382,6 +382,24 @@ test_that("a '.' stops where two columns have one name", {
   )
 })
 
+test_that("a forest reads its family from the rows that have weight", {
+  d <- rowsOf
+  d$b <- as.integer(d$y > 0)
+  d$w <- rep_len(c(1, 1, 1, 0), 60L)
+  for (expr in alist(
+    bcf(b ~ x1, d, treatment = z, weights = w),
+    bartc(b, z, x1, data = d, weights = w, weights.rsp = w, method.rsp = "bcf")
+  )) {
+    d$b[d$w == 0] <- 0L
+    expect_true(all(abs(fitted(fitTo(expr), "mu.cf") - 0.5) <= 0.5))
+    d$b[d$w == 0] <- 999L
+    expect_error(
+      fitTo(expr),
+      "the response of a binary fit must be 0 or 1 in every row"
+    )
+  }
+})
+
 test_that("an argument that bart does not take is named as not used", {
   d <- rowsOf
   for (list in c("args.rsp", "args.trt")) {

@@ -306,6 +306,9 @@ fitBCF <- function(
   ## otherwise; read from the family handed over where there is one and
   ## otherwise from the rule that names it below: a 0/1 response is probit
   isZeroOne <- dataAreZeroOne(responseData)
+  if (isZeroOne && is.null(extraArgs[["family"]])) {
+    refuseOtherThanZeroOne(responseData@y)
+  }
   linkUnit <- local({
     probit <- 1
     logistic <- pi / sqrt(3)
