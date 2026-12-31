@@ -383,11 +383,9 @@ getPWeightEstimates <- function(
 
   se <- sqrt(averageVariance(icate, sampled))
   if (resampled) {
-    average <- function(rowWeights) {
-      colSums(rowWeights * icate) / colSums(rowWeights)
-    }
-    psi <- psi + average(sampled * rexp(length(sampled))) - average(sampled)
-    psi[is.na(se)] <- NA_real_
+    psi <- psi +
+      averageOfNewSample(icate, sampled) -
+      colSums(sampled * icate) / colSums(sampled)
   }
 
   ## the estimate and its standard error both go back from the unit interval to the response's scale
@@ -492,28 +490,18 @@ estimatesByScore <- function(
   ## the estimators have the rows first and then the draws, a chain after the
   ## other, as they are where the chains are combined: tmle::tmle draws on R's
   ## random numbers, so that their order is part of the answer
-  byRow <- function(x, at) {
-    x <- onRows(x, at)
-    if (length(dim(x)) > 2L) {
-      matrix(aperm(x, c(3L, 2L, 1L)), dim(x)[3L])
-    } else if (!is.null(dim(x))) {
-      t(x)
-    } else {
-      x
-    }
-  }
   estimateOn <- function(at) {
     given <- list(
       y[at],
       trt[at],
       weights[at],
       estimand,
-      byRow(mu.0, at),
-      byRow(mu.1, at),
-      byRow(p.score, at)
+      drawsByRow(mu.0, at),
+      drawsByRow(mu.1, at),
+      drawsByRow(p.score, at)
     )
     result <- if (method == "tmle") {
-      p.recorded <- lapply(p.recorded, byRow, at)
+      p.recorded <- lapply(p.recorded, drawsByRow, at)
       do.call(
         getTMLEEstimates,
         c(given, pars, namedList(p.recorded, n.threads))

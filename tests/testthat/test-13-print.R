@@ -117,12 +117,14 @@ test_that("print.bartcFit.summary omits the population-TE line for non-norm ci s
   out.quant <- capture.output(print(summary(fit, ci.style = "quant")))
 
   expect_true(any(grepl("population TE approximated by", out.norm)))
-  expect_false(any(grepl("population TE approximated by", out.quant)))
+  expect_true(any(grepl("population TE approximated by", out.quant)))
+  out.cate <- capture.output(print(summary(fit, target = "cate")))
+  expect_false(any(grepl("population TE approximated by", out.cate)))
   expect_true(any(grepl("empirical quantiles", out.quant)))
 
   ## what the sd is of, by method
-  says <- function(method, pate.style = "ppd") {
-    s <- summary(fit, pate.style = pate.style)
+  says <- function(method, ...) {
+    s <- summary(fit, ...)
     s$method.rsp <- method
     sub(
       ".*approximated by: ",
@@ -130,16 +132,22 @@ test_that("print.bartcFit.summary omits the population-TE line for non-norm ci s
       grep("approximated by", capture.output(print(s)), value = TRUE)
     )
   }
-  expect_equal(says("bart"), "posterior predictive distribution")
+  sampled <- "posterior draws and variation of the effect between people"
+  expect_equal(says("bart"), sampled)
   expect_equal(
-    says("p.weight"),
-    "posterior draws and variation of the effect between people"
+    says("bart", pate.style = "ppd"),
+    "posterior predictive distribution"
   )
-  expect_equal(
-    says("tmle"),
-    "standard errors of tmle and any spread of its draws"
-  )
-  expect_equal(says("p.weight", "var.exp"), "variance expansion")
+  for (pate.style in c("var.exp", "ppd")) {
+    expect_equal(says("p.weight", pate.style = pate.style), sampled)
+    expect_equal(
+      says("tmle", pate.style = pate.style),
+      "standard errors of tmle and any spread of its draws"
+    )
+  }
+  ## the other intervals of "tmle" are of its draws alone
+  expect_equal(says("bart", ci.style = "quant"), sampled)
+  expect_length(says("tmle", ci.style = "quant"), 0L)
 })
 
 test_that("print.bartcFit.summary reports common support cutoffs and suppressed counts", {

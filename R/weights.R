@@ -181,6 +181,18 @@ responseFitWeightsAreCounts <- function(object) {
   identical(fit[["weights.type"]], "frequency")
 }
 
+## How many people each row stands for: its weight in a response fit that reads these
+## as counts, and otherwise one. A count of 0 leaves a row out of that fit alone, so
+## that one in an average is one person.
+peopleOfRows <- function(object) {
+  people <- rep_len(1, length(object$trt))
+  if (responseFitWeightsAreCounts(object)) {
+    counts <- responseFitWeights(object)
+    people[counts > 0] <- counts[counts > 0]
+  }
+  people
+}
+
 ## The factor each row's noise standard deviation is sigma times, in the
 ## response fit as fit: a precision weight w gives sigma / sqrt(w), and a row
 ## of weight 0 has no noise scale, so its draws are NA. A count c is c
@@ -780,12 +792,29 @@ observedResponse <- function(object) {
 ## equal ones: the sum of the squared shares times the squared deviations, which with
 ## equal weights is the variance of the rows over their number. A row of weight 0 is
 ## none of the sample, and a sample of one row does not say how another would differ.
-averageVariance <- function(x, weights = NULL) {
+## 'people' has how many people each row stands for, who share its weight.
+averageVariance <- function(x, weights = NULL, people = 1) {
   weights <- matrix(if (is.null(weights)) 1 else weights, nrow(x), ncol(x))
-  n <- colSums(weights > 0)
+  n <- colSums((weights > 0) * people)
   total <- colSums(weights)
   deviations <- t(t(x) - colSums(weights * x) / total)
-  result <- colSums((weights * deviations)^2) / total^2 * n / (n - 1)
+  result <- colSums((weights * deviations)^2 / people) / total^2 * n / (n - 1)
   result[n < 2] <- NA_real_
+  result
+}
+
+## The average of each column of 'x' over a sample of the population drawn anew, by
+## the 'weights' and the 'people' of averageVariance: the weights are random, each
+## person's share of the row's times an exponential draw. The variance of the result
+## is that of averageVariance, up to the number of people less or plus one.
+averageOfNewSample <- function(x, weights, people = 1) {
+  random <- if (all(people == 1)) {
+    rexp(length(x))
+  } else {
+    rgamma(length(x), people) / people
+  }
+  weights <- matrix(weights * random, nrow(x), ncol(x))
+  result <- colSums(weights * x) / colSums(weights)
+  result[colSums((weights > 0) * people) < 2] <- NA_real_
   result
 }

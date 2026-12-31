@@ -41,13 +41,16 @@ subtractArrayFromVec <- function(v, x) {
 ## left out, their draws being NA where the response fit has no noise scale.
 ## Rows of no weight in all are an error, or NA draws where 'emptyIsNA' (a
 ## group of a grouped fit, which leaves the other groups to be estimated).
+## With 'people' (see peopleOfRows), each draw's average is over a sample of the
+## population drawn anew.
 averageDifferences <- function(
   samples.indiv.diff,
   treatmentRows,
   weights,
   estimand,
   commonSup.sub,
-  emptyIsNA = FALSE
+  emptyIsNA = FALSE,
+  people = NULL
 ) {
   origDims <- dim(samples.indiv.diff)
   rows <- switch(
@@ -56,6 +59,25 @@ averageDifferences <- function(
     atc = !treatmentRows & commonSup.sub,
     ate = commonSup.sub
   )
+
+  if (!is.null(people)) {
+    if (is.null(weights)) {
+      weights <- rep_len(1, length(rows))
+    }
+    rows <- rows & weights > 0
+    result <- averageOfNewSample(
+      drawsByRow(samples.indiv.diff, rows),
+      weights[rows],
+      people[rows]
+    )
+    return(
+      if (length(origDims) > 2L) {
+        matrix(result, origDims[1L], origDims[2L], byrow = TRUE)
+      } else {
+        result
+      }
+    )
+  }
 
   if (is.null(weights)) {
     return(
@@ -110,7 +132,8 @@ getEstimateSamples <- function(
   estimand,
   group.by,
   group.effects,
-  commonSup.sub
+  commonSup.sub,
+  people = NULL
 ) {
   if (is.null(group.by) || !group.effects) {
     samples.est <- averageDifferences(
@@ -118,7 +141,8 @@ getEstimateSamples <- function(
       treatmentRows,
       weights,
       estimand,
-      commonSup.sub
+      commonSup.sub,
+      people = people
     )
   } else {
     ## a row missing its group is in no group's estimate
@@ -129,16 +153,13 @@ getEstimateSamples <- function(
       }
 
       averageDifferences(
-        if (length(dim(samples.indiv.diff)) > 2L) {
-          samples.indiv.diff[,, levelRows, drop = FALSE]
-        } else {
-          samples.indiv.diff[, levelRows]
-        },
+        onRows(samples.indiv.diff, levelRows),
         treatmentRows[levelRows],
         weights,
         estimand,
         commonSup.sub[levelRows],
-        emptyIsNA = TRUE
+        emptyIsNA = TRUE,
+        people = people[levelRows]
       )
     })
     names(samples.est) <- levels(group.by)
@@ -604,14 +625,14 @@ fittedOnRowsFit <-
       ])
     }
 
-    ## the estimates of these methods, without the sampling of the population that
-    ## the draws of the pate have
-    result <- if (
-      object$method.rsp %in% c("tmle", "p.weight") && type == "pate"
-    ) {
+    ## the estimate is without the sampling of the population that the draws of the
+    ## pate have
+    result <- if (type != "pate") {
+      extractBartcFit(object, type, sample, combineChains = TRUE)
+    } else if (object$method.rsp %in% c("tmle", "p.weight")) {
       drawsOfEstimate(object$est)
     } else {
-      extractBartcFit(object, type, sample, combineChains = TRUE)
+      extractBartcFit(object, "cate", sample, combineChains = TRUE)
     }
 
     group.effects <- if (!is.null(object[["group.effects"]])) {
@@ -675,6 +696,7 @@ extract.bartcFit <-
     ),
     sample = c("inferential", "all"),
     combineChains = TRUE,
+    pate.style = c("var.exp", "ppd"),
     ...
   ) {
     issueWarningForUnknownArguments()
@@ -703,7 +725,9 @@ extract.bartcFit <-
     }
     sample <- sample[1L]
 
-    result <- extractBartcFit(object, type, sample, combineChains)
+    pate.style <- checkedPateStyle(pate.style)
+
+    result <- extractBartcFit(object, type, sample, combineChains, pate.style)
     if (combineChains || object$n.chains != 1L || is.null(result)) {
       return(result)
     }
@@ -838,7 +862,13 @@ estimatesOfFit <- function(object, resampled = FALSE, n.threads = 1L) {
 ## Works in the stored layout, where a one-chain result has no chain margin;
 ## extract.bartcFit() adds the margin on the way out. Internal callers use this.
 extractBartcFit <-
-  function(object, type, sample = "inferential", combineChains = TRUE) {
+  function(
+    object,
+    type,
+    sample = "inferential",
+    combineChains = TRUE,
+    pate.style = "var.exp"
+  ) {
     if (type == "p.weights" && is.null(object$p.score)) {
       stop("p.score cannot be NULL to extract p.weights")
     }
@@ -905,6 +935,13 @@ extractBartcFit <-
 
     n.chains <- object$n.chains
     trtSign <- ifelse(object$trt == 1, 1, -1)
+
+    ## the pate of a new sample of people is an average of expected values
+    # nolint next: object_usage_linter. used in with(object, ...) below
+    people <- if (type == "pate" && pate.style == "var.exp") {
+      type <- "cate"
+      peopleOfRows(object)
+    }
 
     ## a unit's noise is drawn as the response fit has it; inside an average a
     ## row of counts is the average of its units
@@ -1026,7 +1063,8 @@ extractBartcFit <-
           estimand,
           group.by,
           group.effects,
-          commonSup.sub
+          commonSup.sub,
+          people
         )
       )
 

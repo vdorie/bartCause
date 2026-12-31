@@ -213,7 +213,12 @@ test_that("pate matches a by-hand average of the individual effects on a one-cha
     n.threads = 1L
   )
 
-  pate.samples <- extract(oneChainFit, "pate", combineChains = FALSE)
+  pate.samples <- extract(
+    oneChainFit,
+    "pate",
+    combineChains = FALSE,
+    pate.style = "ppd"
+  )
   expect_equal(dim(pate.samples), c(1L, 13L))
 
   ## reproduce the per-observation PPD draws bit for bit: extract() resets the
@@ -234,7 +239,11 @@ test_that("pate matches a by-hand average of the individual effects on a one-cha
   manualPate <- apply(indiv.diff, 1L, mean)
 
   expect_equal(as.vector(pate.samples), manualPate)
-  expect_equal(unname(fitted(oneChainFit, "pate")), mean(manualPate))
+  ## the estimate is without the noise of the draws
+  expect_equal(
+    fitted(oneChainFit, "pate"),
+    summary(oneChainFit)$estimates$estimate
+  )
 })
 
 test_that("summary object contains correct information", {

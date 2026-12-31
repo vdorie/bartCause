@@ -701,7 +701,7 @@ test_that("interval noise terms follow the population weights and the response f
   a <- pwData$w / sum(pwData$w)
   cate <- weightedCATE(fit, pwData$w)
   expect_equal(
-    summary(fit, target = "pate")$estimates$sd,
+    summary(fit, target = "pate", pate.style = "ppd")$estimates$sd,
     sqrt(var(cate) + 2 * sigma2(fit) * sum(a^2))
   )
   mu.cf <- extract(fit, "mu.cf", "all")
@@ -717,13 +717,13 @@ test_that("interval noise terms follow the population weights and the response f
   fit <- pwFit(weights = w, weights.rsp = w)
   cate <- weightedCATE(fit, pwData$w)
   expect_equal(
-    summary(fit, target = "pate")$estimates$sd,
+    summary(fit, target = "pate", pate.style = "ppd")$estimates$sd,
     sqrt(var(cate) + 2 * sigma2(fit) * sum(a^2 / pwData$w))
   )
   ## no weights: 1 / n, as before
   fit <- pwFit()
   expect_equal(
-    summary(fit, target = "pate")$estimates$sd,
+    summary(fit, target = "pate", pate.style = "ppd")$estimates$sd,
     sqrt(var(weightedCATE(fit, NULL)) + 2 * sigma2(fit) / n)
   )
   ## a 0/1 response: p (1 - p) in place of sigma^2
@@ -734,7 +734,7 @@ test_that("interval noise terms follow the population weights and the response f
   p.cf <- extract(fit, "mu.cf", "all")
   noise <- mean((p.obs * (1 - p.obs) + p.cf * (1 - p.cf)) %*% a^2)
   expect_equal(
-    summary(fit, target = "pate")$estimates$sd,
+    summary(fit, target = "pate", pate.style = "ppd")$estimates$sd,
     sqrt(var(weightedCATE(fit, pwData$w)) + noise)
   )
 })
@@ -758,7 +758,7 @@ test_that("under missing responses only the SATE adds the noise of the observed 
   fit <- pwFit(data = mdata)
   a <- rep(1 / n, n)
   expect_equal(
-    summary(fit, target = "pate")$estimates$sd,
+    summary(fit, target = "pate", pate.style = "ppd")$estimates$sd,
     sqrt(var(weightedCATE(fit, NULL)) + 2 * sigma2(fit) / n)
   )
   expect_equal(
@@ -769,7 +769,7 @@ test_that("under missing responses only the SATE adds the noise of the observed 
   fit <- pwFit(weights = w, weights.rsp = cnt, data = mdata)
   a <- mdata$w / sum(mdata$w)
   expect_equal(
-    summary(fit, target = "pate")$estimates$sd,
+    summary(fit, target = "pate", pate.style = "ppd")$estimates$sd,
     sqrt(
       var(weightedCATE(fit, mdata$w)) + 2 * sigma2(fit) * sum(a^2 / mdata$cnt)
     )

@@ -516,7 +516,7 @@ test_that("a negative binomial fit draws counts from its posterior predictive di
     sate <- rowMeans(t((catData$yn - t(mu.cf)) * (2 * catData$z - 1)))
     sate.sd <- sqrt(var(sate) + mean(colMeans(mu.cf + mu.cf^2 / shape)) / n.obs)
     expect_equal(
-      summary(fit, target = "pate")$estimates$sd,
+      summary(fit, target = "pate", pate.style = "ppd")$estimates$sd,
       pate.sd,
       info = info
     )
@@ -541,7 +541,7 @@ test_that("a negative binomial fit draws counts from its posterior predictive di
       }
     }
     expect_true(
-      summary(fit, target = "pate")$estimates$sd > cate$sd,
+      summary(fit, target = "pate", pate.style = "ppd")$estimates$sd > cate$sd,
       info = info
     )
   }
@@ -587,7 +587,10 @@ test_that("a hurdle fit draws its outcomes from dbarts' posterior predictive dis
   obs <- extract(fit.rsp, "ppd")
   cf <- extract(fit.rsp, "ppd", sample = "test")
   sign <- 2 * catData$z - 1
-  expect_equal(unname(extract(fit, "pate")), rowMeans(t(t(obs - cf) * sign)))
+  expect_equal(
+    unname(extract(fit, "pate", pate.style = "ppd")),
+    rowMeans(t(t(obs - cf) * sign))
+  )
 
   ## the sds add the variance of the outcome at each draw's parameters, the
   ## zero part's probability p and the lognormal part's log mean f and sigma,
@@ -609,7 +612,10 @@ test_that("a hurdle fit draws its outcomes from dbarts' posterior predictive dis
   mu.cf <- extract(fit, "mu.cf", "all")
   sate <- rowMeans(t((catData$yh - t(mu.cf)) * (2 * catData$z - 1)))
   sate.sd <- sqrt(var(sate) + mean(colMeans(var.cf)) / n.obs)
-  expect_equal(summary(fit, target = "pate")$estimates$sd, pate.sd)
+  expect_equal(
+    summary(fit, target = "pate", pate.style = "ppd")$estimates$sd,
+    pate.sd
+  )
   expect_equal(summary(fit, target = "sate")$estimates$sd, sate.sd)
   cate <- summary(fit, target = "cate")$estimates
   for (target in c("pate", "sate")) {
@@ -621,7 +627,9 @@ test_that("a hurdle fit draws its outcomes from dbarts' posterior predictive dis
       )
     }
   }
-  expect_true(summary(fit, target = "pate")$estimates$sd > cate$sd)
+  expect_true(
+    summary(fit, target = "pate", pate.style = "ppd")$estimates$sd > cate$sd
+  )
   ## a pate read from the expected values alone is as it was
   pate <- summary(fit, target = "pate", pate.style = "var.exp")$estimates
   expect_equal(pate$estimate, cate$estimate)
@@ -701,17 +709,12 @@ test_that("a fit whose outcomes bartc does not draw says so", {
   expect_identical(bartCause:::responseKind(fit), "other")
   refused <- "bartc cannot draw outcomes of a hazard.probit fit, which target = "
   expect_error(
-    summary(fit),
+    summary(fit, pate.style = "ppd"),
     paste0(
       refused,
-      "\"pate\" needs. Use target = \"cate\", or pate.style = \"var.exp\" ",
-      "with ci.style = \"norm\", or extract(fit, \"mu.1\") for expected outcomes"
+      "\"pate\" needs. Use target = \"cate\", or pate.style = \"var.exp\", ",
+      "or extract(fit, \"mu.1\") for expected outcomes"
     ),
-    fixed = TRUE
-  )
-  expect_error(
-    summary(fit, target = "pate", pate.style = "var.exp", ci.style = "quant"),
-    paste0(refused, "\"pate\" needs"),
     fixed = TRUE
   )
   expect_error(
@@ -719,16 +722,25 @@ test_that("a fit whose outcomes bartc does not draw says so", {
     paste0(refused, "\"sate\" needs"),
     fixed = TRUE
   )
-  expect_true(is.finite(
-    summary(fit, target = "pate", pate.style = "var.exp")$estimates$sd
-  ))
+  ## a population effect needs none
+  for (ci.style in c("norm", "quant", "hpd")) {
+    expect_false(anyNA(summary(fit, ci.style = ci.style)$estimates))
+  }
+  expect_equal(
+    fitted(fit),
+    mean(extract(fit, "cate"))
+  )
   ## without a target, the message names no argument the call does not take
   untargeted <- paste0(
     "bartc cannot draw outcomes of a hazard.probit fit. Use extract(fit, \"mu.1\") for ",
     "expected outcomes, or summary(fit, target = \"cate\")"
   )
   expect_error(extract(fit, "y.1"), untargeted, fixed = TRUE)
-  expect_error(fitted(fit), untargeted, fixed = TRUE)
+  expect_error(
+    extract(fit, "pate", pate.style = "ppd"),
+    untargeted,
+    fixed = TRUE
+  )
 })
 
 test_that("a hurdle fit draws at new rows by dbarts, of the variance it has at fixed parameters", {
@@ -793,7 +805,10 @@ test_that("a Student t fit draws its outcomes from dbarts' posterior predictive 
   cf <- extract(fit.rsp, "ppd", sample = "test")
   expect_identical(unname(extract(fit, "y.cf", "all")), unname(cf))
   sign <- 2 * catData$z - 1
-  expect_equal(unname(extract(fit, "pate")), rowMeans(t(t(obs - cf) * sign)))
+  expect_equal(
+    unname(extract(fit, "pate", pate.style = "ppd")),
+    rowMeans(t(t(obs - cf) * sign))
+  )
 
   ## the sds add the variance of t noise, sigma^2 nu / (nu - 2) in a draw of
   ## nu degrees of freedom, to that of the average of the expected values
@@ -808,7 +823,10 @@ test_that("a Student t fit draws its outcomes from dbarts' posterior predictive 
   mu.cf <- extract(fit, "mu.cf", "all")
   sate <- rowMeans(t((catData$yt - t(mu.cf)) * sign))
   sate.sd <- sqrt(var(sate) + mean(outcomeVariance) / n.obs)
-  expect_equal(summary(fit, target = "pate")$estimates$sd, pate.sd)
+  expect_equal(
+    summary(fit, target = "pate", pate.style = "ppd")$estimates$sd,
+    pate.sd
+  )
   expect_equal(summary(fit, target = "sate")$estimates$sd, sate.sd)
 
   ## a row of counts is drawn by dbarts as one of its units, and inside an
@@ -828,22 +846,26 @@ test_that("a Student t fit draws its outcomes from dbarts' posterior predictive 
   average <- bartCause:::countedStudentDraws(counted, draws$mu.hat.obs) -
     bartCause:::countedStudentDraws(counted, draws$mu.hat.cf)
   expect_equal(
-    unname(extract(counted, "pate")),
+    unname(extract(counted, "pate", pate.style = "ppd")),
     as.vector(t(apply(sweep(average, 3L, sign, "*"), 1:2, mean)))
   )
   expect_true(all(is.finite(unlist(
-    summary(counted, ci.style = "quant")$estimates
+    summary(counted, pate.style = "ppd", ci.style = "quant")$estimates
   ))))
 
   ## at 2 or fewer degrees of freedom the variance is infinite, and so is the sd
   heavy <- fitCat(quote(yt), family = quote(student(df = 1.5)), seed = 3L)
   expect_warning(
-    estimates <- summary(heavy)$estimates,
+    estimates <- summary(heavy, pate.style = "ppd")$estimates,
     "the outcome's variance is infinite in 10 of 10 posterior draws, whose degrees of freedom are 2 or less"
   )
   expect_identical(estimates$sd, Inf)
   expect_warning(
-    estimates <- summary(heavy, ci.style = "quant")$estimates,
+    estimates <- summary(
+      heavy,
+      pate.style = "ppd",
+      ci.style = "quant"
+    )$estimates,
     "so the sd is infinite$"
   )
   expect_true(all(is.finite(c(estimates$ci.lower, estimates$ci.upper))))

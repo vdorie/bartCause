@@ -20,27 +20,22 @@ summaryATEFunctions <- list(
     }
   },
 
-  getPATEEstimate.tmle.var.exp = function(
-    samples.tmle,
-    samples.icate,
-    weights
-  ) {
-    expandVariance(drawsOfEstimate(samples.tmle), samples.icate, weights)
-  },
-
   getPATEEstimate.tmle.psi = function(samples.tmle) {
     samples.pate <- drawsOfEstimate(samples.tmle)
     se <- drawsOfEstimate(samples.tmle, column = "se")
     c(estimate = mean(samples.pate), sd = sqrt(var(samples.pate) + mean(se^2)))
   },
 
-  getPATEEstimate.bart.var.exp = function(samples.icate, weights) {
+  ## the variance of the draws expanded by that of the average of the individual
+  ## effects over samples of the 'people' of the rows
+  getPATEEstimate.bart.var.exp = function(samples.icate, weights, people) {
     samples.cate <- if (!is.null(weights)) {
       as.vector(samples.icate %*% weights)
     } else {
       rowMeans(samples.icate)
     }
-    expandVariance(samples.cate, samples.icate, weights)
+    within <- mean(averageVariance(t(samples.icate), weights, people))
+    c(estimate = mean(samples.cate), sd = sqrt(var(samples.cate) + within))
   },
 
   ## 'weights' are the population weights' shares of the rows averaged over, NULL
@@ -175,11 +170,18 @@ summaryATEFunctions <- list(
   }
 )
 
-## The estimate from the 'draws' of it and its sd, the variance of the draws expanded
-## by that of the average of the individual effects over samples of the rows
-expandVariance <- function(draws, samples.icate, weights) {
-  within <- mean(averageVariance(t(samples.icate), weights))
-  c(estimate = mean(draws), sd = sqrt(var(draws) + within))
+## The 'pate.style' of a call, one of those of summary.bartcFit
+checkedPateStyle <- function(pate.style) {
+  styles <- eval(formals(summary.bartcFit)$pate.style)
+  if (!is.character(pate.style) || pate.style[1L] %not_in% styles) {
+    stop(
+      "pate.style must be in '",
+      paste0(styles, collapse = "', '"),
+      "'",
+      call. = FALSE
+    )
+  }
+  pate.style[1L]
 }
 
 getATEEstimates <- function(object, target, ci.style, ci.level, pate.style) {
@@ -187,7 +189,7 @@ getATEEstimates <- function(object, target, ci.style, ci.level, pate.style) {
   ci.probs <- c((1 - ci.level) / 2, 1 - (1 - ci.level) / 2)
 
   # for R CMD check
-  getPATEEstimate.tmle.nosamp <- getPATEIntervalFunction.tmle.nosamp <- getPATEEstimate.tmle.var.exp <-
+  getPATEEstimate.tmle.nosamp <- getPATEIntervalFunction.tmle.nosamp <-
     getPATEEstimate.tmle.psi <- getPATEEstimate.bart.var.exp <-
       getPATEEstimate.bart.ppd <- getPATEIntervalFunction <- getSATEEstimate.bart <-
         getSATEIntervalFunction.bart <- getCATEEstimate.bart <- getCATEIntervalFunction.bart <- NULL
@@ -211,11 +213,7 @@ getATEEstimates <- function(object, target, ci.style, ci.level, pate.style) {
         getATEEstimate <- getPATEEstimate.tmle.nosamp
         getATEInterval <- getPATEIntervalFunction.tmle.nosamp(ci.style)
       } else {
-        getATEEstimate <- if (pate.style == "var.exp") {
-          getPATEEstimate.tmle.var.exp
-        } else {
-          getPATEEstimate.tmle.psi
-        }
+        getATEEstimate <- getPATEEstimate.tmle.psi
         getATEInterval <- getPATEIntervalFunction(ci.style)
       }
     } else {
@@ -242,6 +240,7 @@ getATEEstimates <- function(object, target, ci.style, ci.level, pate.style) {
 
   pop <- populationWeights(object)
   fitw <- responseFitWeights(object)
+  allPeople <- peopleOfRows(object)
   n <- length(object$trt)
   y <- observedResponse(object)
   missingObs <- is.na(y)
@@ -254,14 +253,12 @@ getATEEstimates <- function(object, target, ci.style, ci.level, pate.style) {
   )
   keepSubset <- object$commonSup.sub
 
-  ## the sate, a ppd-style pate and the draws of quant and hpd intervals need
-  ## draws of the outcome; a var.exp pate with a normal interval reads only
-  ## the expected values
+  ## the sate and a ppd-style pate need draws of the outcome; a var.exp pate
+  ## reads only the expected values
   if (
     object$method.rsp %in%
       c("bart", "bcf") &&
-      (target == "sate" ||
-        (target == "pate" && (pate.style == "ppd" || ci.style != "norm")))
+      (target == "sate" || (target == "pate" && pate.style == "ppd"))
   ) {
     stopIfNoOutcomeDraws(object, target)
   }
@@ -302,6 +299,7 @@ getATEEstimates <- function(object, target, ci.style, ci.level, pate.style) {
           outcomeVarianceDraws(object, "cf")
         },
         weights = NULL,
+        people = NULL,
         noise.var = NULL,
         missing.obs = NULL,
         missing.noise.var = NULL
@@ -341,7 +339,11 @@ getATEEstimates <- function(object, target, ci.style, ci.level, pate.style) {
     switch(
       varName,
       # nolint next: object_usage_linter. read by name through the estimate and interval calls
-      samples.pate = samples.pate <- extract(object, "pate"),
+      samples.pate = samples.pate <- extract(
+        object,
+        "pate",
+        pate.style = pate.style
+      ),
       # nolint next: object_usage_linter. read by name through the estimate and interval calls
       samples.sate = samples.sate <- extract(object, "sate"),
       # nolint next: object_usage_linter. read by name through the estimate and interval calls
@@ -387,6 +389,8 @@ getATEEstimates <- function(object, target, ci.style, ci.level, pate.style) {
     }
     # nolint next: object_usage_linter. read by name through estimateCall
     weights <- if (is.null(pop)) NULL else shares
+    # nolint next: object_usage_linter. read by name through estimateCall
+    people <- allPeople[rows]
     for (varName in rowVariables) {
       assign(varName, get(varName)[, rows, drop = FALSE])
     }
@@ -476,6 +480,13 @@ getATEEstimates <- function(object, target, ci.style, ci.level, pate.style) {
         }
       }
 
+      ## a new sample has people of every group, by chance more of one
+      if ("samples.pate" %in% intervalVariables && pate.style == "var.exp") {
+        object$group.effects <- FALSE
+        # nolint next: object_usage_linter. read by name through intervalCall
+        samples.pate <- extract(object, "pate")
+      }
+
       totalName <- "total"
       while (totalName %in% rownames(estimates)) {
         totalName <- paste0(totalName, ".")
@@ -516,7 +527,7 @@ summary.bartcFit <- function(
   target = c("pate", "sate", "cate"),
   ci.style = c("norm", "quant", "hpd"),
   ci.level = 0.95,
-  pate.style = c("ppd", "var.exp"),
+  pate.style = c("var.exp", "ppd"),
   ...
 ) {
   if (
@@ -551,17 +562,7 @@ summary.bartcFit <- function(
     stop("ci.level must be in (0, 1)")
   }
 
-  if (
-    !is.character(pate.style) ||
-      pate.style[1L] %not_in% eval(formals(summary.bartcFit)$pate.style)
-  ) {
-    stop(
-      "pate.style must be in '",
-      paste0(eval(formals(summary.bartcFit)$pate.style), collapse = "', '"),
-      "'"
-    )
-  }
-  pate.style <- pate.style[1L]
+  pate.style <- checkedPateStyle(pate.style)
 
   if (target != "pate" && object$method.rsp %in% c("tmle", "p.weight")) {
     stop("target '", target, "' not supported for method '", object$method.rsp)
@@ -738,17 +739,19 @@ print.bartcFit.summary <- function(x, ...) {
     sep = "",
     ...
   )
-  if (x$ci.info$target == "pate" && x$ci.info$ci.style == "norm") {
+  ## the other intervals of "tmle" are of its draws alone
+  if (
+    x$ci.info$target == "pate" &&
+      (x$ci.info$ci.style == "norm" || x$method.rsp != "tmle")
+  ) {
     cat(
       "  population TE approximated by: ",
-      if (x$ci.info$pate.style == "var.exp") {
-        "variance expansion"
-      } else if (x$method.rsp == "p.weight") {
-        "posterior draws and variation of the effect between people"
-      } else if (x$method.rsp == "tmle") {
+      if (x$method.rsp == "tmle") {
         "standard errors of tmle and any spread of its draws"
-      } else {
+      } else if (x$ci.info$pate.style == "ppd" && x$method.rsp != "p.weight") {
         "posterior predictive distribution"
+      } else {
+        "posterior draws and variation of the effect between people"
       },
       "\n",
       sep = ""

@@ -858,7 +858,7 @@ stopIfNoOutcomeDraws <- function(object, target = NULL) {
     "\" needs. ",
     "Use target = \"cate\"",
     if (identical(target, "pate")) {
-      ", or pate.style = \"var.exp\" with ci.style = \"norm\""
+      ", or pate.style = \"var.exp\""
     },
     ", or extract(fit, \"mu.1\") for expected outcomes",
     call. = FALSE

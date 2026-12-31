@@ -70,6 +70,19 @@ onRows <- function(x, rows) {
   }
 }
 
+## The draws 'x' at 'rows' with the rows first and then the draws, a chain after the
+## other; one value for each row stays that
+drawsByRow <- function(x, rows) {
+  x <- onRows(x, rows)
+  if (length(dim(x)) > 2L) {
+    matrix(aperm(x, c(3L, 2L, 1L)), dim(x)[3L])
+  } else if (!is.null(dim(x))) {
+    t(x)
+  } else {
+    x
+  }
+}
+
 ## dbarts >= 1.0-0 keeps a leading n.chains margin from extract()/predict()
 ## even when n.chains == 1 (chain x samples for a scalar draw, chain x
 ## samples x obs for a per-observation one); older dbarts dropped that

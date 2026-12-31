@@ -309,7 +309,7 @@ test_that("every count above 0 is drawn, at every degrees of freedom", {
   ))
   expect_true(all(is.finite(extract(fit, "sate"))))
   expect_true(all(is.finite(unlist(
-    summary(fit, target = "pate", ci.style = "quant")$estimates
+    summary(fit, pate.style = "ppd", ci.style = "quant")$estimates
   ))))
 })
 
@@ -717,19 +717,25 @@ test_that("pate and sate of a counted Student t fit draw each row at its draw's 
   y.obs <- bartCause:::countedStudentDraws(counted, draws$mu.hat.obs)
   y.cf <- bartCause:::countedStudentDraws(counted, draws$mu.hat.cf)
   perDraw <- apply(sweep(y.obs - y.cf, 3L, sign, "*"), 1:2, mean)
-  expect_equal(unname(extract(counted, "pate")), as.vector(t(perDraw)))
+  expect_equal(
+    unname(extract(counted, "pate", pate.style = "ppd")),
+    as.vector(t(perDraw))
+  )
   sate <- extract(counted, "sate")
   expect_length(sate, 20L)
   expect_true(all(is.finite(sate)))
   expect_true(all(is.finite(unlist(
-    summary(counted, ci.style = "quant")$estimates
+    summary(counted, pate.style = "ppd", ci.style = "quant")$estimates
   ))))
   ## the draws are by seed
   again <- student("count", n.chains = 2L)
-  expect_identical(extract(again, "pate"), extract(counted, "pate"))
+  expect_identical(
+    extract(again, "pate", pate.style = "ppd"),
+    extract(counted, "pate", pate.style = "ppd")
+  )
   ## the other types are dbarts' draws, a row of count 1 included
   ones <- student("one")
-  expect_true(all(is.finite(extract(ones, "pate"))))
+  expect_true(all(is.finite(extract(ones, "pate", pate.style = "ppd"))))
   expect_true(all(is.finite(extract(counted, "y.cf"))))
 })
 
@@ -867,7 +873,7 @@ countedFit <- function(seed = 3L) {
 }
 pateOf <- function(fit) {
   set.seed(7)
-  extract(fit, "pate")
+  extract(fit, "pate", pate.style = "ppd")
 }
 
 test_that("tables within a call and across calls are shared, and give the same draws", {
