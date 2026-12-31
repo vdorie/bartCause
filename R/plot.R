@@ -103,8 +103,11 @@ plot_est <- function(
     stop("plot.set requires an object of class 'bartcFit'")
   }
 
-  estType <- if (x$method.rsp %in% c("tmle", "p.weight")) "pate" else "cate"
-  samples <- extract(x, type = estType, combineChains = FALSE)
+  samples <- if (x$method.rsp %in% c("tmle", "p.weight")) {
+    drawsOfEstimate(x$est, combineChains = FALSE)
+  } else {
+    extract(x, type = "cate", combineChains = FALSE)
+  }
   if (!is.list(samples)) {
     samples <- list(samples)
   }

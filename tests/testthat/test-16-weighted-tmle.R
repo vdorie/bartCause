@@ -215,7 +215,10 @@ test_that("refit gives the estimates of the fit where tmle draws random numbers"
   threads <- c(1L, if (identical(Sys.getenv("NOT_CRAN"), "true")) 2L)
   for (n.threads in threads) {
     for (post in c(TRUE, FALSE)) {
-      fit <- fitStub(drawingTMLE, n.threads = n.threads, post = post)
+      ## R warns where a worker is sent the frames of the callers too
+      expect_no_warning(
+        fit <- fitStub(drawingTMLE, n.threads = n.threads, post = post)
+      )
       label <- paste(n.threads, post)
       set.seed(1)
       session <- .GlobalEnv$.Random.seed
@@ -488,7 +491,7 @@ test_that("the p.weight standard error divides each draw by its own sum of score
   }
 })
 
-test_that("the p.weight standard error is that of the influence curve of the effect", {
+test_that("the p.weight standard error is how the effect varies between the rows, over their number", {
   set.seed(52)
   n.draws <- 3L
   ## inside the range of the response, so that no bound applies
@@ -497,45 +500,171 @@ test_that("the p.weight standard error is that of the influence curve of the eff
   mu.hat.1 <- mu.hat.0 + matrix(rnorm(n * n.draws, 0.1, 0.3), n, n.draws)
   p.score <- matrix(runif(n * n.draws, 0.2, 0.8), n, n.draws)
   z <- wdata$z
+  y <- wdata$y
+  ## a response that is missing takes no row out of the average
+  y[which(y > min(y) & y < max(y))[1:4]] <- NA
   for (estimand in c("ate", "att", "atc")) {
     for (weights in list(NULL, wdata$w)) {
-      got <- bartCause:::getPWeightEstimates(
-        wdata$y,
-        z,
-        weights,
-        estimand,
-        mu.hat.0,
-        mu.hat.1,
-        p.score,
-        NULL,
-        NULL
-      )
-      w <- if (is.null(weights)) rep(1, n) else weights
-      for (i in seq_len(n.draws)) {
-        e <- p.score[, i]
-        effect <- mu.hat.1[, i] - mu.hat.0[, i]
-        residual <- wdata$y - ifelse(z == 1, mu.hat.1[, i], mu.hat.0[, i])
-        ## the score of the group averaged over, and who is in it
-        g <- switch(estimand, ate = rep(1, n), att = e, atc = 1 - e)
-        own <- switch(estimand, ate = rep(1, n), att = z, atc = 1 - z)
-        est <- weighted.mean(effect, w * g)
-        curve <- w *
-          (g * (z / e - (1 - z) / (1 - e)) * residual + own * (effect - est)) /
-          mean(w * g)
-        expect_equal(
-          unname(got[i, ]),
-          c(est, sd(curve) / sqrt(n)),
-          label = paste(
-            estimand,
-            if (is.null(weights)) "unweighted" else "weighted"
+      for (scoresEstimated in c(FALSE, TRUE)) {
+        label <- paste(estimand, is.null(weights), scoresEstimated)
+        got <- bartCause:::getPWeightEstimates(
+          y,
+          z,
+          weights,
+          estimand,
+          mu.hat.0,
+          mu.hat.1,
+          p.score,
+          NULL,
+          NULL,
+          scoresEstimated
+        )
+        w <- if (is.null(weights)) rep(1, n) else weights
+        for (i in seq_len(n.draws)) {
+          e <- p.score[, i]
+          effect <- mu.hat.1[, i] - mu.hat.0[, i]
+          g <- switch(estimand, ate = rep(1, n), att = e, atc = 1 - e)
+          own <- switch(estimand, ate = rep(1, n), att = z, atc = 1 - z)
+          share <- w * (if (scoresEstimated) own else g)
+          k <- sum(share > 0)
+          share <- share / sum(share)
+          deviation <- effect - sum(share * effect)
+          expect_equal(
+            unname(got[i, ]),
+            c(
+              weighted.mean(effect, w * g),
+              sqrt(sum(share^2 * deviation^2) * k / (k - 1))
+            ),
+            label = label
           )
+        }
+        ## each row for the average of itself: the usual standard error of a mean
+        if (estimand == "ate" && is.null(weights)) {
+          effect <- mu.hat.1 - mu.hat.0
+          expect_equal(unname(got[, "se"]), apply(effect, 2L, sd) / sqrt(n))
+        }
+      }
+    }
+  }
+})
+
+test_that("p.weight draws of the population spread as the estimate and its standard error say", {
+  set.seed(54)
+  ## one draw of the effects many times over, so that nothing else varies
+  n.draws <- 4000L
+  mid <- mean(range(wdata$y))
+  mu.hat.0 <- matrix(mid, n, n.draws)
+  mu.hat.1 <- mu.hat.0 + rnorm(n, 0.1, 0.3)
+  p.score <- runif(n, 0.2, 0.8)
+  for (estimand in c("ate", "att", "atc")) {
+    for (weights in list(NULL, wdata$w)) {
+      for (scoresEstimated in c(FALSE, TRUE)) {
+        label <- paste(estimand, is.null(weights), scoresEstimated)
+        getEst <- function(resampled) {
+          bartCause:::getPWeightEstimates(
+            wdata$y,
+            wdata$z,
+            weights,
+            estimand,
+            mu.hat.0,
+            mu.hat.1,
+            p.score,
+            NULL,
+            NULL,
+            scoresEstimated,
+            resampled
+          )
+        }
+        est <- getEst(FALSE)
+        draws <- getEst(TRUE)
+        se <- est[[1L, "se"]]
+        expect_equal(draws[, "se"], est[, "se"], label = label)
+        expect_equal(sd(draws[, "est"]), se, tolerance = 0.06, label = label)
+        expect_lt(
+          abs(mean(draws[, "est"]) - est[[1L, "est"]]),
+          0.1 * se,
+          label = label
         )
       }
     }
   }
 })
 
-test_that("the built-in tmle and the p.weight standard error agree with the tmle package", {
+test_that("a p.weight fit has the population in the draws of the pate and not in the estimate", {
+  for (method.trt in c("glm", "bart")) {
+    pfit <- suppressMessages(bartc(
+      y,
+      z,
+      x1 + x2 + x3,
+      data = wdata,
+      weights = w,
+      method.trt = method.trt,
+      method.rsp = "p.weight",
+      estimand = "att",
+      verbose = FALSE,
+      n.burn = 3L,
+      n.samples = 13L,
+      n.trees = 7L,
+      n.chains = 2L,
+      n.threads = 1L,
+      seed = 8L
+    ))
+    est <- as.vector(t(pfit$est[,, "est"]))
+    before <- .GlobalEnv[[".Random.seed"]]
+    draws <- extract(pfit, "pate")
+    expect_identical(.GlobalEnv[[".Random.seed"]], before)
+    expect_false(isTRUE(all.equal(draws, est)))
+    expect_identical(extract(pfit, "pate"), draws)
+    expect_identical(
+      as.vector(t(extract(pfit, "pate", combineChains = FALSE))),
+      draws
+    )
+    expect_identical(
+      extract(suppressWarnings(refit(pfit)), "pate"),
+      draws
+    )
+
+    ## the estimate has none of it, and the interval of every style has
+    expect_equal(fitted(pfit, "pate"), mean(est))
+    expect_equal(summary(pfit)$estimates$estimate, mean(est))
+    quant <- summary(pfit, ci.style = "quant")$estimates
+    expect_equal(quant$estimate, mean(est))
+    expect_equal(
+      c(quant$ci.lower, quant$ci.upper),
+      unname(quantile(draws, c(0.025, 0.975)))
+    )
+
+    ## one score for each row from a model, or draws of them
+    mu <- function(type) {
+      matrix(
+        suppressWarnings(aperm(
+          extract(pfit, type, sample = "all", combineChains = FALSE),
+          c(3L, 1L, 2L)
+        )),
+        n
+      )
+    }
+    byHand <- bartCause:::getPWeightEstimates(
+      wdata$y,
+      wdata$z,
+      wdata$w,
+      "att",
+      mu("mu.0"),
+      mu("mu.1"),
+      if (method.trt == "glm") {
+        pfit$p.score
+      } else {
+        matrix(aperm(pfit$samples.p.score, c(3L, 1L, 2L)), n)
+      },
+      c(.005, .995),
+      c(0.025, 0.975),
+      scoresEstimated = method.trt == "glm"
+    )
+    expect_equal(matrix(pfit$est, ncol = 2L), unname(byHand))
+  }
+})
+
+test_that("the built-in tmle agrees with the tmle package", {
   skip_on_cran()
   skip_if_not_installed("tmle")
 
@@ -606,21 +735,6 @@ test_that("the built-in tmle and the p.weight standard error agree with the tmle
       label = estimand
     )
   }
-  expect_equal(
-    bartCause:::getPWeightEstimates(
-      wdata$y,
-      z,
-      NULL,
-      "ate",
-      cbind(at(0)),
-      cbind(at(1)),
-      p.score,
-      NULL,
-      NULL
-    )[1L, ],
-    direct("ate", at(0), at(1), p.score),
-    tolerance = 1e-5
-  )
 })
 
 test_that("refit reproduces att and atc estimates", {
@@ -648,41 +762,46 @@ test_that("refit reproduces att and atc estimates", {
   expectRows(suppressWarnings(refit(fit))$est, seq_len(n), label = "tmle atc")
 })
 
-test_that("the p.weight standard error under missing responses is the influence curve's over the observed rows", {
-  set.seed(71)
-  n.draws <- 4L
-  mu.hat.0 <- matrix(rnorm(n * n.draws, 0, 0.3), n, n.draws)
-  mu.hat.1 <- mu.hat.0 + 0.5
-  p.score <- matrix(runif(n * n.draws, 0.2, 0.8), n, n.draws)
-  y <- wdata$y
-  y[c(3L, 17L, 40L, 77L)] <- NA
-  obs <- !is.na(y)
-  got <- bartCause:::getPWeightEstimates(
-    y,
-    wdata$z,
-    NULL,
-    "ate",
-    mu.hat.0,
-    mu.hat.1,
-    p.score,
-    NULL,
-    NULL
+test_that("the built-in tmle has a standard error where its loss is not finite", {
+  local_mocked_bindings(
+    getTMLEFunction = function(weighted, ...) NULL,
+    .package = "bartCause"
   )
-  ## by hand, unweighted ate: bounded and scaled as the estimator does
-  m <- min(y, na.rm = TRUE)
-  M <- max(y, na.rm = TRUE)
-  r <- c(m - 0.1 * abs(m), M + 0.1 * abs(M))
-  y.st <- (pmin(pmax(y, r[1L]), r[2L]) - m) / (M - m)
-  for (i in seq_len(n.draws)) {
-    q0 <- (pmin(pmax(mu.hat.0[, i], m), M) - m) / (M - m)
-    q1 <- (pmin(pmax(mu.hat.1[, i], m), M) - m) / (M - m)
-    e <- p.score[, i]
-    z <- wdata$z
-    psi <- mean(q1 - q0)
-    ic <- (z / e - (1 - z) / (1 - e)) *
-      (y.st - ifelse(z == 1, q1, q0)) +
-      (q1 - q0 - psi)
-    expect_equal(unname(got[i, "se"]), sd(ic[obs]) / sqrt(sum(obs)) * (M - m))
+  ## every treated row answered 1, so that the first step takes the expected
+  ## outcomes of these to 1
+  z <- rep(c(0, 1), each = 20L)
+  y <- c(rep(c(0, 1), 10L), rep(1, 20L))
+  mu.hat.0 <- matrix(0.5, 40L, 3L)
+  mu.hat.1 <- matrix(0.99, 40L, 3L)
+  p.score <- rep(c(0.3, 0.3, 0.7, 0.7), 10L)
+  for (estimand in c("ate", "att", "atc")) {
+    getEst <- function(draws) {
+      suppressWarnings(bartCause:::getTMLEEstimates(
+        y,
+        z,
+        NULL,
+        estimand,
+        mu.hat.0[, draws, drop = FALSE],
+        mu.hat.1[, draws, drop = FALSE],
+        p.score,
+        c(.005, .995),
+        c(0.025, 0.975),
+        0.001,
+        20L,
+        n.threads = 1L
+      ))
+    }
+    for (draws in list(1L, 1:2, 1:3)) {
+      est <- getEst(draws)
+      expect_equal(dim(est), c(length(draws), 2L), label = estimand)
+      expect_equal(
+        unname(est[, "est"]),
+        rep(0.5, length(draws)),
+        tolerance = 1e-3
+      )
+      ## the controls alone vary: sd .5 over 20 of them
+      expect_true(all(est[, "se"] > 0.05 & est[, "se"] < 0.2), label = estimand)
+    }
   }
 })
 
@@ -1242,7 +1361,7 @@ test_that("standard errors are in the units of the response", {
   }
 })
 
-test_that("the p.weight summary combines the posterior variance with a standard error in the response's units", {
+test_that("the p.weight summary combines the posterior variance with the standard error", {
   set.seed(92)
   fit <- suppressWarnings(suppressMessages(
     bartc(
@@ -1267,8 +1386,6 @@ test_that("the p.weight summary combines the posterior variance with a standard 
     summary(fit, target = "pate")$estimates$sd,
     sqrt(var(est) + mean(se^2))
   )
-  ## the standard error is not on the unit interval: it is that of an estimate of the response's scale
-  expect_gt(mean(se), 0.01 * diff(range(wdata$y)))
 })
 
 ## tmle also evaluates the ATT and ATC unless told not to, which refits the treatment

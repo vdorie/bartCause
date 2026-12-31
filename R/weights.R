@@ -773,3 +773,16 @@ responseOnRows <- function(fit, data, missingRows) {
 observedResponse <- function(object) {
   responseOnRows(object$fit.rsp, object$data.rsp, object$missingRows)
 }
+
+## The variance, over samples of the population, of the average of each column of 'x'
+## by the 'weights' of its rows, a vector or one column for each of 'x', or NULL for
+## equal ones: the sum of the squared shares times the squared deviations, which with
+## equal weights is the variance of the rows over their number. A row of weight 0 is
+## none of the sample.
+averageVariance <- function(x, weights = NULL) {
+  weights <- matrix(if (is.null(weights)) 1 else weights, nrow(x), ncol(x))
+  n <- colSums(weights > 0)
+  total <- colSums(weights)
+  deviations <- t(t(x) - colSums(weights * x) / total)
+  colSums((weights * deviations)^2) / total^2 * n / (n - 1)
+}

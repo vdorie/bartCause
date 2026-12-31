@@ -602,7 +602,15 @@ fittedOnRowsFit <-
       ])
     }
 
-    result <- extractBartcFit(object, type, sample, combineChains = TRUE)
+    ## the estimates of these methods, without the sampling of the population that
+    ## the draws of the pate have
+    result <- if (
+      object$method.rsp %in% c("tmle", "p.weight") && type == "pate"
+    ) {
+      drawsOfEstimate(object$est)
+    } else {
+      extractBartcFit(object, type, sample, combineChains = TRUE)
+    }
 
     group.effects <- if (!is.null(object[["group.effects"]])) {
       object[["group.effects"]]
@@ -773,6 +781,55 @@ studentDfByChain <- function(object) {
   chainsBySamples(object$fit.rsp[["resid.df"]], object$n.chains)
 }
 
+## The draws of the estimate in 'est', those of a "p.weight" or "tmle" fit, or of
+## each of its groups where that is a list of these
+drawsOfEstimate <- function(est, combineChains = TRUE) {
+  if (is.list(est)) {
+    return(lapply(est, drawsOfEstimate, combineChains))
+  }
+  result <- if (is.null(dim(est))) {
+    est["est"]
+  } else if (length(dim(est)) == 2L) {
+    est[, "est"]
+  } else {
+    est[,, "est"]
+  }
+  if (combineChains && length(dim(result)) == 2L) {
+    as.vector(t(result))
+  } else {
+    result
+  }
+}
+
+## The estimates of a "p.weight" or "tmle" fit, from its draws and its common
+## support as they are now
+estimatesOfFit <- function(object, resampled = FALSE) {
+  draws <- bartcDraws(object, "mu")
+  p.score <- scoresToAdjustBy(
+    object[["p.score"]],
+    object[["samples.p.score"]],
+    object$method.trt
+  )
+  estimatesByScore(
+    object$method.rsp,
+    object$fitPars,
+    ## as in the response fits, over every row, the response of a row out of
+    ## the fit missing
+    observedResponse(object),
+    object$trt,
+    bcfObsCfToTrtCtl(draws$mu.hat.cf, draws$mu.hat.obs, object$trt),
+    bcfObsCfToTrtCtl(draws$mu.hat.obs, draws$mu.hat.cf, object$trt),
+    p.score,
+    object$commonSup.sub,
+    populationWeights(object),
+    responseFitWeights(object),
+    object$estimand,
+    if (isTRUE(object[["group.effects"]])) object[["group.by"]],
+    scoresAreEstimated(p.score, object$method.trt),
+    resampled
+  )
+}
+
 ## Works in the stored layout, where a one-chain result has no chain margin;
 ## extract.bartcFit() adds the margin on the way out. Internal callers use this.
 extractBartcFit <-
@@ -819,28 +876,17 @@ extractBartcFit <-
       }
 
       if (type == "pate") {
-        pateOf <- function(result) {
-          result <- if (is.null(dim(result))) {
-            result["est"]
-          } else if (length(dim(result)) == 2L) {
-            result[, "est"]
-          } else {
-            result[,, "est"]
-          }
-          if (combineChains && length(dim(result)) == 2L) {
-            as.vector(t(result))
-          } else {
-            result
-          }
+        ## the spread of the draws is all that is not known of the pate: a
+        ## "p.weight" estimate is that of a sample of the population drawn anew
+        est <- if (object$method.rsp == "p.weight") {
+          oldSeed <- currentSeed()
+          on.exit(restoreSeed(oldSeed))
+          .GlobalEnv$.Random.seed <- object$seed
+          estimatesOfFit(object, resampled = TRUE)
+        } else {
+          object$est
         }
-        result <- object$est
-        return(
-          if (is.null(object$group.by) || !group.effects) {
-            pateOf(result)
-          } else {
-            lapply(result, pateOf)
-          }
-        )
+        return(drawsOfEstimate(est, combineChains))
       }
     }
 
@@ -1222,7 +1268,6 @@ refit.bartcFit <- function(
       commonSup.sub
     )
   } else {
-    draws <- bartcDraws(object, "mu")
     ## from where the fit's own estimates started; a fit saved without that has the
     ## one seed
     seed <- object[["seed.est"]]
@@ -1232,26 +1277,7 @@ refit.bartcFit <- function(
     oldSeed <- currentSeed()
     on.exit(restoreSeed(oldSeed))
     .GlobalEnv$.Random.seed <- seed
-    object$est <- estimatesByScore(
-      object$method.rsp,
-      object$fitPars,
-      ## as in the response fits, over every row, the response of a row out of
-      ## the fit missing
-      observedResponse(object),
-      object$trt,
-      bcfObsCfToTrtCtl(draws$mu.hat.cf, draws$mu.hat.obs, object$trt),
-      bcfObsCfToTrtCtl(draws$mu.hat.obs, draws$mu.hat.cf, object$trt),
-      scoresToAdjustBy(
-        object[["p.score"]],
-        object[["samples.p.score"]],
-        object$method.trt
-      ),
-      commonSup.sub,
-      pop,
-      responseFitWeights(object),
-      object$estimand,
-      if (isTRUE(object[["group.effects"]])) object[["group.by"]]
-    )
+    object$est <- estimatesOfFit(object)
   }
 
   invisible(object)

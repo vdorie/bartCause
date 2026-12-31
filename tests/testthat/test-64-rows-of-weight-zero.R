@@ -160,7 +160,8 @@ test_that("rows of population weight 0 are in no part of an estimate", {
       mu("mu.1"),
       fit$p.score[isIn],
       c(.005, .995),
-      c(0.025, 0.975)
+      c(0.025, 0.975),
+      scoresEstimated = TRUE
     )
     expect_equal(unname(fit$est), unname(byHand), label = estimand)
   }
@@ -168,12 +169,14 @@ test_that("rows of population weight 0 are in no part of an estimate", {
   ## the spread of the effects in the population is over its rows, n of them
   icate <- extract(fit, "icate", sample = "all")[, isIn & zeroData$z == 0]
   w <- zeroData$w[isIn & zeroData$z == 0]
-  pate <- fit$est[, "est"]
-  within <- apply(icate - pate, 1L, function(e) sum(w * e^2) / sum(w)) *
+  share <- w / sum(w)
+  within <- apply(icate, 1L, function(e) {
+    sum(share^2 * (e - sum(share * e))^2)
+  }) *
     (length(w) / (length(w) - 1))
   expect_equal(
     summary(fit, pate.style = "var.exp")$estimates$sd,
-    sqrt(var(pate) + mean(within))
+    sqrt(var(fit$est[, "est"]) + mean(within))
   )
 })
 

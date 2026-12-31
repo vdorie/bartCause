@@ -31,25 +31,9 @@ summaryATEFunctions <- list(
       as.vector(samples.tmle[,, "est"])
     }
 
-    n.obs <- ncol(samples.icate)
-    n.samples <- nrow(samples.icate)
-
     est <- mean(samples.pate)
     var.between.samples <- var(samples.pate)
-    if (!is.null(weights)) {
-      variance.samples <- apply(
-        weights * t(samples.icate - samples.pate)^2,
-        2L,
-        sum
-      ) *
-        n.obs /
-        sum(weights) /
-        (n.obs - 1)
-    } else {
-      variance.samples <- apply(t(samples.icate - samples.pate)^2, 2L, sum) /
-        (n.obs - 1)
-    }
-    var.within.samples <- mean(variance.samples)
+    var.within.samples <- mean(averageVariance(t(samples.icate), weights))
 
     c(estimate = est, sd = sqrt(var.between.samples + var.within.samples))
   },
@@ -99,31 +83,14 @@ summaryATEFunctions <- list(
   },
 
   getPATEEstimate.bart.var.exp = function(samples.icate, weights) {
-    n.obs <- ncol(samples.icate)
-    n.samples <- nrow(samples.icate)
-
-    if (!is.null(weights)) {
-      samples.cate <- apply(weights * t(samples.icate), 2L, sum)
-      est <- mean(samples.cate)
-
-      var.between.samples <- var(samples.cate)
-      variance.samples <- apply(
-        weights * t(samples.icate - samples.cate)^2,
-        2L,
-        sum
-      ) *
-        n.obs /
-        sum(weights) /
-        (n.obs - 1)
+    samples.cate <- if (!is.null(weights)) {
+      as.vector(samples.icate %*% weights)
     } else {
-      est <- mean(samples.icate)
-
-      cate.samples <- apply(samples.icate, 1L, mean)
-      var.between.samples <- var(cate.samples)
-      # Each should be a sample of the variance across people
-      variance.samples <- apply(samples.icate, 1L, var)
+      rowMeans(samples.icate)
     }
-    var.within.samples <- mean(variance.samples)
+    est <- mean(samples.cate)
+    var.between.samples <- var(samples.cate)
+    var.within.samples <- mean(averageVariance(t(samples.icate), weights))
 
     c(estimate = est, sd = sqrt(var.between.samples + var.within.samples))
   },
@@ -294,7 +261,13 @@ getATEEstimates <- function(object, target, ci.style, ci.level, pate.style) {
         } else {
           getPATEEstimate.tmle.psi
         }
-        getATEInterval <- getPATEIntervalFunction.tmle(ci.style)
+        ## the draws of the pate of "p.weight" are of a sample of the population
+        ## drawn anew, as those of "bart" are, and not of the estimate alone
+        getATEInterval <- if (object$method.rsp == "p.weight") {
+          getPATEIntervalFunction.bart(ci.style)
+        } else {
+          getPATEIntervalFunction.tmle(ci.style)
+        }
       }
     } else {
       getATEEstimate <- if (pate.style == "var.exp") {

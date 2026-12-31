@@ -319,8 +319,19 @@ boundValues <- function(x, bounds) {
   x
 }
 
+## The effect by "p.weight" in each draw, 'est', the mean of the individual effects
+## weighted by the scores, and the standard error that it has for its rows being a
+## sample of the population, 'se'. What is not known of the expected outcomes is in
+## the spread of the draws and no part of 'se'.
+##
 ## 'mu.hat.0', 'mu.hat.1' and 'p.score' have a row for each row of the data and a
-## column for each draw; the scores can be one for each row
+## column for each draw; the scores can be one for each row. For att and atc the
+## sample is of rows counted by their scores, or, where a model estimated one score
+## for each row, 'scoresEstimated', of the rows of the group: such scores are fit to
+## the group at hand, and an average by them varies as the group's own does.
+##
+## With 'resampled', the estimate of each draw is that of a sample of the population
+## drawn anew: the rows have random weights, exponential ones times 'weights'.
 getPWeightEstimates <- function(
   y,
   z,
@@ -330,7 +341,9 @@ getPWeightEstimates <- function(
   mu.hat.1,
   p.score,
   yBounds,
-  p.scoreBounds
+  p.scoreBounds,
+  scoresEstimated = FALSE,
+  resampled = FALSE
 ) {
   if (!is.null(weights)) {
     weights <- rep_len(weights, length(y))
@@ -339,12 +352,6 @@ getPWeightEstimates <- function(
 
   m <- min(y, na.rm = TRUE)
   M <- max(y, na.rm = TRUE)
-
-  r <- range(y, na.rm = TRUE)
-  r <- r + 0.1 * c(-abs(r[1L]), abs(r[2L]))
-  y.st <- boundValues(y, r)
-  r.st <- range(y.st, na.rm = TRUE)
-  y.st <- (y.st - min(r.st)) / diff(r.st)
 
   ## map mu.hat to (0, 1)
   mu.hat.0 <- boundValues(
@@ -361,70 +368,28 @@ getPWeightEstimates <- function(
   p.score <- boundValues(p.score, p.scoreBounds)
 
   getPWeightEstimate <- getPWeightFunction(estimand, weights, icate, p.score)
-  tmleFuncs <- getTMLEFunctions(estimand)
-  mu.hat.1.deriv <- tmleFuncs$mu.hat.1.deriv
-  mu.hat.0.deriv <- tmleFuncs$mu.hat.0.deriv
-  ## the estimate's own divisor, one per draw: the (weighted) mean score
-  # nolint next: object_usage_linter. called by the body installed in getIC below
-  scoreMean <- function(score) {
-    if (!is.null(weights)) {
-      score <- score * weights
-    }
-    total <- if (is.null(dim(score))) sum(score) else colSums(score)
-    if (is.null(weights)) total / length(y) else total
-  }
-  if (!is.null(weights)) {
-    icBody <- switch(
-      estimand,
-      att = quote(t(
-        t(
-          length(y) *
-            weights *
-            (a.weight * (y - mu.hat) + z * t(t(icate) - psi))
-        ) /
-          scoreMean(p.score)
-      )),
-      atc = quote(t(
-        t(
-          length(y) *
-            weights *
-            (a.weight * (y - mu.hat) + (1 - z) * t(t(icate) - psi))
-        ) /
-          scoreMean(1 - p.score)
-      )),
-      ate = quote(
-        length(y) * weights * (a.weight * (y - mu.hat) + t(t(icate) - psi))
-      )
-    )
-  } else {
-    icBody <- switch(
-      estimand,
-      att = quote(t(
-        t(a.weight * (y - mu.hat) + z * t(t(icate) - psi)) / scoreMean(p.score)
-      )),
-      atc = quote(t(
-        t(a.weight * (y - mu.hat) + (1 - z) * t(t(icate) - psi)) /
-          scoreMean(1 - p.score)
-      )),
-      ate = quote(a.weight * (y - mu.hat) + t(t(icate) - psi))
-    )
-  }
-  getIC <- function(y, mu.hat, icate, psi, a.weight) {}
-  body(getIC) <- icBody
-
-  mu.hat <- mu.hat.1 * z + mu.hat.0 * (1 - z)
-
   psi <- getPWeightEstimate(z, weights, icate, p.score)
 
-  a.weight <- z *
-    mu.hat.1.deriv(z, weights, p.score) +
-    (1 - z) * mu.hat.0.deriv(z, weights, p.score)
-  ic <- getIC(y.st, mu.hat, icate, psi, a.weight)
+  sampled <- switch(
+    estimand,
+    att = if (scoresEstimated) z else p.score,
+    atc = if (scoresEstimated) 1 - z else 1 - p.score,
+    ate = rep_len(1, length(z))
+  )
+  sampled <- matrix(sampled, nrow(icate), ncol(icate))
+  if (!is.null(weights)) {
+    sampled <- sampled * weights
+  }
+
+  if (resampled) {
+    average <- function(rowWeights) {
+      colSums(rowWeights * icate) / colSums(rowWeights)
+    }
+    psi <- psi + average(sampled * rexp(length(sampled))) - average(sampled)
+  }
 
   ## the estimate and its standard error both go back from the unit interval to the response's scale
-  se <- apply(ic, 2L, sd, na.rm = TRUE) / sqrt(sum(!is.na(y))) * (M - m)
-
-  cbind(est = psi * (M - m), se = se)
+  cbind(est = psi, se = sqrt(averageVariance(icate, sampled))) * (M - m)
 }
 
 ## The scores that an estimate is adjusted by: their draws, which end in the rows,
@@ -437,6 +402,12 @@ scoresToAdjustBy <- function(p.score, samples, method.trt) {
   } else {
     samples
   }
+}
+
+## Whether the scores that an estimate is adjusted by, 'p.score', are a model's one
+## estimate for each row, and neither draws nor scores that were given
+scoresAreEstimated <- function(p.score, method.trt) {
+  is.null(dim(p.score)) && method.trt != "given"
 }
 
 ## Propensity scores laid out as the draws of the outcome, 'mu', are: one score for
@@ -473,7 +444,8 @@ scoresAsDraws <- function(p.score, mu) {
 ## each group. 'pars' are what the method was asked for, its fitPars. A row of
 ## weight 0 takes no part: one of population weight 0 is in no estimate, and the
 ## response of one that 'weights.rsp', the response fit's own weights, left out of
-## that fit is read as missing.
+## that fit is read as missing. 'scoresEstimated' and 'resampled' are those of
+## getPWeightEstimates.
 estimatesByScore <- function(
   method,
   pars,
@@ -486,8 +458,14 @@ estimatesByScore <- function(
   weights,
   weights.rsp,
   estimand,
-  group.by = NULL
+  group.by = NULL,
+  scoresEstimated = FALSE,
+  resampled = FALSE
 ) {
+  ## this frame goes to the workers of tmle, and an argument not yet evaluated
+  ## would take the caller's, with the whole fit, along
+  force(scoresEstimated)
+  force(resampled)
   if (method == "tmle" && isFALSE(pars$posteriorOfTMLE)) {
     averaged <- function(x) {
       if (is.null(dim(x))) x else apply(x, length(dim(x)), mean)
@@ -528,8 +506,14 @@ estimatesByScore <- function(
       byRow(mu.1, at),
       byRow(p.score, at)
     )
-    estimate <- if (method == "tmle") getTMLEEstimates else getPWeightEstimates
-    result <- do.call(estimate, c(given, pars))
+    result <- if (method == "tmle") {
+      do.call(getTMLEEstimates, c(given, pars))
+    } else {
+      do.call(
+        getPWeightEstimates,
+        c(given, pars, namedList(scoresEstimated, resampled))
+      )
+    }
     if (length(dim(mu.0)) > 2L) {
       result <- array(
         result,
@@ -568,6 +552,7 @@ adjustedEstimates <- function(
   call,
   env,
   p.score,
+  method.trt,
   weights,
   weights.rsp,
   estimand,
@@ -614,7 +599,8 @@ adjustedEstimates <- function(
     weights,
     weights.rsp,
     estimand,
-    group.by
+    group.by,
+    scoresAreEstimated(p.score, method.trt)
   )
   list(est = est, fitPars = pars, seed.est = seed.est)
 }
@@ -873,7 +859,7 @@ getTMLEEstimates <- function(
     loss.prev <- Inf
     loss <- calcLoss(y.st, z, mu.hat, p.score, weights)
     if (is.nan(loss) || is.na(loss) || is.infinite(loss)) {
-      return(psi)
+      return(c(psi, sd(ic) / sqrt(length(y.st))))
     }
 
     iter <- 0L

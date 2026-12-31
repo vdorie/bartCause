@@ -501,6 +501,7 @@ bartc <- function(
       responseCall,
       env,
       scoresToAdjustBy(p.score, samples.p.score, method.trt),
+      method.trt,
       popWeights$value,
       rspWeights$value,
       estimand,

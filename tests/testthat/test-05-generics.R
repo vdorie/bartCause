@@ -600,6 +600,42 @@ test_that("weighted tmle works with group.by", {
   }
 })
 
+test_that("a var.exp pate adds the variance of the weighted average of the effects over the rows", {
+  set.seed(63)
+  n.obs <- length(testData$y)
+  w <- rexp(n.obs)
+  for (method.rsp in c("bart", "p.weight")) {
+    for (weights in list(NULL, w)) {
+      fit <- bartc(
+        testData$y,
+        testData$z,
+        testData$x,
+        method.trt = "glm",
+        method.rsp = method.rsp,
+        weights = weights,
+        estimand = "ate",
+        verbose = FALSE,
+        n.burn = 0L,
+        n.samples = 7L,
+        n.trees = 13L,
+        n.chains = 2L,
+        n.threads = 1L
+      )
+      icate <- extract(fit, "icate", sample = "all")
+      share <- if (is.null(weights)) rep(1 / n.obs, n.obs) else w / sum(w)
+      average <- as.vector(icate %*% share)
+      within <- colSums((share * t(icate - average))^2) * n.obs / (n.obs - 1)
+      ## the estimates of "p.weight" bound the mean responses, these do not
+      expect_equal(
+        summary(fit, pate.style = "var.exp")$estimates$sd,
+        sqrt(var(average) + mean(within)),
+        tolerance = if (method.rsp == "bart") 1e-10 else 1e-2,
+        label = paste(method.rsp, is.null(weights))
+      )
+    }
+  }
+})
+
 test_that("summary works with different styles", {
   expect_is(summary(fit, ci.style = "norm"), "bartcFit.summary")
   expect_is(summary(fit, ci.style = "quant"), "bartcFit.summary")
@@ -659,7 +695,8 @@ test_that("summary works with different styles", {
     apply((icates - apply(icates, 1, mean))^2, 1, sum) / (n.obs - 1)
   )
 
-  expect_equal(sqrt(var_w + var_b), unweighted_summary$estimate$sd)
+  ## the variance between the rows is that of their average over their number
+  expect_equal(sqrt(var_w + var_b / n.obs), unweighted_summary$estimate$sd)
   expect_equal(
     var_tot,
     (var_w * (n.samples - 1) / n.samples + var_b * (n.obs - 1) / n.obs) *
@@ -1626,7 +1663,13 @@ test_that("p.weights sum with icate to the p.weight estimate, for every estimand
             sample = "all",
             combineChains = combineChains
           )
-          est <- extract(fit, "pate", combineChains = combineChains)
+          est <- if (combineChains && n.chains > 1L) {
+            t(fit$est[,, "est"])
+          } else if (n.chains > 1L) {
+            fit$est[,, "est"]
+          } else {
+            fit$est[, "est"]
+          }
           expect_equal(dim(pw), dim(icate), label = label)
           ## the observation margin is last
           total <- apply(pw * icate, seq_len(length(dim(pw)) - 1L), sum)
