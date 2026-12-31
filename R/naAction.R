@@ -576,11 +576,9 @@ variablesShown <- function(rows, isWhole) {
       } else {
         ## on new rows, by what it kept of those that were fit
         read <- of$terms[[text]]
-        if (is.null(read)) {
-          read <- list(kept = e, place = of$env)
-        }
-        given <- visibleIn(rows, read$place)
-        value <- valueIfAny(eval(read$kept, given, read$place))
+        env <- if (is.null(read)) of$env else alone(read$place)
+        kept <- if (is.null(read)) e else read$kept
+        value <- valueIfAny(eval(kept, visibleIn(rows, env), env))
         if (NROW(value) == rows$n) {
           label <- paste0("'", text, "'")
           show(value, text, label, "term", expr = e, env = of$env)

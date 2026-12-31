@@ -52,6 +52,10 @@ recordOf <- function(rows, models) {
   ## what group.by is written as can be a term of the other model
   groups <- Filter(function(of) is.call(of$expr), rows$groups)
   groups <- lapply(groups, function(of) list(kept = of$expr, place = of$place))
+  ## saving an environment that is below a package warns
+  asLists <- function(of) {
+    list(kept = of$kept, place = as.list(of$place, all.names = TRUE))
+  }
   list(
     hasData = rows$hasData,
     treatment = treatment,
@@ -63,7 +67,11 @@ recordOf <- function(rows, models) {
     equations = lapply(rows$equations, function(of) {
       ## a matrix or a data frame is its columns
       expr <- if (is.null(of$shown)) of$expr else of$shown
-      list(expr = expr, label = of$label, terms = c(of$terms, groups))
+      list(
+        expr = expr,
+        label = of$label,
+        terms = lapply(c(of$terms, groups), asLists)
+      )
     }),
     made = lapply(rows$made, function(of) {
       of[c("kept", "expr", "isHeld", "reads", "columns", "place")]
