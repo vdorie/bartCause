@@ -456,8 +456,8 @@ fittedGroupLevels <- function(fit) {
 
 ## Stops where 'groups', those of new rows, hold one that no row fit took, under
 ## group.by as a fixed effect of a stan4bart, glm or glmer fit, in the words that
-## dbarts has for its own. A group that is a number has no levels.
-checkFixedGroups <- function(fit, column, groups) {
+## dbarts has for its own, naming the 'argument' that gave them. A group that is a number has no levels.
+checkFixedGroups <- function(fit, column, groups, argument) {
   if (inherits(fit, c("bart", "bartBCF"))) {
     return(invisible(NULL))
   }
@@ -479,7 +479,7 @@ checkFixedGroups <- function(fit, column, groups) {
     dbartsInternal("unseenLevelsMessage")(
       column,
       unseen,
-      "newdata",
+      argument,
       declare = FALSE
     ),
     call. = FALSE

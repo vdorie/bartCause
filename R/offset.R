@@ -416,7 +416,7 @@ readOffset <- function(rows, model) {
         rows,
         given,
         written$env,
-        written$seed,
+        written$restore,
         label,
         asRows = onEachRow
       )

@@ -290,12 +290,8 @@ predict.bartcFit <-
       if (type != "p.score") "rsp",
       if (type == "p.score" || p.scoreAsCovariate) "trt"
     )
-    groups <- groupsOfNewRows(
-      record,
-      x.new,
-      models,
-      if (!missing(group.by)) group.by
-    )
+    groupsGiven <- if (!missing(group.by)) group.by
+    groups <- groupsOfNewRows(record, x.new, models, groupsGiven)
     if (naAction$isOwn) {
       asked <- naAction$ask(record, x.new, models, groups, offset, isAtOwn)
       record <- asked$record
@@ -337,7 +333,13 @@ predict.bartcFit <-
       }
       of <- record$models[[model]]$group
       if (isTRUE(of$isFixed)) {
-        checkFixedGroups(fit, of$name, groups[[model]])
+        fromArgument <- of$argument == "group.by" && !is.null(groupsGiven)
+        checkFixedGroups(
+          fit,
+          of$name,
+          groups[[model]],
+          if (fromArgument) "group.by" else "newdata"
+        )
       }
       ## a row missing its group is at a new group of its own, where 'na.action'
       ## does not see it, whose effects stan4bart draws from the fitted distribution
@@ -882,8 +884,8 @@ extractBartcFit <-
         ## the spread of the draws is all that is not known of the pate: a
         ## "p.weight" estimate is that of a sample of the population drawn anew
         est <- if (object$method.rsp == "p.weight") {
-          oldSeed <- currentSeed()
-          on.exit(restoreSeed(oldSeed))
+          restoreSession <- seedRestorer()
+          on.exit(restoreSession())
           .GlobalEnv$.Random.seed <- object$seed
           estimatesOfFit(object, resampled = TRUE)
         } else {
@@ -897,8 +899,8 @@ extractBartcFit <-
     # nolint next: object_usage_linter. used in with(object, ...) below
     pop <- populationWeights(object)
 
-    oldSeed <- currentSeed()
-    on.exit(restoreSeed(oldSeed))
+    restoreSession <- seedRestorer()
+    on.exit(restoreSession())
     .GlobalEnv$.Random.seed <- object$seed
 
     n.chains <- object$n.chains
@@ -1257,8 +1259,8 @@ refit.bartcFit <- function(
     if (is.null(seed)) {
       seed <- object$seed
     }
-    oldSeed <- currentSeed()
-    on.exit(restoreSeed(oldSeed))
+    restoreSession <- seedRestorer()
+    on.exit(restoreSession())
     .GlobalEnv$.Random.seed <- seed
     object$est <- estimatesOfFit(object, n.threads = n.threads)
   }

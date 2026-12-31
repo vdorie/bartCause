@@ -269,8 +269,8 @@ test_that("refit gives the estimates of the fit where tmle draws random numbers"
 })
 
 test_that("a session with no seed yet keeps its kind of generator", {
-  before <- currentSeed()
-  on.exit(restoreSeed(before))
+  restoreSession <- seedRestorer()
+  on.exit(restoreSession())
   threads <- c(1L, if (identical(Sys.getenv("NOT_CRAN"), "true")) 2L)
   for (kind in c("Mersenne-Twister", "Wichmann-Hill")) {
     for (n.threads in threads) {

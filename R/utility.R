@@ -219,12 +219,9 @@ isListCall <- function(expr) {
   is.call(expr) && identical(expr[[1L]], quote(list))
 }
 
-## The state of R's random numbers, as the function that restoreSeed() calls to
-## put it back; dbarts', which keeps a session's lack of a seed, and the kinds of
-## generator then
-currentSeed <- function() dbartsInternal("protectRandomSeed")()
-
-restoreSeed <- function(seed) seed()
+## A function that puts R's random numbers back as they are now; dbarts', which
+## keeps a session's lack of a seed, and the kinds of generator then
+seedRestorer <- function() dbartsInternal("protectRandomSeed")()
 
 ## Evaluates 'expr' with R's random numbers left as they were
 withSeedKept <- function(expr) dbartsInternal("withPreservedSeed")(expr)

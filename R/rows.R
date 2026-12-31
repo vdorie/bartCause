@@ -352,7 +352,7 @@ withValues <- function(rows, z) {
     grepl("^(use.ranef|confounders|parametric)", names(rows$written))
   for (argument in names(rows$written)[!isEquation]) {
     of <- rows$written[[argument]]
-    rows$written[[argument]]$seed <- currentSeed()
+    rows$written[[argument]]$restore <- seedRestorer()
     rows$values[argument] <- list(eval(
       of$expr,
       visibleIn(rows, of$env),
@@ -1124,8 +1124,8 @@ treatmentColumns <- function(rows) {
 ## other treatment and not all. A column of its value that is the treatment itself
 ## does not count.
 changesElsewhere <- function(expr, rows, given, env) {
-  after <- currentSeed()
-  on.exit(restoreSeed(after))
+  restoreAfter <- seedRestorer()
+  on.exit(restoreAfter())
   columns <- treatmentColumns(rows)
   ## the two values that are fit: a missing one and a third arm stay as they are, so
   ## that rows picked by the treatment are the same ones
@@ -1155,7 +1155,7 @@ changesElsewhere <- function(expr, rows, given, env) {
     return(FALSE)
   }
   valueWith <- function(read) {
-    restoreSeed(after)
+    restoreAfter()
     valueIfAny(quietly(eval(expr, list2env(read, parent = scope))))
   }
   value <- valueWith(read)
@@ -1244,25 +1244,25 @@ tableAsGiven <- function(rows, env) {
 }
 
 ## 'expr', which 'env' has the variables of beside the table as 'given' and which was
-## 'value', worked out again with the random numbers from 'seed' on: what it is at the
-## 'other' treatment, and whether it 'changes' with that. Stops for one that has a
-## 'label' in a message and reads the treatment of other rows, as z - mean(z) does.
-## 'asRows' makes its value one for each row.
+## 'value', worked out again with the random numbers that 'restoreStart' puts back:
+## what it is at the 'other' treatment, and whether it 'changes' with that. Stops for
+## one that has a 'label' in a message and reads the treatment of other rows, as
+## z - mean(z) does. 'asRows' makes its value one for each row.
 atBoth <- function(
   expr,
   value,
   rows,
   given,
   env,
-  seed,
+  restoreStart,
   label = NULL,
   asRows = identity
 ) {
   arm <- rows$z$arm
-  after <- currentSeed()
-  on.exit(restoreSeed(after))
+  restoreAfter <- seedRestorer()
+  on.exit(restoreAfter())
   valueAt <- function(arm) {
-    restoreSeed(seed)
+    restoreStart()
     at <- atArm(rows, arm, given, asGiven = TRUE)
     valueIfAny(quietly(eval(expr, at, env)))
   }
@@ -1412,13 +1412,14 @@ withGroup <- function(rows, written, value, name) {
     of <- neededAlone(expr, given, written$env)
     of$isHeld <- of$isHeld || isOther
   }
-  seed <- currentSeed()
+  restoreStart <- seedRestorer()
   of$reads <- is.language(expr) &&
     any(
       names(rows$sets) %in%
         columnsMadeOf(inColumns(expr, rows), given, written$env)
     ) ||
-    is.call(expr) && atBoth(expr, value, rows, given, written$env, seed)$changes
+    is.call(expr) &&
+      atBoth(expr, value, rows, given, written$env, restoreStart)$changes
   rows$groups[[added$name]] <- of
   list(rows = rows, name = added$name)
 }
@@ -1593,7 +1594,7 @@ readVariable <- function(e, rows, given, env, role) {
   text <- deparse1(e)
   now <- inColumns(e, rows)
   isSwapped <- !identical(now, e)
-  seed <- currentSeed()
+  restoreStart <- seedRestorer()
   ## a term that says something is made a column, for that to be said once
   said <- FALSE
   value <- withCallingHandlers(
@@ -1608,7 +1609,7 @@ readVariable <- function(e, rows, given, env, role) {
   }
   kept <- keptCall(value, now)
   label <- if (is.call(e)) paste0("'", text, "'")
-  at <- atBoth(kept, value, rows, given, env, seed, label)
+  at <- atBoth(kept, value, rows, given, env, restoreStart, label)
   reads <- is.call(e) && at$changes
   if (reads) {
     refuseNoValue(text, value, at$other, rows, role)

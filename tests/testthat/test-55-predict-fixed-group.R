@@ -113,12 +113,24 @@ test_that("predict beside a parametric equation agrees with the models' own, wha
         ## other rows' groups than the ones that newdata holds
         groups <- values[c(3:10)]
         expectFixedGroups(fit, form[[2L]], groups, info)
+        newLevel <- c("e", as.character(groups[-1L]))
         expect_error(
-          predict(fit, fgNew, group.by = c("e", as.character(groups[-1L]))),
-          "has a level not present in the training data: 'e'. Recode it",
+          predict(fit, fgNew, group.by = newLevel),
+          "in 'group.by' has a level not present in the training data: 'e'",
           fixed = TRUE,
           info = info
         )
+        ## groups read from a column of newdata are said to be in 'newdata'
+        if (form[[2L]] == "g") {
+          rows <- fgNew
+          rows$g <- newLevel
+          expect_error(
+            predict(fit, rows),
+            "in 'newdata' has a level not present in the training data: 'e'",
+            fixed = TRUE,
+            info = info
+          )
+        }
       }
     }
   }

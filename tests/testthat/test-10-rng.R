@@ -127,10 +127,13 @@ test_that("seed defaults to NULL, and seed = NA reads as NULL with one warning",
   expect_warning(fitBartc(seed = NULL), NA)
   expect_warning(fitBartc(method.trt = "glm", seed = NULL), NA)
   expect_warning(fitBartc(method.trt = "none", seed = NULL), NA)
-  expect_warning(
-    fitBartc(method.rsp = "tmle", method.trt = "glm", seed = NULL),
-    NA
-  )
+  ## without the package, the "tmle" route warns of that
+  if (requireNamespace("tmle", quietly = TRUE)) {
+    expect_warning(
+      fitBartc(method.rsp = "tmle", method.trt = "glm", seed = NULL),
+      NA
+    )
+  }
   expect_warning(fitBartc(method.rsp = "p.weight", seed = NULL), NA)
   expect_warning(
     fitBartc(method.rsp = "bcf", method.trt = "glm", seed = NULL),

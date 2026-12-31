@@ -474,8 +474,8 @@ bartc <- function(
 
   ## the fits
   if (!is.null(seed)) {
-    oldSeed <- currentSeed()
-    on.exit(restoreSeed(oldSeed), add = TRUE)
+    restoreSession <- seedRestorer()
+    on.exit(restoreSession(), add = TRUE)
     set.seed(seed)
   }
   p.score <- samples.p.score <- NULL
