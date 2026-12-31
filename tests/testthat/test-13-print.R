@@ -119,6 +119,27 @@ test_that("print.bartcFit.summary omits the population-TE line for non-norm ci s
   expect_true(any(grepl("population TE approximated by", out.norm)))
   expect_false(any(grepl("population TE approximated by", out.quant)))
   expect_true(any(grepl("empirical quantiles", out.quant)))
+
+  ## what the sd is of, by method
+  says <- function(method, pate.style = "ppd") {
+    s <- summary(fit, pate.style = pate.style)
+    s$method.rsp <- method
+    sub(
+      ".*approximated by: ",
+      "",
+      grep("approximated by", capture.output(print(s)), value = TRUE)
+    )
+  }
+  expect_equal(says("bart"), "posterior predictive distribution")
+  expect_equal(
+    says("p.weight"),
+    "posterior draws and variation of the effect between people"
+  )
+  expect_equal(
+    says("tmle"),
+    "standard errors of tmle and any spread of its draws"
+  )
+  expect_equal(says("p.weight", "var.exp"), "variance expansion")
 })
 
 test_that("print.bartcFit.summary reports common support cutoffs and suppressed counts", {

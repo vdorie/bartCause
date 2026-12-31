@@ -778,11 +778,13 @@ observedResponse <- function(object) {
 ## by the 'weights' of its rows, a vector or one column for each of 'x', or NULL for
 ## equal ones: the sum of the squared shares times the squared deviations, which with
 ## equal weights is the variance of the rows over their number. A row of weight 0 is
-## none of the sample.
+## none of the sample, and a sample of one row does not say how another would differ.
 averageVariance <- function(x, weights = NULL) {
   weights <- matrix(if (is.null(weights)) 1 else weights, nrow(x), ncol(x))
   n <- colSums(weights > 0)
   total <- colSums(weights)
   deviations <- t(t(x) - colSums(weights * x) / total)
-  colSums((weights * deviations)^2) / total^2 * n / (n - 1)
+  result <- colSums((weights * deviations)^2) / total^2 * n / (n - 1)
+  result[n < 2] <- NA_real_
+  result
 }

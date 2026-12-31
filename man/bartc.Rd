@@ -931,7 +931,12 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   \item{\code{group.by}}{optional factor vector containing the groups in which
                          treatment effects are estimated}
   \item{\code{est}}{matrix or array of posterior samples of the treatment effect
-                    estimate}
+                    estimate, or a list of these by group. For \code{"p.weight"}
+                    and \code{"tmle"}, the last dimension has \code{"est"}, the
+                    estimate, and \code{"se"}, its standard error: for
+                    \code{"p.weight"}, how much the average effect varies from
+                    one sample of people to the next; for \code{"tmle"}, the one
+                    that method gives}
   \item{\code{p.score}}{the vector of propensity scores used as a covariate in
                         the response model, when applicable}
   \item{\code{samples.p.score}}{matrix or array of posterior samples of the

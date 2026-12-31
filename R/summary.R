@@ -25,61 +25,13 @@ summaryATEFunctions <- list(
     samples.icate,
     weights
   ) {
-    samples.pate <- if (length(dim(samples.tmle)) == 2L) {
-      samples.tmle[, "est"]
-    } else {
-      as.vector(samples.tmle[,, "est"])
-    }
-
-    est <- mean(samples.pate)
-    var.between.samples <- var(samples.pate)
-    var.within.samples <- mean(averageVariance(t(samples.icate), weights))
-
-    c(estimate = est, sd = sqrt(var.between.samples + var.within.samples))
+    expandVariance(drawsOfEstimate(samples.tmle), samples.icate, weights)
   },
 
   getPATEEstimate.tmle.psi = function(samples.tmle) {
-    samples.pate <- if (length(dim(samples.tmle)) == 2L) {
-      samples.tmle[, "est"]
-    } else {
-      as.vector(samples.tmle[,, "est"])
-    }
-
-    est <- mean(samples.pate)
-    var.between.samples <- var(samples.pate)
-    variance.samples <- if (length(dim(samples.tmle)) == 2L) {
-      samples.tmle[, "se"]^2
-    } else {
-      samples.tmle[,, "se"]^2
-    }
-    var.within.samples <- mean(variance.samples)
-
-    c(estimate = est, sd = sqrt(var.between.samples + var.within.samples))
-  },
-
-  getPATEIntervalFunction.tmle = function(ci.style) {
-    switch(
-      ci.style,
-      norm = function(ci.probs, estimate) {
-        estimate[["estimate"]] + estimate[["sd"]] * qnorm(ci.probs)
-      },
-      quant = function(ci.probs, samples.tmle) {
-        samples.pate <- if (length(dim(samples.tmle)) == 2L) {
-          samples.tmle[, "est"]
-        } else {
-          as.vector(samples.tmle[,, "est"])
-        }
-        unname(quantile(samples.pate, ci.probs))
-      },
-      hpd = function(ci.level, samples.tmle) {
-        samples.pate <- if (length(dim(samples.tmle)) == 2L) {
-          samples.tmle[, "est"]
-        } else {
-          as.vector(samples.tmle[,, "est"])
-        }
-        getHPDInterval(samples.pate, ci.level)
-      }
-    )
+    samples.pate <- drawsOfEstimate(samples.tmle)
+    se <- drawsOfEstimate(samples.tmle, column = "se")
+    c(estimate = mean(samples.pate), sd = sqrt(var(samples.pate) + mean(se^2)))
   },
 
   getPATEEstimate.bart.var.exp = function(samples.icate, weights) {
@@ -88,11 +40,7 @@ summaryATEFunctions <- list(
     } else {
       rowMeans(samples.icate)
     }
-    est <- mean(samples.cate)
-    var.between.samples <- var(samples.cate)
-    var.within.samples <- mean(averageVariance(t(samples.icate), weights))
-
-    c(estimate = est, sd = sqrt(var.between.samples + var.within.samples))
+    expandVariance(samples.cate, samples.icate, weights)
   },
 
   ## 'weights' are the population weights' shares of the rows averaged over, NULL
@@ -132,14 +80,14 @@ summaryATEFunctions <- list(
     c(estimate = est, sd = sd)
   },
 
-  getPATEIntervalFunction.bart = function(ci.style) {
+  getPATEIntervalFunction = function(ci.style) {
     switch(
       ci.style,
       norm = function(ci.probs, estimate) {
         estimate[["estimate"]] + estimate[["sd"]] * qnorm(ci.probs)
       },
       quant = function(ci.probs, samples.pate) {
-        unname(quantile(samples.pate, ci.probs))
+        getQuantileInterval(samples.pate, ci.probs)
       },
       hpd = function(ci.level, samples.pate) {
         getHPDInterval(samples.pate, ci.level)
@@ -194,7 +142,7 @@ summaryATEFunctions <- list(
         estimate[["estimate"]] + estimate[["sd"]] * qnorm(ci.probs)
       },
       quant = function(ci.probs, samples.sate) {
-        unname(quantile(samples.sate, ci.probs))
+        getQuantileInterval(samples.sate, ci.probs)
       },
       hpd = function(ci.level, samples.sate) {
         getHPDInterval(samples.sate, ci.level)
@@ -218,7 +166,7 @@ summaryATEFunctions <- list(
         estimate[["estimate"]] + estimate[["sd"]] * qnorm(ci.probs)
       },
       quant = function(ci.probs, samples.cate) {
-        unname(quantile(samples.cate, ci.probs))
+        getQuantileInterval(samples.cate, ci.probs)
       },
       hpd = function(ci.level, samples.cate) {
         getHPDInterval(samples.cate, ci.level)
@@ -227,14 +175,21 @@ summaryATEFunctions <- list(
   }
 )
 
+## The estimate from the 'draws' of it and its sd, the variance of the draws expanded
+## by that of the average of the individual effects over samples of the rows
+expandVariance <- function(draws, samples.icate, weights) {
+  within <- mean(averageVariance(t(samples.icate), weights))
+  c(estimate = mean(draws), sd = sqrt(var(draws) + within))
+}
+
 getATEEstimates <- function(object, target, ci.style, ci.level, pate.style) {
   # nolint next: object_usage_linter. read by name through intervalCall below
   ci.probs <- c((1 - ci.level) / 2, 1 - (1 - ci.level) / 2)
 
   # for R CMD check
   getPATEEstimate.tmle.nosamp <- getPATEIntervalFunction.tmle.nosamp <- getPATEEstimate.tmle.var.exp <-
-    getPATEEstimate.tmle.psi <- getPATEIntervalFunction.tmle <- getPATEEstimate.bart.var.exp <-
-      getPATEEstimate.bart.ppd <- getPATEIntervalFunction.bart <- getSATEEstimate.bart <-
+    getPATEEstimate.tmle.psi <- getPATEEstimate.bart.var.exp <-
+      getPATEEstimate.bart.ppd <- getPATEIntervalFunction <- getSATEEstimate.bart <-
         getSATEIntervalFunction.bart <- getCATEEstimate.bart <- getCATEIntervalFunction.bart <- NULL
   for (functionName in names(summaryATEFunctions)) {
     assign(functionName, summaryATEFunctions[[functionName]])
@@ -261,13 +216,7 @@ getATEEstimates <- function(object, target, ci.style, ci.level, pate.style) {
         } else {
           getPATEEstimate.tmle.psi
         }
-        ## the draws of the pate of "p.weight" are of a sample of the population
-        ## drawn anew, as those of "bart" are, and not of the estimate alone
-        getATEInterval <- if (object$method.rsp == "p.weight") {
-          getPATEIntervalFunction.bart(ci.style)
-        } else {
-          getPATEIntervalFunction.tmle(ci.style)
-        }
+        getATEInterval <- getPATEIntervalFunction(ci.style)
       }
     } else {
       getATEEstimate <- if (pate.style == "var.exp") {
@@ -275,7 +224,7 @@ getATEEstimates <- function(object, target, ci.style, ci.level, pate.style) {
       } else {
         getPATEEstimate.bart.ppd
       }
-      getATEInterval <- getPATEIntervalFunction.bart(ci.style)
+      getATEInterval <- getPATEIntervalFunction(ci.style)
     }
   } else if (target == "sate") {
     getATEEstimate <- getSATEEstimate.bart
@@ -509,16 +458,12 @@ getATEEstimates <- function(object, target, ci.style, ci.level, pate.style) {
       } else {
         vapply(levelObs, function(rows) sum(pop[rows]), 0) / sum(pop[allObs])
       }
-      ## a group of no population weight adds nothing, its draws being NA;
-      ## the whole of no weight is an error
+      ## a group of no rows or no population weight adds nothing, its draws
+      ## being NA; the whole of no weight is an error
       if (!is.null(pop)) {
         weightShares(pop, allObs)
       }
-      inTotal <- if (is.null(pop)) {
-        rep_len(TRUE, length(weights.g))
-      } else {
-        weights.g > 0
-      }
+      inTotal <- weights.g > 0
       for (varName in c("samples.cate", "samples.pate", "samples.sate")) {
         if (varName %in% estimateVariables || varName %in% intervalVariables) {
           assign(
@@ -798,6 +743,10 @@ print.bartcFit.summary <- function(x, ...) {
       "  population TE approximated by: ",
       if (x$ci.info$pate.style == "var.exp") {
         "variance expansion"
+      } else if (x$method.rsp == "p.weight") {
+        "posterior draws and variation of the effect between people"
+      } else if (x$method.rsp == "tmle") {
+        "standard errors of tmle and any spread of its draws"
       } else {
         "posterior predictive distribution"
       },

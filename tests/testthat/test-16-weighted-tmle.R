@@ -664,6 +664,78 @@ test_that("a p.weight fit has the population in the draws of the pate and not in
   }
 })
 
+test_that("a group with too few rows for an interval has NA, and the others and the total theirs", {
+  group <- rep(c("a", "b", "c"), length.out = n)
+  fitWith <- function(n.treated, ...) {
+    z <- wdata$z
+    z[group == "b"] <- rep(c(1, 0), c(n.treated, sum(group == "b") - n.treated))
+    suppressMessages(bartc(
+      wdata$y,
+      z,
+      wdata[c("x1", "x2", "x3")],
+      estimand = "att",
+      group.by = group,
+      group.effects = TRUE,
+      verbose = FALSE,
+      n.burn = 3L,
+      n.samples = 13L,
+      n.trees = 7L,
+      n.chains = 2L,
+      n.threads = 1L,
+      seed = 8L,
+      ...
+    ))
+  }
+  ends <- c("ci.lower", "ci.upper")
+
+  ## one treated row does not say how the effect varies between them
+  for (n.treated in 0:1) {
+    pfit <- fitWith(n.treated, method.trt = "glm", method.rsp = "p.weight")
+    draws <- extract(pfit, "pate")
+    expect_true(all(is.na(draws$b)))
+    for (ci.style in c("norm", "quant", "hpd")) {
+      est <- summary(pfit, ci.style = ci.style)$estimates
+      label <- paste(n.treated, ci.style)
+      expect_false(is.na(est["b", "estimate"]), label = label)
+      expect_true(all(is.na(est["b", c("sd", ends)])), label = label)
+      expect_false(anyNA(est[c("a", "c"), ]), label = label)
+    }
+    est <- summary(pfit, ci.style = "quant")$estimates
+    expect_equal(
+      unlist(est["c", ends], use.names = FALSE),
+      unname(quantile(draws$c, c(0.025, 0.975)))
+    )
+  }
+  ## by scores that are draws, every row of the group has a share
+  pfit <- fitWith(0L, method.trt = "bart", method.rsp = "p.weight")
+  expect_false(anyNA(summary(pfit, ci.style = "quant")$estimates))
+
+  bfit <- fitWith(0L, method.trt = "glm", method.rsp = "bart")
+  for (target in c("pate", "sate", "cate")) {
+    for (ci.style in c("quant", "hpd")) {
+      est <- summary(bfit, target = target, ci.style = ci.style)$estimates
+      label <- paste(target, ci.style)
+      expect_true(all(is.na(est["b", ends])), label = label)
+      expect_false(anyNA(est[c("a", "c", "total"), ]), label = label)
+    }
+    draws <- extract(bfit, target)
+    size <- est[c("a", "c"), "n"]
+    expect_equal(
+      unlist(
+        summary(bfit, target = target, ci.style = "quant")$estimates[
+          "total",
+          ends
+        ],
+        use.names = FALSE
+      ),
+      unname(quantile(
+        (size[1L] * draws$a + size[2L] * draws$c) / sum(size),
+        c(0.025, 0.975)
+      ))
+    )
+  }
+})
+
 test_that("the built-in tmle agrees with the tmle package", {
   skip_on_cran()
   skip_if_not_installed("tmle")

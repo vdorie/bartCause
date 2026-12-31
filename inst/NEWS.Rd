@@ -712,12 +712,18 @@
             which came from the built-in estimator, were not converted back to
             the scale of the response, and \code{weights} together with
             \code{posteriorOfTMLE = FALSE} failed with an error.
-      \item \code{summary} of a \code{"p.weight"} fit gave little more than
-            the spread of the posterior draws, as the standard errors it adds
-            were on a 0 to 1 scale. The \code{sd} and the intervals now also
-            hold how the effect varies between people, in the units of the
-            response, and are wider where it does. The draws of the
-            \code{"pate"} from \code{extract} hold this too.
+      \item \code{summary} of a \code{"p.weight"} fit added a standard error
+            that did not follow the units of the response: far too small where
+            the response has a wide range, and too large where it has a narrow
+            one. The \code{sd} and the intervals now hold the spread of the
+            posterior draws and how the effect varies between people, in the
+            units of the response, so that they can be wider or narrower than
+            before. The draws of the \code{"pate"} from \code{extract} hold
+            both too.
+      \item \code{summary} of a \code{"bart"} fit with \code{ci.style}
+            \code{"quant"} or \code{"hpd"} failed where a group had no treated
+            rows for the ATT, or no control rows for the ATC. That group's
+            interval is now \code{NA}.
       \item \code{summary} with \code{pate.style = "var.exp"} gave an
             \code{sd} near that of the effects of single people, far too
             large: it did not divide their variance by their number.

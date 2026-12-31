@@ -381,15 +381,17 @@ getPWeightEstimates <- function(
     sampled <- sampled * weights
   }
 
+  se <- sqrt(averageVariance(icate, sampled))
   if (resampled) {
     average <- function(rowWeights) {
       colSums(rowWeights * icate) / colSums(rowWeights)
     }
     psi <- psi + average(sampled * rexp(length(sampled))) - average(sampled)
+    psi[is.na(se)] <- NA_real_
   }
 
   ## the estimate and its standard error both go back from the unit interval to the response's scale
-  cbind(est = psi, se = sqrt(averageVariance(icate, sampled))) * (M - m)
+  cbind(est = psi, se = se) * (M - m)
 }
 
 ## The scores that an estimate is adjusted by: their draws, which end in the rows,

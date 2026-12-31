@@ -782,17 +782,18 @@ studentDfByChain <- function(object) {
 }
 
 ## The draws of the estimate in 'est', those of a "p.weight" or "tmle" fit, or of
-## each of its groups where that is a list of these
-drawsOfEstimate <- function(est, combineChains = TRUE) {
+## each of its groups where that is a list of these; with 'column' "se", those of
+## its standard error
+drawsOfEstimate <- function(est, combineChains = TRUE, column = "est") {
   if (is.list(est)) {
-    return(lapply(est, drawsOfEstimate, combineChains))
+    return(lapply(est, drawsOfEstimate, combineChains, column))
   }
   result <- if (is.null(dim(est))) {
-    est["est"]
+    est[column]
   } else if (length(dim(est)) == 2L) {
-    est[, "est"]
+    est[, column]
   } else {
-    est[,, "est"]
+    est[,, column]
   }
   if (combineChains && length(dim(result)) == 2L) {
     as.vector(t(result))

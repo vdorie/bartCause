@@ -29,9 +29,12 @@
     Level of confidence for intervals.
   }
   \item{pate.style}{
-    For target \code{"pate"}, calculate uncertainty by using \code{"ppd"} - the posterior
-    predictive distribution or \code{"var.exp"} a variance expansion formula, which adds how the effect
-    varies between people, over their number, to the variance of the posterior draws.
+    For target \code{"pate"}, how the \code{sd} and the \code{"norm"} interval are found.
+    \code{"ppd"} - for response methods \code{"bart"} and \code{"bcf"}, from the posterior predictive
+    distribution; for \code{"p.weight"} and \code{"tmle"}, from the posterior draws of the estimate and
+    their standard errors. \code{"var.exp"} - for every method, a variance expansion formula, which adds
+    how the effect varies between people, over their number, to the variance of the posterior draws. The
+    other intervals are the same for both.
   }
   \item{\dots}{ 
     Not used at moment, but present to match \code{summary} generic signature.
@@ -49,14 +52,21 @@
   credible intervals. Thus the estimates for CATE, SATE, and PATE all should be reported as the same
   but with increasing degrees of uncertainty.
 
-  What the \code{sd} of the PATE holds depends on the response method. For \code{"bart"} and
+  With the default \code{pate.style}, what the \code{sd} of the PATE holds depends on the response
+  method. For \code{"bart"} and
   \code{"bcf"} it is the spread of the posterior draws and the noise of new outcomes, but not how the
   effect varies between the people of the population. For \code{"p.weight"} it is the spread of the
   posterior draws and how much the average effect varies from one sample of people to the next, but not
   the noise of new outcomes. The draws of its PATE, which \code{extract} returns and which the
   \code{"quant"} and \code{"hpd"} intervals use, weight the people at random, so that each draw is of
   a new sample of them. For \code{"tmle"} it is the spread of the draws and the standard error that
-  \code{"tmle"} gives each of them.
+  \code{"tmle"} gives each of them; its \code{"quant"} and \code{"hpd"} intervals use the draws alone,
+  without their standard errors.
+
+  A group with no treated observations for the ATT, or no control ones for the ATC, has \code{NA} for its
+  \code{sd} and interval; so does one with a single such observation where the variation between people
+  is part of them. A \code{"p.weight"} fit whose scores are given, or are posterior draws, averages over
+  every observation of a group by its scores and has both.
 
   For a \code{family = "student"} fit, the noise variance is \eqn{\sigma^2 \nu / (\nu - 2)} in a draw of
   \eqn{\nu} degrees of freedom. At \eqn{\nu \le 2}{nu <= 2} it is infinite, and so are the SATE and PATE
@@ -73,8 +83,8 @@
 
   With population weights (\code{weights} in \code{\link{bartc}}), every average is weighted: each
   observation counts by its share of the weights over the observations averaged, so results do not
-  depend on the weights' scale. The SATE and PATE uncertainty includes the response noise of that
-  weighted average, \eqn{\sigma^2 \sum_i a_i^2 / w_i}, with \eqn{a_i} an observation's share and
+  depend on the weights' scale. For \code{"bart"} and \code{"bcf"}, the SATE and PATE uncertainty includes
+  the response noise of that weighted average, \eqn{\sigma^2 \sum_i a_i^2 / w_i}, with \eqn{a_i} an observation's share and
   \eqn{w_i} its weight in the response fit (1 for an unweighted fit, a count under
   \code{weights.type = "frequency"}); an observation with a missing response adds its term once more
   to the SATE. Observations are treated as independent. The printed summary gives the Kish effective
