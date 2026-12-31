@@ -676,6 +676,7 @@ test_that("a group with too few rows for an interval has NA, and the others and 
       estimand = "att",
       group.by = group,
       group.effects = TRUE,
+      use.ranef = FALSE,
       verbose = FALSE,
       n.burn = 3L,
       n.samples = 13L,
