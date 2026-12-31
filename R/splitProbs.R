@@ -297,6 +297,9 @@ withoutColumns <- function(given, columns) {
   values
 }
 
+## Which 'names' are those that bartc gives a column of propensity scores
+isScoreColumn <- function(names) grepl("^(ps)+$", names)
+
 ## The settings that the propensity 'model' has of the call, read in 'env', whose
 ## values by the names of columns leave out the columns that the outcome model alone
 ## has: those that 'isTreatment' says, and the propensity score. 'shared' names the
@@ -305,7 +308,7 @@ withoutOutcomeColumns <- function(call, env, model, isTreatment, shared) {
   confounders <- model$trees[[1L]]
   outcomeOwn <- function(given) {
     named <- names(valuesByColumn(given))
-    named <- unique(named[isTreatment(named) | grepl("^(ps)+$", named)])
+    named <- unique(named[isTreatment(named) | isScoreColumn(named)])
     if (length(named) == 0L) {
       return(named)
     }
@@ -355,4 +358,33 @@ withoutOutcomeColumns <- function(call, env, model, isTreatment, shared) {
     }
   }
   call
+}
+
+## Evaluates 'expr', the propensity fit. Where blocks() or interactions() names a
+## column that the outcome model alone has, the treatment's as 'isTreatment' says or
+## the propensity score, the error says where such a setting goes.
+withGroupsExplained <- function(expr, isTreatment) {
+  withCallingHandlers(
+    expr,
+    error = function(e) {
+      said <- "^cannot resolve (.*): unrecognized variable name '(.*)'$"
+      message <- conditionMessage(e)
+      what <- sub(said, "\\1", message)
+      name <- sub(said, "\\2", message)
+      if (
+        what %in%
+          c("block group", "interaction group", "forbidden interaction") &&
+          (isTreatment(name) || isScoreColumn(name))
+      ) {
+        stop(
+          "the propensity score model has no '",
+          name,
+          "'; give '",
+          if (what == "block group") "blocks" else "interactions",
+          "' in args.rsp",
+          call. = FALSE
+        )
+      }
+    }
+  )
 }

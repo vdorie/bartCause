@@ -116,6 +116,29 @@ test_that("a constraint on the treatment in the call is the outcome's alone", {
   }
 })
 
+test_that("groups of columns that the scores' model has not all of say where they go", {
+  call <- quote(bartc(y, z, x1 + x2, data = setData))
+  said <- function(name, setting) {
+    paste0(
+      "the propensity score model has no '",
+      name,
+      "'; give '",
+      setting,
+      "' in args.rsp"
+    )
+  }
+  call$blocks <- quote(blocks(list(c("x1", "x2"), c("ps", "z"))))
+  expect_error(setFit(call), said("ps", "blocks"), fixed = TRUE)
+  call$blocks <- quote(blocks(list(c("x1", "z"), c("ps", "x2"))))
+  expect_error(setFit(call), said("z", "blocks"), fixed = TRUE)
+  call$blocks <- NULL
+  call$interactions <- quote(interactions(forbid = list(c("x1", "z"))))
+  expect_error(setFit(call), said("z", "interactions"), fixed = TRUE)
+  ## a name that neither model has is an unknown name
+  call$interactions <- quote(interactions(forbid = list(c("x1", "x9"))))
+  expect_error(setFit(call), "unrecognized variable name 'x9'", fixed = TRUE)
+})
+
 test_that("'bart_args' governs, and is read where it was written", {
   skip_if_not_installed("stan4bart")
 

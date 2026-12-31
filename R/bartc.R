@@ -250,6 +250,12 @@ bartc <- function(
   isTreatment <- function(names) {
     names %in% c(rows$treatment, if (rows$hasData) deparse1(rows$z$expr))
   }
+  ## and those that are worked out from it, which the propensity model leaves out
+  isOfTreatment <- function(names) {
+    isTreatment(names) |
+      names %in%
+        c(rows$reads, rows$computed, names(rows$sets), rows$treatmentFrom)
+  }
 
   ## the propensity model
   propensity <- NULL
@@ -309,11 +315,7 @@ bartc <- function(
         shared,
         env,
         model.trt,
-        function(names) {
-          isTreatment(names) |
-            names %in%
-              c(rows$reads, rows$computed, names(rows$sets), rows$treatmentFrom)
-        },
+        isOfTreatment,
         setdiff(
           c("split.probs", "n.cuts", "monotone", if (byStan4bart) "bart_args"),
           c(names(own$rsp$settings), bartArgs.rsp)
@@ -452,11 +454,14 @@ bartc <- function(
       cat("fitting treatment model via method '", method.trt, "'\n", sep = "")
     }
     propensity <- withBartcCall(
-      fitPropensity(
-        method.trt,
-        model.trt,
-        as.call(c(quote(bartc), settings.trt)),
-        env
+      withGroupsExplained(
+        fitPropensity(
+          method.trt,
+          model.trt,
+          as.call(c(quote(bartc), settings.trt)),
+          env
+        ),
+        isOfTreatment
       ),
       sysCall
     )
