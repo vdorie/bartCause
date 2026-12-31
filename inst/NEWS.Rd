@@ -715,12 +715,18 @@
       \item The standard errors of \code{"p.weight"} fits, and of the
             built-in \code{"tmle"} estimator used when \pkg{tmle} is not
             installed, were on a 0 to 1 scale and are now in the units of the
-            response, as the estimates are. The \code{sd} and the intervals
-            from \code{summary} for those fits are wider than before, by about
-            40 to 50 percent in a simulation with a response of range 38.
+            response, as the estimates are. Those for \code{"ate"} were also
+            far too small. In a simulation where the \code{"p.weight"} estimate
+            had a standard deviation of .13 from one data set to the next,
+            1.0-10 gave a standard error of .005 and it is now .13; the
+            \code{sd} and the intervals from \code{summary} are wider by 40 to
+            45 percent. With \code{weights}, the variation of the effect
+            between rows is now weighted in the standard error too.
       \item The built-in \code{method.rsp = "tmle"} estimator, used when
             \pkg{tmle} is not installed and there are no \code{weights},
-            failed with \code{posteriorOfTMLE = FALSE}.
+            failed with \code{posteriorOfTMLE = FALSE}. Its \code{"ate"}
+            and \code{"atc"} estimates change, as the steps after the first
+            went the wrong way.
       \item The \code{"p.weight"} standard error of an \code{"att"} or
             \code{"atc"} fit divides each draw by the sum of its scores, as the
             estimate does, with and without \code{weights}. With \code{weights}

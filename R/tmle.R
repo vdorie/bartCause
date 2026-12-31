@@ -162,6 +162,10 @@ getTMLEFunction <- function(
   tmle
 }
 
+## The influence curve of each effect, 'getIC', and the directions its parts give
+## the built-in TMLE to move the expected outcomes and the scores in. A row's
+## residual is taken times 1 / p.score for a treated one and -1 / (1 - p.score)
+## for a control, and, for att and atc, times the score of the group averaged over.
 getTMLEFunctions <- function(estimand) {
   createFunctionWithBody <- function(body, ...) {
     matchedCall <- match.call()
@@ -195,16 +199,17 @@ getTMLEFunctions <- function(estimand) {
     p.scoreBody <- quote(icate - psi)
     icBody <- quote((a.weight * (y - mu.hat) + z * (icate - psi)) / mean(z))
   } else if (estimand == "atc") {
-    mu.hat.0Body <- quote(1)
-    mu.hat.1Body <- quote(-(1 - p.score) / p.score)
-    p.scoreBody <- quote(icate - psi)
+    mu.hat.0Body <- quote(-1)
+    mu.hat.1Body <- quote((1 - p.score) / p.score)
+    p.scoreBody <- quote(psi - icate)
     icBody <- quote(
       (a.weight * (y - mu.hat) + (1 - z) * (icate - psi)) / mean(1 - z)
     )
   } else if (estimand == "ate") {
-    mu.hat.0Body <- quote(1 - p.score / (1 - p.score))
-    mu.hat.1Body <- quote(1 - (1 - p.score) / p.score)
-    p.scoreBody <- quote(icate - psi)
+    mu.hat.0Body <- quote(-1 / (1 - p.score))
+    mu.hat.1Body <- quote(1 / p.score)
+    ## the average over every row does not go by the scores
+    p.scoreBody <- quote(0)
     icBody <- quote(a.weight * (y - mu.hat) + (icate - psi))
   }
   calcLossBody <- quote(

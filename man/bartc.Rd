@@ -481,10 +481,11 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
           \eqn{p(z_i | x_i)}, normalized to sum to one within each posterior
           draw. For ATC, they are proportional to \eqn{1 - p(z_i | x_i)}. When
           \code{weights} are supplied, each is multiplied by its observation's
-          population weight before normalizing. The standard error of each draw is in the
+          population weight before normalizing. The standard error of each draw is that of
+          the influence curve of the effect, as for \code{"tmle"}, in the
           units of the response, and \code{summary} combines it with the
-          posterior variance of the estimates. For ATE, \code{"p.weight"} is equal to
-          \code{"bart"}.
+          posterior variance of the estimates. For ATE, the estimate of
+          \code{"p.weight"} is equal to that of \code{"bart"}.
     \item \code{"tmle"} - individual effects are estimated as in \code{"bart"}
           and a weighted average is taken as in \code{"p.weight"}, however the
           response surface estimates and propensity scores are corrected by

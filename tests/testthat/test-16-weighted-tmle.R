@@ -419,7 +419,7 @@ test_that("the built-in tmle estimator runs on draws and on a single set of mean
       n.threads = 1L
     ))
   }
-  ## recorded from the estimator before weights were routed to the tmle package; the standard error is on the response's scale
+  ## recorded after 20 steps; the standard error is on the response's scale
   expect_equal(
     getEst("att", mu.hat.0, mu.hat.1, p.score),
     c(0.1470576251, 1.0439643746),
@@ -428,13 +428,13 @@ test_that("the built-in tmle estimator runs on draws and on a single set of mean
   )
   expect_equal(
     getEst("atc", mu.hat.0, mu.hat.1, p.score),
-    c(0.3185100733, 0.7013298939),
+    c(0.1420476649, 0.6893743833),
     tolerance = 1e-8,
     check.attributes = FALSE
   )
   expect_equal(
     getEst("ate", mu.hat.0, mu.hat.1, p.score),
-    c(0.1443936942, 0.3494200887),
+    c(0.1512659448, 0.7903868723),
     tolerance = 1e-8,
     check.attributes = FALSE
   )
@@ -486,6 +486,141 @@ test_that("the p.weight standard error divides each draw by its own sum of score
       )
     }
   }
+})
+
+test_that("the p.weight standard error is that of the influence curve of the effect", {
+  set.seed(52)
+  n.draws <- 3L
+  ## inside the range of the response, so that no bound applies
+  mid <- mean(range(wdata$y))
+  mu.hat.0 <- matrix(mid + rnorm(n * n.draws, 0, 0.3), n, n.draws)
+  mu.hat.1 <- mu.hat.0 + matrix(rnorm(n * n.draws, 0.1, 0.3), n, n.draws)
+  p.score <- matrix(runif(n * n.draws, 0.2, 0.8), n, n.draws)
+  z <- wdata$z
+  for (estimand in c("ate", "att", "atc")) {
+    for (weights in list(NULL, wdata$w)) {
+      got <- bartCause:::getPWeightEstimates(
+        wdata$y,
+        z,
+        weights,
+        estimand,
+        mu.hat.0,
+        mu.hat.1,
+        p.score,
+        NULL,
+        NULL
+      )
+      w <- if (is.null(weights)) rep(1, n) else weights
+      for (i in seq_len(n.draws)) {
+        e <- p.score[, i]
+        effect <- mu.hat.1[, i] - mu.hat.0[, i]
+        residual <- wdata$y - ifelse(z == 1, mu.hat.1[, i], mu.hat.0[, i])
+        ## the score of the group averaged over, and who is in it
+        g <- switch(estimand, ate = rep(1, n), att = e, atc = 1 - e)
+        own <- switch(estimand, ate = rep(1, n), att = z, atc = 1 - z)
+        est <- weighted.mean(effect, w * g)
+        curve <- w *
+          (g * (z / e - (1 - z) / (1 - e)) * residual + own * (effect - est)) /
+          mean(w * g)
+        expect_equal(
+          unname(got[i, ]),
+          c(est, sd(curve) / sqrt(n)),
+          label = paste(
+            estimand,
+            if (is.null(weights)) "unweighted" else "weighted"
+          )
+        )
+      }
+    }
+  }
+})
+
+test_that("the built-in tmle and the p.weight standard error agree with the tmle package", {
+  skip_on_cran()
+  skip_if_not_installed("tmle")
+
+  z <- wdata$z
+  direct <- function(estimand, mu.hat.0, mu.hat.1, p.score) {
+    est <- tmle::tmle(
+      Y = wdata$y,
+      A = z,
+      W = matrix(0, n, 1L),
+      Q = cbind(Q0W = mu.hat.0, Q1W = mu.hat.1),
+      g1W = p.score
+    )$estimates[[toupper(estimand)]]
+    c(est = est$psi, se = sqrt(est$var.psi))
+  }
+  builtIn <- function(estimand, mu.hat.0, mu.hat.1, p.score) {
+    local_mocked_bindings(
+      getTMLEFunction = function(weighted, ...) NULL,
+      .package = "bartCause"
+    )
+    bartCause:::getTMLEEstimates(
+      wdata$y,
+      z,
+      NULL,
+      estimand,
+      mu.hat.0,
+      mu.hat.1,
+      p.score,
+      c(.005, .995),
+      c(0.025, 0.975),
+      0.001,
+      2000L,
+      n.threads = 1L
+    )
+  }
+
+  ## expected outcomes that owe the average effect a correction
+  set.seed(53)
+  mid <- mean(range(wdata$y))
+  mu.hat.0 <- mid + rnorm(n, 0, 0.3)
+  mu.hat.1 <- mu.hat.0 + rnorm(n, 0.1, 0.3)
+  p.score <- runif(n, 0.2, 0.8)
+  expect_equal(
+    builtIn("ate", mu.hat.0, mu.hat.1, p.score),
+    direct("ate", mu.hat.0, mu.hat.1, p.score),
+    tolerance = 1e-5
+  )
+
+  ## a logistic regression in each arm and one score for every row owe it none,
+  ## so that every method starts at the same place
+  m <- min(wdata$y)
+  range.y <- diff(range(wdata$y))
+  logistic <- suppressWarnings(glm(
+    (y - m) / range.y ~ z * (x1 + x2 + x3),
+    binomial,
+    data = wdata
+  ))
+  at <- function(z) {
+    m +
+      range.y *
+        unname(predict(logistic, transform(wdata, z = z), type = "response"))
+  }
+  p.score <- rep(mean(z), n)
+  for (estimand in c("ate", "att", "atc")) {
+    expect_equal(
+      builtIn(estimand, at(0), at(1), p.score),
+      direct(estimand, at(0), at(1), p.score),
+      tolerance = 1e-4,
+      label = estimand
+    )
+  }
+  expect_equal(
+    bartCause:::getPWeightEstimates(
+      wdata$y,
+      z,
+      NULL,
+      "ate",
+      cbind(at(0)),
+      cbind(at(1)),
+      p.score,
+      NULL,
+      NULL
+    )[1L, ],
+    direct("ate", at(0), at(1), p.score),
+    tolerance = 1e-5
+  )
 })
 
 test_that("refit reproduces att and atc estimates", {
@@ -544,7 +679,7 @@ test_that("the p.weight standard error under missing responses is the influence 
     e <- p.score[, i]
     z <- wdata$z
     psi <- mean(q1 - q0)
-    ic <- (z * (1 - (1 - e) / e) + (1 - z) * (1 - e / (1 - e))) *
+    ic <- (z / e - (1 - z) / (1 - e)) *
       (y.st - ifelse(z == 1, q1, q0)) +
       (q1 - q0 - psi)
     expect_equal(unname(got[i, "se"]), sd(ic[obs]) / sqrt(sum(obs)) * (M - m))

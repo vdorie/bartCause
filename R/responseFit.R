@@ -378,7 +378,9 @@ getPWeightEstimates <- function(
       estimand,
       att = quote(t(
         t(
-          length(y) * weights * a.weight * (y - mu.hat) + z * t(t(icate) - psi)
+          length(y) *
+            weights *
+            (a.weight * (y - mu.hat) + z * t(t(icate) - psi))
         ) /
           scoreMean(p.score)
       )),
@@ -386,14 +388,12 @@ getPWeightEstimates <- function(
         t(
           length(y) *
             weights *
-            a.weight *
-            (y - mu.hat) +
-            (1 - z) * t(t(icate) - psi)
+            (a.weight * (y - mu.hat) + (1 - z) * t(t(icate) - psi))
         ) /
           scoreMean(1 - p.score)
       )),
       ate = quote(
-        length(y) * weights * a.weight * (y - mu.hat) + t(t(icate) - psi)
+        length(y) * weights * (a.weight * (y - mu.hat) + t(t(icate) - psi))
       )
     )
   } else {
