@@ -275,14 +275,14 @@ test_that("tmle's groups each need both treatments", {
   ))
   expect_error(setFit(call), paste0(said, "no group has both"))
   call$group.by <- quote(ifelse(g == 2 & z == 1, "t", g))
-  expect_error(setFit(call), paste0(said, "group '2' has only one"))
+  expect_error(setFit(call), paste0(said, "group '2' lacks one"))
   ## the rows that are fit are the ones that count
   inUse <- call
   inUse$subset <- quote(g != 2 | z == 1)
   inUse$group.by <- quote(ifelse(g == 2, 1, g))
   expect_error(setFit(inUse), NA)
   inUse$group.by <- quote(g)
-  expect_error(setFit(inUse), paste0(said, "group '2' has only one"))
+  expect_error(setFit(inUse), paste0(said, "group '2' lacks one"))
   call$method.rsp <- "bart"
   expect_length(summary(setFit(call))$estimates$estimate, 6L)
 })

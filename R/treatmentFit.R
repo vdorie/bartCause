@@ -252,6 +252,23 @@ readBartFamily <- function(family, env) {
   list(value = value, shown = family)
 }
 
+## The 'call' of a fit to a binary response by BART, with its family as readBartFamily
+## has it, and what the fit's own call is to have in its place, 'shown'. A two-category
+## ordinal model is the probit one, which stan4bart, having no "ordinal", is handed
+## written out.
+withFamilyRead <- function(call, env, byStan4bart) {
+  family <- call[["family"]]
+  if (is.null(family)) {
+    return(list(call = call, shown = NULL))
+  }
+  if (identical(bartTreatmentFamilyName(family, env), "ordinal")) {
+    family <- if (byStan4bart) quote(binomial("probit")) else "probit"
+  }
+  read <- readBartFamily(family, env)
+  call[["family"]] <- read$value
+  list(call = call, shown = read$shown)
+}
+
 ## The family args.trt gives a glm fit, read once. The spellings the BART
 ## propensity model reads, "logistic", "probit" and "ordinal" (the probit
 ## model at two categories), and dbarts's own family
@@ -375,21 +392,9 @@ fitPropensityBART <- function(model, call, env) {
     refuseCrossvalidation()
   }
 
-  ## a function or a call that is not a name dbarts reads is evaluated here once,
-  ## its value checked and given to the fit, and the expression put back in the
-  ## fit's call afterward
-  shownFamily <- NULL
-  family <- call[["family"]]
-  if (!is.null(family)) {
-    ## a two-category ordinal model is the probit one, which stan4bart, having no
-    ## "ordinal", is handed written out
-    if (identical(bartTreatmentFamilyName(family, env), "ordinal")) {
-      family <- if (byStan4bart) quote(binomial("probit")) else "probit"
-    }
-    read <- readBartFamily(family, env)
-    call[["family"]] <- read$value
-    shownFamily <- read$shown
-  }
+  read <- withFamilyRead(call, env, byStan4bart)
+  call <- read$call
+  shownFamily <- read$shown
 
   if (byStan4bart) {
     fit <- withCutsRefused(
@@ -431,4 +436,60 @@ fitPropensityBART <- function(model, call, env) {
     p.score = apply(samples, length(dim(samples)), mean),
     samples = samples
   )
+}
+
+## The probability that the response of each row of 'rows' is recorded, under control,
+## 'ctl', and under treatment, 'trt', by a model of 'isRecorded' that has the terms of
+## the outcome's, the treatment among them. It is of the kind that 'method' names, "glm"
+## or "bart", with the settings of 'call', read in 'env', and is fit to the rows that
+## are 'isIn' an estimate; the others have NA. Each is a value for each row, or by BART,
+## with 'byDraw', draws laid out as the outcome's.
+fitRecorded <- function(
+  method,
+  rows,
+  isRecorded,
+  isIn,
+  call,
+  env,
+  weights = NULL,
+  byDraw = TRUE
+) {
+  kept <- rows$keptBy$rsp
+  name <- freeName("recorded", c(names(rows$table), rows$taken))
+  rows$table[[name]] <- replace(numeric(rows$n), kept, as.numeric(isRecorded))
+  rows$response <- name
+  rows$offsets <- NULL
+  rows$keptBy$rsp <- kept[isIn]
+  if (!is.null(weights)) {
+    weights <- weights$full / mean(weights$value)
+  }
+  model <- modelOf(rows, "rsp", env, weights = weights, taken = all.vars(call))
+  if (method == "glm") {
+    fit <- fitPropensityGLM(model, call, env)$fit
+    own <- rbind(fitted(fit))
+    other <- rbind(predict(fit, testRows(model), type = "response"))
+  } else {
+    byStan4bart <- isSemiparametric(model)
+    call <- withFamilyRead(call, env, byStan4bart)$call
+    fit <- if (byStan4bart) {
+      fitOutcomeStan4bart(stan4bartModel(model), call, env)
+    } else {
+      fitOutcomeBART(model, call, env)
+    }
+    own <- fit$mu.hat.obs
+    other <- fit$mu.hat.cf
+  }
+  z <- rows$z$arm[kept[isIn]]
+  p <- list(
+    ctl = bcfObsCfToTrtCtl(other, own, z),
+    trt = bcfObsCfToTrtCtl(own, other, z)
+  )
+  ## a row that is in no estimate has no place among those that are
+  places <- match(seq_along(isIn), which(isIn))
+  lapply(p, function(p) {
+    if (method == "glm" || !byDraw) {
+      p <- unname(apply(p, length(dim(p)), mean))
+    }
+    onRows(p, places)
+  })
 }

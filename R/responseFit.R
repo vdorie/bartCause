@@ -444,10 +444,10 @@ scoresAsDraws <- function(p.score, mu) {
 ## expected outcomes 'mu.0' and 'mu.1' and of the propensity scores, over the
 ## 'rows' of the common support, or, where 'group.by' has the groups, those of
 ## each group. 'pars' are what the method was asked for, its fitPars. A row of
-## weight 0 takes no part: one of population weight 0 is in no estimate, and the
-## response of one that 'weights.rsp', the response fit's own weights, left out of
-## that fit is read as missing. 'scoresEstimated' and 'resampled' are those of
-## getPWeightEstimates.
+## population weight 0 is in no estimate, and the response of one that 'weights.rsp',
+## the response fit's own weights, left out of that fit is read as missing.
+## 'scoresEstimated' and 'resampled' are those of getPWeightEstimates, 'p.recorded',
+## laid out as the scores, and 'n.threads' those of getTMLEEstimates.
 estimatesByScore <- function(
   method,
   pars,
@@ -462,28 +462,32 @@ estimatesByScore <- function(
   estimand,
   group.by = NULL,
   scoresEstimated = FALSE,
-  resampled = FALSE
+  resampled = FALSE,
+  p.recorded = NULL,
+  n.threads = 1L
 ) {
-  ## this frame goes to the workers of tmle, and an argument not yet evaluated
-  ## would take the caller's, with the whole fit, along
-  force(scoresEstimated)
-  force(resampled)
   if (method == "tmle" && isFALSE(pars$posteriorOfTMLE)) {
     averaged <- function(x) {
       if (is.null(dim(x))) x else apply(x, length(dim(x)), mean)
     }
     p.score <- averaged(p.score)
+    p.recorded <- lapply(p.recorded, averaged)
     mu.0 <- averaged(mu.0)
     mu.1 <- averaged(mu.1)
   }
   pars$posteriorOfTMLE <- NULL
   p.score <- scoresAsDraws(p.score, mu.1)
+  p.recorded <- lapply(p.recorded, scoresAsDraws, mu.1)
   if (!is.null(weights)) {
     rows <- rows & weights > 0
   }
   y[weights.rsp <= 0] <- NA
-  if (method == "tmle") {
-    rows <- rows & !is.na(y)
+  if (method == "tmle" && anyNA(y[rows]) && length(p.recorded) == 0L) {
+    stop(
+      "refit of a \"tmle\" fit made by an earlier version is not supported with missing responses; ",
+      "call bartc again with the new common support rule instead",
+      call. = FALSE
+    )
   }
   ## the estimators have the rows first and then the draws, a chain after the
   ## other, as they are where the chains are combined: tmle::tmle draws on R's
@@ -509,7 +513,11 @@ estimatesByScore <- function(
       byRow(p.score, at)
     )
     result <- if (method == "tmle") {
-      do.call(getTMLEEstimates, c(given, pars))
+      p.recorded <- lapply(p.recorded, byRow, at)
+      do.call(
+        getTMLEEstimates,
+        c(given, pars, namedList(p.recorded, n.threads))
+      )
     } else {
       do.call(
         getPWeightEstimates,
@@ -532,7 +540,13 @@ estimatesByScore <- function(
     return(estimateOn(rows))
   }
   if (method == "tmle") {
-    refuseGroupsOfOneArm(group.by[rows], trt[rows], weights[rows], estimand)
+    refuseGroupsOfOneArm(
+      group.by[rows],
+      trt[rows],
+      weights[rows],
+      estimand,
+      !is.na(y[rows])
+    )
   }
   est <- lapply(levels(group.by), function(level) {
     at <- group.by %in% level & rows
@@ -546,8 +560,8 @@ estimatesByScore <- function(
 ## The effect by the response method 'method' from the fit 'of' an outcome, with
 ## the settings of 'call', read in 'env', and what they were, as 'fitPars', by the
 ## groups 'group.by' where the call asks for these. 'seed.est' is where R's random
-## numbers stood before tmle::tmle, which can draw from them: with it and the count
-## of threads, one of the settings, refit() gives the same estimates.
+## numbers stood before tmle::tmle, which can draw from them: refit() gives the same
+## estimates by it.
 adjustedEstimates <- function(
   method,
   of,
@@ -560,6 +574,7 @@ adjustedEstimates <- function(
   estimand,
   group.by,
   group.effects,
+  p.recorded,
   verbose
 ) {
   setting <- function(name, default) getDotsArgument(call, name, env, default)
@@ -568,15 +583,12 @@ adjustedEstimates <- function(
     p.scoreBounds = setting("p.scoreBounds", c(0.025, 0.975))
   )
   seed.est <- NULL
+  n.threads <- 1L
   if (method == "tmle") {
     pars$depsilon <- setting("depsilon", 0.001)
     pars$maxIter <- round(setting("maxIter", max(1000, 2 / pars$depsilon)), 0)
     pars$posteriorOfTMLE <- setting("posteriorOfTMLE", TRUE)
-    pars$n.threads <- if (pars$posteriorOfTMLE) {
-      setting("n.threads", dbarts::guessNumCores())
-    } else {
-      1L
-    }
+    n.threads <- setting("n.threads", dbarts::guessNumCores())
     if (!exists(".Random.seed", .GlobalEnv)) {
       runif(1L)
     }
@@ -588,7 +600,8 @@ adjustedEstimates <- function(
   if (!setting("group.effects", group.effects)) {
     group.by <- NULL
   }
-  est <- estimatesByScore(
+  ## what is drawn after the estimates does not depend on them
+  est <- withSeedKept(estimatesByScore(
     method,
     pars,
     ## the estimates, the treatment and the scores run over every row
@@ -602,11 +615,30 @@ adjustedEstimates <- function(
     weights.rsp,
     estimand,
     group.by,
-    scoresAreEstimated(p.score, method.trt)
-  )
+    scoresAreEstimated(p.score, method.trt),
+    p.recorded = p.recorded,
+    n.threads = n.threads
+  ))
   list(est = est, fitPars = pars, seed.est = seed.est)
 }
 
+## The estimate of tmle::tmle, 'tmle', and its standard error, by its arguments of one
+## draw, 'own', and those of all, 'shared'. tmle can fit the treatment mechanism again by
+## cross-validation: where the draw has a 'seed' that goes by it and not by the draws
+## before. This runs in the workers too, so it reads nothing else.
+runTMLE <- function(own, tmle, shared, estimand) {
+  if (!is.null(own$seed)) {
+    set.seed(own$seed, "Mersenne-Twister", "Inversion", "Rejection")
+    own$seed <- NULL
+  }
+  fit <- do.call(tmle, c(shared, own))
+  result <- unlist(fit$estimates[[toupper(estimand)]][c("psi", "var.psi")])
+  c(est = result[[1L]], se = sqrt(result[[2L]]))
+}
+
+## The estimates by "tmle", as getPWeightEstimates has them. A response that is missing
+## has its row averaged over all the same, by tmle's own Delta and pDelta1: 'p.recorded'
+## has the probability that it is recorded under control, 'ctl', and treatment, 'trt'.
 getTMLEEstimates <- function(
   y,
   z,
@@ -619,6 +651,7 @@ getTMLEEstimates <- function(
   p.scoreBounds,
   depsilon,
   maxIter,
+  p.recorded = NULL,
   n.threads = 1L
 ) {
   ## equal weights are no weights, however large: tmle normalizes them to sum to
@@ -627,160 +660,75 @@ getTMLEEstimates <- function(
     weights <- NULL
   }
 
-  tmle <- getTMLEFunction(!is.null(weights))
-  ## tmle before 2.0.0 has no obsWeights argument: name it only when there are weights.
-  ## With weights, also name the library for tmle's own refit of the treatment mechanism
-  ## (the only SuperLearner fit that runs when Q and g1W are supplied): its default
-  ## includes a dbarts learner, which dbarts refuses to fit under weights that are not 0 or 1.
-  if (!is.null(tmle) && !is.null(weights)) {
-    tmlePackage <- tmle
-    tmle <- function(...) {
-      tmlePackage(
-        ...,
-        obsWeights = weights,
-        g.SL.library = c("SL.glm", "SL.gam")
-      )
-    }
-  }
-
-  ## Unless told otherwise tmle also estimates the ATT and ATC, which refits the
-  ## treatment mechanism with SuperLearner and, once a draw's scores are skewed,
-  ## is most of the time a draw takes - and a draw is taken for every posterior
-  ## sample. Only an estimand of "att" or "atc" reads them; the ATE does not
-  ## depend on them. A tmle without the argument is left alone.
-  if (
-    !is.null(tmle) &&
-      estimand == "ate" &&
-      any(c("evalATT", "...") %in% names(formals(tmle)))
-  ) {
-    tmleWithATT <- tmle
-    tmle <- function(...) tmleWithATT(..., evalATT = FALSE)
-  }
-
+  isRecorded <- !is.na(y)
+  tmle <- getTMLEFunction(!is.null(weights), !all(isRecorded))
   if (!is.null(tmle)) {
-    if (is.null(dim(mu.hat.0))) {
-      result <- tmle(
-        Y = y,
-        A = z,
-        W = matrix(0, length(y), 1L),
-        Q = cbind(Q0W = mu.hat.0, Q1W = mu.hat.1),
-        g1W = p.score
-      )
-      result <- unlist(result$estimates[[switch(
-        estimand,
-        ate = "ATE",
-        att = "ATT",
-        atc = "ATC"
-      )]][c("psi", "var.psi")])
-      names(result) <- c("est", "se")
-      result["se"] <- sqrt(result["se"])
-      result
-    } else {
-      p.score <- boundValues(p.score, p.scoreBounds)
-      W <- matrix(0, length(y), 1L)
-      Q <- aperm(
-        array(
-          c(mu.hat.0, mu.hat.1),
-          c(length(y), ncol(mu.hat.0), 2L),
-          dimnames = list(NULL, NULL, c("Q0W", "Q1W"))
-        ),
-        c(1L, 3L, 2L)
-      )
-
-      if (n.threads == 1L) {
-        result <- t(sapply(seq_len(dim(Q)[3L]), function(i) {
-          res <- tmle(
-            Y = y,
-            A = z,
-            W = W,
-            Q = Q[,, i],
-            g1W = if (!is.null(dim(p.score))) p.score[, i] else p.score
-          )
-          unlist(res$estimates[[switch(
-            estimand,
-            ate = "ATE",
-            att = "ATT",
-            atc = "ATC"
-          )]][c("psi", "var.psi")])
-        }))
-      } else {
-        cluster <- makeCluster(n.threads)
-        on.exit(stopCluster(cluster))
-        ## drawn here, not inside clusterSetRNGStream, which evaluates its seed after saving the stream it restores
-        workerSeed <- sample.int(.Machine$integer.max, 1L)
-        clusterSetRNGStream(cluster, workerSeed)
-
-        clusterExport(
-          cluster,
-          c("y", "z", "W", "weights", "estimand"),
-          sys.frame(sys.nframe())
-        )
-
-        numSamples <- dim(Q)[3L]
-        numSamplesPerThread <- numSamples %/%
-          n.threads +
-          if (numSamples %% n.threads != 0L) 1L else 0L
-        numFullThreads <- n.threads +
-          numSamples -
-          numSamplesPerThread * n.threads
-
-        data.list <- lapply(seq_len(n.threads), function(i) {
-          start <- 1L +
-            if (i <= numFullThreads) {
-              (i - 1L) * numSamplesPerThread
-            } else {
-              numFullThreads *
-                numSamplesPerThread +
-                (i - numFullThreads - 1L) * (numSamplesPerThread - 1L)
-            }
-          ind <- seq.int(
-            start,
-            length.out = numSamplesPerThread -
-              if (i <= numFullThreads) 0L else 1L
-          )
-          list(
-            Q = Q[,, ind, drop = FALSE],
-            p.score = if (!is.null(dim(p.score))) {
-              p.score[, ind, drop = FALSE]
-            } else {
-              p.score
-            }
-          )
-        })
-
-        tryResult <- tryCatch(
-          results.list <- clusterApply(cluster, data.list, function(x) {
-            Q <- x$Q
-            p.score <- x$p.score
-            sapply(seq_len(dim(Q)[3L]), function(i) {
-              res <- tmle(
-                Y = y,
-                A = z,
-                W = W,
-                Q = Q[,, i],
-                g1W = if (!is.null(dim(p.score))) p.score[, i] else p.score
-              )
-              unlist(res$estimates[[switch(
-                estimand,
-                ate = "ATE",
-                att = "ATT",
-                atc = "ATC"
-              )]][c("psi", "var.psi")])
-            })
-          }),
-          error = function(x) x
-        )
-
-        if (inherits(tryResult, "error")) {
-          stop("multithreaded tmle failed with error: ", tryResult$message)
-        }
-
-        result <- t(matrix(unlist(results.list), 2L, numSamples))
-      }
-      result[, 2L] <- sqrt(result[, 2L])
-      colnames(result) <- c("est", "se")
+    shared <- list(Y = y, A = z, W = matrix(0, length(y), 1L))
+    ## tmle before 2.0.0 has no obsWeights argument: name it only when there are weights.
+    ## With weights, also name the library for tmle's own refit of the treatment mechanism
+    ## (the only SuperLearner fit that runs when Q and g1W are supplied): its default
+    ## includes a dbarts learner, which dbarts refuses to fit under weights that are not 0 or 1.
+    if (!is.null(weights)) {
+      shared$obsWeights <- weights
+      shared$g.SL.library <- c("SL.glm", "SL.gam")
     }
-    return(result)
+    ## Unless told otherwise tmle also estimates the ATT and ATC, which refits the
+    ## treatment mechanism with SuperLearner and, once a draw's scores are skewed,
+    ## is most of the time a draw takes - and a draw is taken for every posterior
+    ## sample. Only an estimand of "att" or "atc" reads them; the ATE does not
+    ## depend on them. A tmle without the argument is left alone.
+    if (
+      estimand == "ate" &&
+        any(c("evalATT", "...") %in% names(formals(tmle)))
+    ) {
+      shared$evalATT <- FALSE
+    }
+    if (!all(isRecorded)) {
+      shared$Delta <- as.numeric(isRecorded)
+    }
+
+    ofDraw <- function(i, seed = NULL) {
+      at <- function(x) if (is.null(dim(x))) x else x[, i]
+      own <- list(
+        Q = cbind(Q0W = at(mu.hat.0), Q1W = at(mu.hat.1)),
+        g1W = at(p.score)
+      )
+      if (!all(isRecorded)) {
+        own$pDelta1 <- cbind(at(p.recorded$ctl), at(p.recorded$trt))
+      }
+      own$seed <- seed
+      own
+    }
+    if (is.null(dim(mu.hat.0))) {
+      return(runTMLE(ofDraw(1L), tmle, shared, estimand))
+    }
+
+    p.score <- boundValues(p.score, p.scoreBounds)
+    n.draws <- ncol(mu.hat.0)
+    seeds <- sample.int(.Machine$integer.max, n.draws)
+    n.threads <- min(n.threads, n.draws)
+    result <- if (n.threads > 1L) {
+      cluster <- makeCluster(n.threads)
+      on.exit(stopCluster(cluster))
+      tryCatch(
+        parLapply(
+          cluster,
+          Map(ofDraw, seq_len(n.draws), seeds),
+          runTMLE,
+          tmle,
+          shared,
+          estimand
+        ),
+        error = function(e) {
+          stop("multithreaded tmle failed with error: ", conditionMessage(e))
+        }
+      )
+    } else {
+      withSeedKept(lapply(seq_len(n.draws), function(i) {
+        runTMLE(ofDraw(i, seeds[i]), tmle, shared, estimand)
+      }))
+    }
+    return(t(vapply(result, identity, c(est = 0, se = 0))))
   }
 
   r <- range(y)

@@ -192,20 +192,31 @@ bartc <- function(
   if (!is.null(groups)) {
     groups <- factor(groups[rows$keptBy$rsp])
   }
-  ## weights need the package
-  if (method.rsp == "tmle" && !is.null(popWeights)) {
-    getTMLEFunction(TRUE)
+  ## the rows that an estimate is over, and those whose response the fit reads
+  isIn <- if (is.null(popWeights)) {
+    rep_len(TRUE, length(z))
+  } else {
+    popWeights$value > 0
+  }
+  isRecorded <- !is.na(rows$table[[rows$response]][rows$keptBy$rsp])
+  if (!is.null(rspWeights)) {
+    isRecorded <- isRecorded & rspWeights$value > 0
+  }
+  modelsRecorded <- method.rsp == "tmle" && !all(isRecorded[isIn])
+  ## weights and missing responses need the package
+  if (method.rsp == "tmle" && (!is.null(popWeights) || modelsRecorded)) {
+    getTMLEFunction(!is.null(popWeights), modelsRecorded)
   }
   ## an estimand that the weights and the treatment leave no weight is refused
   ## before anything is fit; a common support rule that leaves none, after
   if (!is.null(popWeights)) {
     stopIfNoWeight(popWeights$value, z, estimand)
-    if (method.rsp == "tmle") {
-      stopIfTMLECannotTarget(popWeights$value, z, estimand)
-    }
+  }
+  if (method.rsp == "tmle") {
+    stopIfTMLECannotTarget(popWeights$value, z, estimand, isRecorded)
   }
   if (method.rsp == "tmle" && isTRUE(group.effects) && !is.null(groups)) {
-    refuseGroupsOfOneArm(groups, z, popWeights$value, estimand)
+    refuseGroupsOfOneArm(groups, z, popWeights$value, estimand, isRecorded)
   }
   weightsType <- own$rsp$settings$weights.type
   if (is.null(weightsType)) {
@@ -422,6 +433,22 @@ bartc <- function(
     }
   }
 
+  ## who has a response is modeled as who is treated is, or, for scores that are given,
+  ## by BART with the settings of the response fit. What is said of single columns
+  ## is said of another response.
+  if (modelsRecorded) {
+    method.rec <- if ("trt" %in% models) method.trt else "bart"
+    settings.rec <- if ("trt" %in% models) settings.trt else settings.rsp
+    notRead <- c(
+      c("split.probs", "monotone", "keepTrees"),
+      if (!"trt" %in% models) {
+        c("family", "crossvalidate", "treatment.split.prob", "weights.type")
+      },
+      c("sigdf", "sigquant")
+    )
+    settings.rec <- settings.rec[names(settings.rec) %not_in% notRead]
+  }
+
   keepsTrees <- function(settings) {
     isTRUE(as.logical(eval(settings$keepTrees, env)))
   }
@@ -494,6 +521,32 @@ bartc <- function(
     ),
     sysCall
   )
+  if (modelsRecorded) {
+    if (verbose) {
+      cat(
+        "fitting model of missing responses via method '",
+        method.rec,
+        "'\n",
+        sep = ""
+      )
+    }
+    if (!is.null(seed)) {
+      settings.rec$seed <- sample.int(.Machine$integer.max, 1L)
+    }
+    outcome$p.recorded <- withBartcCall(
+      fitRecorded(
+        method.rec,
+        rows,
+        isRecorded,
+        isIn,
+        as.call(c(quote(bartc), settings.rec)),
+        env,
+        if (method.rec == "glm") popWeights,
+        byDraw = !is.null(samples.p.score)
+      ),
+      sysCall
+    )
+  }
   if (readsScores) {
     outcome[c("est", "fitPars", "seed.est")] <- adjustedEstimates(
       method.rsp,
@@ -507,6 +560,7 @@ bartc <- function(
       estimand,
       groups,
       group.effects,
+      outcome$p.recorded,
       verbose
     )
   }
@@ -591,6 +645,8 @@ bartc <- function(
     use.ranef = if (isFALSE(rows$groupOf$rsp$isFixed)) TRUE,
     group.effects = if (group.effects && !is.null(groups)) group.effects,
     seed.est = outcome$seed.est,
+    ## tmle's pDelta1, for refit
+    p.recorded = outcome$p.recorded,
     ## a counted Student t fit has a marker for its tables (studentTablesOf)
     studentMarker = if (
       responseIsStudent(result) && responseFitWeightsAreCounts(result)

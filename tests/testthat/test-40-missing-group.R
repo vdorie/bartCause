@@ -318,7 +318,11 @@ test_that("refit of a fit with a row missing its group reads each row's own resp
       method.rsp = method,
       commonSup.rule = "sd"
     ))
-    refitted <- suppressWarnings(refit(fit, commonSup.rule = "sd"))
+    refitted <- suppressWarnings(refit(
+      fit,
+      commonSup.rule = "sd",
+      n.threads = 1L
+    ))
     expect_equal(
       summary(refitted)$estimates,
       summary(direct)$estimates,

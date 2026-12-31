@@ -40,7 +40,7 @@ zeroFit <- function(...) {
 answersOf <- function(fit) {
   list(
     fit$est,
-    refit(fit)$est,
+    refit(fit, n.threads = 1L)$est,
     summary(fit)$estimates,
     if (length(dim(fit$est)) > 1L || is.list(fit$est)) {
       summary(fit, pate.style = "var.exp")$estimates
@@ -133,7 +133,7 @@ test_that("a response that weights.rsp leaves out of the fit alone is not read",
       method.rsp = method
     )
     expect_equal(ofOther$est, ofReal$est, label = method)
-    expect_equal(refit(ofOther)$est, ofReal$est, label = method)
+    expect_equal(refit(ofOther, n.threads = 1L)$est, ofReal$est, label = method)
   }
 })
 
@@ -199,7 +199,7 @@ test_that("tmle stops where the weights leave one treatment alone", {
   ))
   expect_error(
     eval(call),
-    "group 'b' has only one among its rows of positive weight",
+    "group 'b' lacks one among the rows of positive weight",
     fixed = TRUE
   )
   ## a group whose rows averaged over have no weight is NA

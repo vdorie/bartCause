@@ -657,9 +657,10 @@ stopIfParametricMissing <- function(rows) {
 }
 
 ## tmle estimates from both arms, which each group of a grouped fit has to have.
-## 'z' is the treatment, 0/1, on the rows of 'group.by'. Those of population weight
-## 0 do not count, nor does a group that the weights leave without an estimate.
-refuseGroupsOfOneArm <- function(group.by, z, weights, estimand) {
+## 'z' is the treatment, 0/1, on the rows of 'group.by', and 'isRecorded' whether each
+## has a response. Those of population weight 0 do not count, nor those without a
+## response, nor does a group that the weights leave without an estimate.
+refuseGroupsOfOneArm <- function(group.by, z, weights, estimand, isRecorded) {
   if (!is.null(weights)) {
     isNone <- vapply(
       split(seq_along(z), group.by),
@@ -669,9 +670,10 @@ refuseGroupsOfOneArm <- function(group.by, z, weights, estimand) {
     isIn <- weights > 0 & !group.by %in% names(isNone)[isNone]
     group.by <- group.by[isIn]
     z <- z[isIn]
+    isRecorded <- isRecorded[isIn]
   }
-  counts <- table(group.by, z)
-  isOne <- rowSums(counts > 0) == 1L
+  counts <- table(factor(group.by)[isRecorded], z[isRecorded])
+  isOne <- rowSums(counts > 0) < 2L
   if (!any(isOne)) {
     return(invisible(NULL))
   }
@@ -680,9 +682,11 @@ refuseGroupsOfOneArm <- function(group.by, z, weights, estimand) {
     if (all(isOne)) {
       "no group has both"
     } else {
-      paste0("group '", rownames(counts)[isOne][1L], "' has only one")
+      paste0("group '", rownames(counts)[isOne][1L], "' lacks one")
     },
-    if (!is.null(weights)) " among its rows of positive weight",
+    if (!is.null(weights) || !all(isRecorded)) " among the rows",
+    if (!is.null(weights)) " of positive weight",
+    if (!all(isRecorded)) " with a response",
     "; use other groups, or method.rsp = \"bart\"",
     call. = FALSE
   )
@@ -699,14 +703,25 @@ stopIfNoWeight <- function(weights, trt, estimand) {
 }
 
 ## tmle targets an estimate with the responses of both arms, so each has to have
-## weight. Refused before any fit, naming the arm and the estimand.
-stopIfTMLECannotTarget <- function(weights, trt, estimand) {
-  if (is.null(weights)) {
-    return(invisible(NULL))
-  }
+## weight and a response that 'isRecorded'. Refused before any fit, naming the arm
+## and the estimand.
+stopIfTMLECannotTarget <- function(weights, trt, estimand, isRecorded) {
+  hasWeight <- if (is.null(weights)) rep_len(TRUE, length(trt)) else weights > 0
   for (arm in c("treated", "control")) {
-    rows <- if (arm == "treated") trt > 0 else trt <= 0
-    if (!(sum(weights[rows]) > 0)) {
+    rows <- hasWeight & if (arm == "treated") trt > 0 else trt <= 0
+    if (any(rows) && !any(isRecorded[rows])) {
+      stop(
+        "method.rsp = \"tmle\" cannot target the ",
+        estimand[1L],
+        " when no ",
+        arm,
+        " row",
+        if (!is.null(weights)) " of positive weight",
+        " has a response",
+        call. = FALSE
+      )
+    }
+    if (!is.null(weights) && !any(rows)) {
       stop(
         "method.rsp = \"tmle\" cannot target the ",
         estimand[1L],

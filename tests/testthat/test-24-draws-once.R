@@ -452,12 +452,14 @@ test_that("fitted, extract, refit, summary and the plots read the same from a fi
     refitted <- suppressWarnings(refit(
       fit,
       commonSup.rule = "sd",
-      commonSup.cut = 0.5
+      commonSup.cut = 0.5,
+      n.threads = 1L
     ))
     refittedStored <- suppressWarnings(refit(
       stored,
       commonSup.rule = "sd",
-      commonSup.cut = 0.5
+      commonSup.cut = 0.5,
+      n.threads = 1L
     ))
     expect_identical(refitted$est, refittedStored$est, info = label)
     expect_identical(
@@ -530,7 +532,12 @@ test_that("summary reads the draws once, and a call of extract() once for each t
   ## refit reads through extract(), with no cache: once for one surface, twice for two
   fit <- fitDraws(method.rsp = "p.weight")
   counter$n <- 0L
-  suppressWarnings(refit(fit, commonSup.rule = "sd", commonSup.cut = 0.5))
+  suppressWarnings(refit(
+    fit,
+    commonSup.rule = "sd",
+    commonSup.cut = 0.5,
+    n.threads = 1L
+  ))
   expect_lte(counter$n, 2L)
 
   ## a held sigma is repeated for the sample count of the draws at hand

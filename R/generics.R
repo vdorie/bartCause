@@ -804,7 +804,7 @@ drawsOfEstimate <- function(est, combineChains = TRUE, column = "est") {
 
 ## The estimates of a "p.weight" or "tmle" fit, from its draws and its common
 ## support as they are now
-estimatesOfFit <- function(object, resampled = FALSE) {
+estimatesOfFit <- function(object, resampled = FALSE, n.threads = 1L) {
   draws <- bartcDraws(object, "mu")
   p.score <- scoresToAdjustBy(
     object[["p.score"]],
@@ -827,7 +827,9 @@ estimatesOfFit <- function(object, resampled = FALSE) {
     object$estimand,
     if (isTRUE(object[["group.effects"]])) object[["group.by"]],
     scoresAreEstimated(p.score, object$method.trt),
-    resampled
+    resampled,
+    object[["p.recorded"]],
+    n.threads
   )
 }
 
@@ -1197,6 +1199,7 @@ refit.bartcFit <- function(
   newresp = NULL,
   commonSup.rule = c("none", "sd", "chisq"),
   commonSup.cut = c(NA_real_, 1, 0.05),
+  n.threads = dbarts::guessNumCores(),
   ...
 ) {
   issueWarningForUnknownArguments()
@@ -1278,7 +1281,7 @@ refit.bartcFit <- function(
     oldSeed <- currentSeed()
     on.exit(restoreSeed(oldSeed))
     .GlobalEnv$.Random.seed <- seed
-    object$est <- estimatesOfFit(object)
+    object$est <- estimatesOfFit(object, n.threads = n.threads)
   }
 
   invisible(object)

@@ -1,10 +1,27 @@
 ## tmle::tmle is replaced by a stub that returns the weighted mean of Y as the estimate and
 ## the weighted mean of A as the standard error, with the obsWeights it was handed. Its answer
 ## then identifies which rows and which weights reached the tmle call, without the tmle package.
-stubTMLE <- function(Y, A, W, Q, g1W, obsWeights = NULL, ...) {
+## A response that Delta says is missing counts as its probability of being recorded.
+stubTMLE <- function(
+  Y,
+  A,
+  W,
+  Q,
+  g1W,
+  obsWeights = NULL,
+  Delta = NULL,
+  pDelta1 = NULL,
+  ...
+) {
   w <- if (is.null(obsWeights)) rep(1, length(Y)) else obsWeights
   if (length(w) != length(Y)) {
     stop("obsWeights of length ", length(w), " for ", length(Y), " rows")
+  }
+  if (!is.null(Delta)) {
+    if (!identical(Delta == 0, is.na(Y))) {
+      stop("Delta is not of the responses")
+    }
+    Y[Delta == 0] <- pDelta1[cbind(seq_along(Y), A + 1)][Delta == 0]
   }
   est <- list(psi = sum(w * Y) / sum(w), var.psi = (sum(w * A) / sum(w))^2)
   list(estimates = list(ATE = est, ATT = est, ATC = est))
@@ -101,9 +118,18 @@ expectRows <- function(est, rows, data = wdata, weighted = TRUE, label = NULL) {
   }
   expect_true(all(abs(sweep(got, 2L, want)) < 1e-10), label = label)
 }
-## the rows a fit's estimate covers: the kept, observed rows that common support leaves in
+## 'data' with what stubTMLE takes for a missing response, the average over the draws
+filled <- function(fit, data) {
+  p <- lapply(fit$p.recorded, function(p) {
+    if (is.null(dim(p))) p else apply(p, length(dim(p)), mean)
+  })
+  isMissing <- is.na(data$y)
+  data$y[isMissing] <- ifelse(data$z == 1, p$trt, p$ctl)[isMissing]
+  data
+}
+## the rows a fit's estimate covers: the kept rows that common support leaves in
 rowsOf <- function(fit, base, group = NULL, data = wdata) {
-  rows <- base[fit$commonSup.sub & !is.na(data$y[base])]
+  rows <- base[fit$commonSup.sub]
   if (!is.null(group)) {
     rows <- rows[data$grp[rows] == group]
   }
@@ -128,11 +154,12 @@ test_that("weights reach tmle for the rows of each response fit", {
     rf <- suppressWarnings(refit(
       fit,
       commonSup.rule = "sd",
-      commonSup.cut = -0.5
+      commonSup.cut = -0.5,
+      n.threads = 1L
     ))
     expectRows(rf$est, rowsOf(rf, all), label = paste("refit", post))
     expectRows(
-      suppressWarnings(refit(fit, commonSup.rule = "none"))$est,
+      suppressWarnings(refit(fit, commonSup.rule = "none", n.threads = 1L))$est,
       all,
       label = paste("refit none", post)
     )
@@ -167,28 +194,27 @@ test_that("weights reach tmle for the rows of subset", {
   }
 })
 
-test_that("tmle is handed the response and weights of the rows that are not missing", {
+test_that("tmle is handed the rows with a missing response, and the chance of a recorded one", {
   mdata <- wdata
   mdata$y[c(3L, 17L, 40L, 77L)] <- NA
   all <- seq_len(n)
-  for (post in c(TRUE, FALSE)) {
-    fit <- fitStub(stubTMLE, data = mdata, post = post)
-    expectRows(
-      fit$est,
-      rowsOf(fit, all, data = mdata),
-      data = mdata,
-      label = paste("missing", post)
-    )
-  }
-  fit <- fitStub(stubTMLE, data = mdata, grouped = TRUE)
+  fitMissing <- function(...) fitStub(stubTMLE, data = mdata, ...)
+  fit <- fitMissing(post = FALSE)
+  expectRows(fit$est, all, data = filled(fit, mdata), label = "missing")
+  fit <- fitMissing(post = FALSE, grouped = TRUE)
   for (g in levels(wdata$grp)) {
     expectRows(
       fit$est[[g]],
       rowsOf(fit, all, g, data = mdata),
-      data = mdata,
+      data = filled(fit, mdata),
       label = paste("missing group", g)
     )
   }
+  ## and each draw with its own; the estimates are linear in them
+  fit <- fitMissing()
+  expect_equal(dim(fit$p.recorded$trt), dim(fit$samples.p.score))
+  data <- filled(fit, mdata)
+  expect_equal(mean(fit$est[,, "est"]), weighted.mean(data$y, data$w))
 })
 
 test_that("tmle workers are handed the weights", {
@@ -213,6 +239,7 @@ test_that("refit gives the estimates of the fit where tmle draws random numbers"
   }
   environment(drawingTMLE) <- baseenv()
   threads <- c(1L, if (identical(Sys.getenv("NOT_CRAN"), "true")) 2L)
+  ofOne <- list()
   for (n.threads in threads) {
     for (post in c(TRUE, FALSE)) {
       ## R warns where a worker is sent the frames of the callers too
@@ -220,15 +247,23 @@ test_that("refit gives the estimates of the fit where tmle draws random numbers"
         fit <- fitStub(drawingTMLE, n.threads = n.threads, post = post)
       )
       label <- paste(n.threads, post)
+      ## the numbers do not depend on the threads, nor does what is drawn next
+      if (n.threads == 1L) {
+        ofOne[[label]] <- fit
+      } else {
+        one <- ofOne[[paste(1L, post)]]
+        expect_identical(fit$est, one$est, label = label)
+        expect_identical(fit$seed, one$seed, label = label)
+      }
       set.seed(1)
       session <- .GlobalEnv$.Random.seed
-      expect_identical(refit(fit)$est, fit$est, label = label)
+      expect_identical(refit(fit, n.threads = 1L)$est, fit$est, label = label)
       expect_identical(.GlobalEnv$.Random.seed, session, label = label)
       ## one saved without where its estimates started does not follow the session
-      fit$seed.est <- fit$fitPars$n.threads <- NULL
-      first <- refit(fit)$est
+      fit$seed.est <- NULL
+      first <- refit(fit, n.threads = 1L)$est
       set.seed(2)
-      expect_identical(refit(fit)$est, first, label = label)
+      expect_identical(refit(fit, n.threads = 1L)$est, first, label = label)
     }
   }
 })
@@ -254,7 +289,7 @@ test_that("a session with no seed yet keeps its kind of generator", {
       startWithoutSeed()
       fit <- fitStub(stubTMLE, n.threads = n.threads, seed = 8L)
       expectAsAtStart("fit")
-      expect_identical(refit(fit)$est, fit$est, label = label)
+      expect_identical(refit(fit, n.threads = 1L)$est, fit$est, label = label)
       expectAsAtStart("refit")
     }
     withSeedKept({
@@ -832,7 +867,11 @@ test_that("refit reproduces att and atc estimates", {
   }
 
   fit <- fitStub(stubTMLE, estimand = "atc")
-  expectRows(suppressWarnings(refit(fit))$est, seq_len(n), label = "tmle atc")
+  expectRows(
+    suppressWarnings(refit(fit, n.threads = 1L))$est,
+    seq_len(n),
+    label = "tmle atc"
+  )
 })
 
 test_that("the built-in tmle has a standard error where its loss is not finite", {
@@ -1003,15 +1042,6 @@ test_that("grouped fits pair the response with its rows when some are missing", 
   mdata <- wdata
   mdata$y[c(3L, 17L, 40L, 77L)] <- NA
   all <- seq_len(n)
-  fit <- fitStub(stubTMLE, data = mdata, grouped = TRUE, post = FALSE)
-  for (g in levels(wdata$grp)) {
-    expectRows(
-      fit$est[[g]],
-      rowsOf(fit, all, g, data = mdata),
-      data = mdata,
-      label = paste("missing group nopost", g)
-    )
-  }
   ## p.weight: each group's estimate has a defined standard error, and that of the group's own rows
   set.seed(64)
   pfit <- suppressWarnings(suppressMessages(bartc(
@@ -1093,13 +1123,13 @@ test_that("refit with missing responses pairs the response and the weights with 
       n.threads = 1L
     )
   ))
-  expect_equal(suppressWarnings(refit(fit))$est, fit$est)
+  expect_equal(suppressWarnings(refit(fit, n.threads = 1L))$est, fit$est)
   ## tmle, through the stub, which reports the mean of the response it was handed
-  tfit <- fitStub(stubTMLE, data = mdata, weighted = FALSE)
+  tfit <- fitStub(stubTMLE, data = mdata, weighted = FALSE, post = FALSE)
   expectRows(
-    suppressWarnings(refit(tfit))$est,
+    suppressWarnings(refit(tfit, n.threads = 1L))$est,
     rowsOf(tfit, seq_len(n), data = mdata),
-    data = mdata,
+    data = filled(tfit, mdata),
     weighted = FALSE,
     label = "tmle"
   )
@@ -1129,7 +1159,7 @@ test_that("refit with missing responses pairs the response and the weights with 
     ## the population weights are kept over every row, so refit reads them
     expect_length(wfit$weights, n)
     expect_equal(
-      suppressWarnings(refit(wfit))$est,
+      suppressWarnings(refit(wfit, n.threads = 1L))$est,
       wfit$est,
       label = method.rsp
     )
@@ -1138,7 +1168,11 @@ test_that("refit with missing responses pairs the response and the weights with 
     oldFit <- wfit
     oldFit[c("weights", "weights.rsp")] <- NULL
     oldFit$data.rsp@weights <- mdata$w[!is.na(mdata$y)]
-    expect_error(refit(oldFit), "call bartc again", label = method.rsp)
+    expect_error(
+      refit(oldFit, n.threads = 1L),
+      "call bartc again",
+      label = method.rsp
+    )
   }
 })
 
@@ -1195,7 +1229,8 @@ test_that("tmle is handed weights and a treatment library only when the weights 
       codes(suppressWarnings(refit(
         fit,
         commonSup.rule = "sd",
-        commonSup.cut = -0.5
+        commonSup.cut = -0.5,
+        n.threads = 1L
       ))),
       0,
       label = label
@@ -1521,7 +1556,7 @@ test_that("tmle is told not to evaluate the ATT and ATC when the estimand is the
   for (g in levels(wdata$grp)) {
     expect_true(all(estimateOf(fit$est[[g]]) == 0), label = paste("group", g))
   }
-  refit <- suppressWarnings(refit(fit, commonSup.rule = "none"))
+  refit <- suppressWarnings(refit(fit, commonSup.rule = "none", n.threads = 1L))
   expect_true(all(estimateOf(refit$est[[1L]]) == 0))
 
   ## in the workers, which are handed the same function
@@ -1617,7 +1652,7 @@ test_that("refit keeps the posterior of a tmle fit, and says nothing of mu", {
       n.trees = 7L,
       verbose = FALSE
     )
-    expect_silent(again <- refit(fit, commonSup.rule = "none"))
+    expect_silent(again <- refit(fit, commonSup.rule = "none", n.threads = 1L))
     expect_equal(again$est, fit$est)
   }
 })

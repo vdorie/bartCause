@@ -139,9 +139,11 @@ getTMLEPWeightFunction <- function(estimand, icate, p.score) {
 
 ## The function that calls the tmle package, or NULL, with a warning, when it
 ## is absent and the fit is unweighted: the built-in estimator then stands in.
-## Weights need the package's obsWeights, which came with version 2.0.0.
+## Weights need the package's obsWeights, which came with version 2.0.0, and
+## responses that are missing its Delta.
 getTMLEFunction <- function(
   weighted,
+  hasMissing = FALSE,
   version = tryCatch(utils::packageVersion("tmle"), error = function(e) NULL)
 ) {
   if (weighted) {
@@ -151,6 +153,14 @@ getTMLEFunction <- function(
       )
     }
     return(tmle::tmle)
+  }
+  if (hasMissing && is.null(version)) {
+    stop(
+      "method.rsp = \"tmle\" needs the package tmle where a response is missing or has a weights.rsp ",
+      "of 0, and it is not installed; install it, use method.rsp = \"bart\" or \"p.weight\", or ",
+      "leave those rows out with subset",
+      call. = FALSE
+    )
   }
 
   tmle <- NULL

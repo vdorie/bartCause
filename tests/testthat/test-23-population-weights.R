@@ -565,7 +565,12 @@ test_that("p.weight and tmle give a group of no population weight NA, as summary
     ## these methods' estimates
     for (f in list(
       fit,
-      suppressWarnings(refit(fit, commonSup.rule = "sd", commonSup.cut = 10))
+      suppressWarnings(refit(
+        fit,
+        commonSup.rule = "sd",
+        commonSup.cut = 10,
+        n.threads = 1L
+      ))
     )) {
       draws <- extract(f, "pate")
       ## NA, not the NaN of a sum of no weight

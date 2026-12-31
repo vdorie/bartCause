@@ -957,7 +957,7 @@ test_that("refit reproduces estimates when common support rule is unchanged", {
     n.chains = 1L,
     n.threads = 1L
   )
-  expect_equal(suppressWarnings(refit(tfit))$est, tfit$est)
+  expect_equal(suppressWarnings(refit(tfit, n.threads = 1L))$est, tfit$est)
 })
 
 test_that("refit recomputes bart estimates under a new common support rule", {
@@ -1116,7 +1116,11 @@ test_that("refit works for tmle estimates and common support subsetting", {
     n.chains = 1L,
     n.threads = 1L
   )
-  refitted <- suppressWarnings(refit(tfit, commonSup.rule = "sd"))
+  refitted <- suppressWarnings(refit(
+    tfit,
+    commonSup.rule = "sd",
+    n.threads = 1L
+  ))
 
   expect_true(is.matrix(refitted$est))
   expect_equal(colnames(refitted$est), c("est", "se"))
@@ -1151,7 +1155,11 @@ test_that("refit works for tmle estimates and common support subsetting", {
     warmup = 13L,
     bart_args = list(n.trees = 7L)
   )
-  grefitted <- suppressWarnings(refit(gtfit, commonSup.rule = "sd"))
+  grefitted <- suppressWarnings(refit(
+    gtfit,
+    commonSup.rule = "sd",
+    n.threads = 1L
+  ))
   expect_equal(length(grefitted$est), nlevels(gtfit$group.by))
   expect_true(all(sapply(grefitted$est, function(e) all(is.finite(e)))))
 })

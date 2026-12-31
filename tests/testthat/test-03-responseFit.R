@@ -232,7 +232,7 @@ test_that("a matrix of given scores has the rows of the data and a column for ea
       fit <- fitGiven(repeated, method.rsp, n.chains)
       one <- fitGiven(p.score, method.rsp, n.chains)
       expect_equal(fit$est, one$est)
-      expect_equal(suppressWarnings(refit(fit))$est, one$est)
+      expect_equal(suppressWarnings(refit(fit, n.threads = 1L))$est, one$est)
       expect_error(
         fitGiven(repeated[, -1L], method.rsp, n.chains),
         paste("have", n.draws - 1L, "draws and the response model has", n.draws)
@@ -267,8 +267,16 @@ test_that("p.weight and tmle take the draws of two fits of which one has its cha
     rsp <- fitCombined(method.rsp, args.rsp = combined)
     expect_equal(trt$est, neither$est, label = method.rsp)
     expect_equal(rsp$est, both$est, label = method.rsp)
-    expect_equal(suppressWarnings(refit(trt))$est, trt$est, label = method.rsp)
-    expect_equal(suppressWarnings(refit(rsp))$est, rsp$est, label = method.rsp)
+    expect_equal(
+      suppressWarnings(refit(trt, n.threads = 1L))$est,
+      trt$est,
+      label = method.rsp
+    )
+    expect_equal(
+      suppressWarnings(refit(rsp, n.threads = 1L))$est,
+      rsp$est,
+      label = method.rsp
+    )
   }
 })
 
