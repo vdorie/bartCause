@@ -534,6 +534,9 @@
   }
   \subsection{BUG-FIXES}{
     \itemize{
+      \item An \code{extract} or \code{fitted} that is interrupted, or stops
+            with an error, no longer leaves R's random numbers at the fit's
+            seed.
       \item \code{predict} on a fit with \code{group.by} and
             \code{use.ranef = FALSE} uses the groups given as \code{group.by};
             1.0-10 stopped with \dQuote{missing value where TRUE/FALSE

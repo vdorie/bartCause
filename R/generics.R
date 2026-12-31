@@ -898,6 +898,7 @@ extractBartcFit <-
     pop <- populationWeights(object)
 
     oldSeed <- currentSeed()
+    on.exit(restoreSeed(oldSeed))
     .GlobalEnv$.Random.seed <- object$seed
 
     n.chains <- object$n.chains
@@ -990,8 +991,6 @@ extractBartcFit <-
       }
       y.obs <- ppd
     }
-
-    restoreSeed(oldSeed)
 
     # nolint next: object_usage_linter. called inside with(object, ...) below
     obsCfToTrtCtl <- function(obs, cf, trt) {

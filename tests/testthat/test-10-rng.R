@@ -194,3 +194,29 @@ test_that("seed = NaN is refused by name on each fitter", {
     fixed = TRUE
   )
 })
+
+test_that("an extract() that stops leaves R's random numbers as they were", {
+  fit <- bartc(
+    y,
+    z,
+    x,
+    data = testData,
+    method.rsp = "bart",
+    method.trt = "glm",
+    verbose = FALSE,
+    n.samples = 5L,
+    n.burn = 0L,
+    n.trees = 7L,
+    n.chains = 1L,
+    n.threads = 1L
+  )
+  set.seed(3)
+  session <- .GlobalEnv$.Random.seed
+  testthat::local_mocked_bindings(
+    noiseScale = function(...) stop("stopped"),
+    .package = "bartCause"
+  )
+  expect_error(extract(fit, type = "ite"), "stopped")
+  ## expect_identical() overflows in saying how two seeds differ
+  expect_true(identical(.GlobalEnv$.Random.seed, session))
+})
