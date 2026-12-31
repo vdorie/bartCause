@@ -111,9 +111,11 @@ refit(object, newresp, \dots)
   }
   \item{na.action}{
     What \code{predict} does with a row of \code{newdata} that is missing a confounder, its group or,
-    for \code{type = "mu"} and \code{"y"}, its treatment. The
-    default sends the missing value the way the trees learned, and stops for a confounder that had none when they
-    were fit. \code{na.omit} leaves the row out of the result, and \code{na.exclude} keeps its place with missing
+    for \code{type = "mu"} and \code{"y"}, its treatment. By
+    default a missing confounder goes the way the trees learned, and \code{predict} stops for one that had none
+    when they were fit; it also stops for a missing treatment where the type needs it. A missing group is taken
+    as a new group where the groups are random effects, except with \code{"glm"} propensity scores, where
+    \code{predict} stops; a group that is a fixed effect is treated as a confounder. \code{na.omit} leaves the row out of the result, and \code{na.exclude} keeps its place with missing
     values. It can also be given by name, as \code{"na.omit"}.
   }
   \item{commonSup.rule, commonSup.cut}{As in \code{\link{bartc}}.}

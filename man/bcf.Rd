@@ -237,9 +237,10 @@ bcf(formula, data, subset, weights, offset,
   }
   \item{na.action}{
     For \code{predict}, what is done with a new row that is missing a
-    confounder, as for \code{\link[dbarts:bartBT]{predict}} of a \code{bart} fit.
-    The default sends its missing value the way the trees learned, and stops for
-    a confounder that had none when they were fit.
+    confounder or, where the type needs it, its treatment, as for
+    \code{\link[dbarts:bartBT]{predict}} of a \code{bart} fit. The default
+    sends a missing confounder the way the trees learned, and stops for one that
+    had none when they were fit; it also stops for a missing treatment.
   }
   \item{\dots}{
     Additional arguments passed to \code{\link[dbarts]{dbarts}} or
