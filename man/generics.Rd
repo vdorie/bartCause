@@ -116,7 +116,14 @@ refit(object, newresp, \dots)
     when they were fit; it also stops for a missing treatment where the type needs it. A missing group is taken
     as a new group where the groups are random effects, except with \code{"glm"} propensity scores, where
     \code{predict} stops; a group that is a fixed effect is treated as a confounder. \code{na.omit} leaves the row out of the result, and \code{na.exclude} keeps its place with missing
-    values. It can also be given by name, as \code{"na.omit"}.
+    values. \code{na.pass} gives missing values for a row that has no prediction for want of a confounder. It
+    can also be given by name, as \code{"na.omit"}.
+
+    A function of your own, as one that fills in missing values, is called once for each model that is used,
+    with the new rows in the columns of that model, named as \code{\link[stats]{lm}} names them: a term
+    \code{log(x)} is one column. For the outcome's model at both treatments it is called once at each, with the
+    same random numbers. The predictions are made from the values it returns, and a row that it leaves out of one
+    model is left out of the result. If it fills in the treatment, a warning says for how many rows.
   }
   \item{commonSup.rule, commonSup.cut}{As in \code{\link{bartc}}.}
   \item{\dots}{

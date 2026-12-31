@@ -279,3 +279,180 @@ test_that("a new row missing its treatment or group leaves with random intercept
     }
   }
 })
+
+## functions of a caller's own: one that fills in each value that is missing, and
+## those that leave its row out
+actionFill <- function(object, ...) {
+  object[] <- lapply(object, function(x) {
+    replace(x, is.na(x), if (is.factor(x)) levels(x)[1L] else 0.5)
+  })
+  object
+}
+actionDrop <- function(object, ...) {
+  object[stats::complete.cases(object), , drop = FALSE]
+}
+actionPlace <- function(object, ...) stats::na.exclude(object)
+
+## that a value filled in is predicted as though 'new' had it, and that rows are
+## left out as by na.omit and na.exclude
+expectOwnFunction <- function(fit, types, info, new = actionNew) {
+  whole <- actionFill(new)
+  for (type in types) {
+    draws <- function(rows, ...) {
+      set.seed(4L)
+      predict(fit, rows, type = type, ...)
+    }
+    label <- paste(info, type)
+    expect_equal(draws(new, na.action = actionFill), draws(whole), info = label)
+    expect_identical(
+      draws(new, na.action = actionDrop),
+      draws(new, na.action = na.omit),
+      info = label
+    )
+    expect_identical(
+      draws(new, na.action = actionPlace),
+      draws(new, na.action = na.exclude),
+      info = label
+    )
+    none <- draws(new, na.action = function(x, ...) x[0L, , drop = FALSE])
+    expect_identical(length(none), 0L, info = label)
+  }
+}
+
+test_that("predict uses what a caller's own na.action returns", {
+  calls <- alist(
+    bartc(y, z, x1 + x2),
+    bartc(b, z, x1 + x2, method.trt = "glm"),
+    bartc(y, z, x1 + x2, method.trt = "none", offset.rsp = z * w),
+    bartc(y, z, x1 + x2 + g, method.rsp = "bcf")
+  )
+  for (call in calls) {
+    types <- c(
+      "mu",
+      "y",
+      "icate",
+      if (identical(call$method.trt, "glm")) "p.score"
+    )
+    expectOwnFunction(actionFit(call), types, deparse1(call))
+  }
+})
+
+test_that("predict uses what a caller's own na.action returns for groups", {
+  skip_if_not_installed("stan4bart")
+  new <- actionNew
+  new$g[4L] <- NA
+  calls <- alist(
+    bartc(y, z, x1 + x2, group.by = g),
+    bartc(y, z, x1 + x2, group.by = g, method.trt = "glm")
+  )
+  numbers <- function(object, ...) {
+    isNumber <- vapply(object, is.numeric, NA)
+    object[isNumber] <- actionFill(object[isNumber])
+    object
+  }
+  for (call in calls) {
+    fit <- actionFit(call)
+    expectOwnFunction(fit, c("p.score", "mu", "icate"), deparse1(call), new)
+    ## a group that the function leaves missing is a new group, the same one at
+    ## both treatments
+    left <- function(rows, ...) {
+      set.seed(4L)
+      predict(fit, rows, type = "icate", ...)
+    }
+    if (is.null(call$method.trt)) {
+      expect_equal(
+        left(new, na.action = numbers),
+        left(replace(new, "x2", actionFill(new["x2"])))
+      )
+    } else {
+      expect_error(left(new, na.action = numbers), "missing group")
+    }
+  }
+})
+
+test_that("a caller's own na.action can leave out any row, and see terms", {
+  fit <- actionFit(quote(bartc(y, z, log(x1) + x2)))
+  expect_identical(
+    predict(fit, actionWhole, na.action = function(x) x[-1L, , drop = FALSE]),
+    ofRows(predict(fit, actionWhole), -1L)
+  )
+  ## log(x1) is missing where x1 is not
+  new <- actionWhole
+  new$x1[2L] <- -1
+  for (action in list(actionDrop, stats::na.omit)) {
+    expect_equal(
+      suppressWarnings(predict(fit, new, na.action = action)),
+      ofRows(predict(fit, actionWhole), -2L)
+    )
+  }
+})
+
+test_that("both treatments of a row have the values of one random fill", {
+  fit <- actionFit(quote(bartc(y, z, x1 + x2, method.trt = "none")))
+  seen <- list()
+  random <- function(object, ...) {
+    isMissing <- is.na(object$x2)
+    object$x2[isMissing] <- rnorm(sum(isMissing))
+    seen[[length(seen) + 1L]] <<- object
+    object
+  }
+  predict(fit, actionNew, type = "icate", na.action = random)
+  expect_length(seen, 2L)
+  expect_identical(seen[[1L]]$x2, seen[[2L]]$x2)
+  expect_false(identical(seen[[1L]]$z, seen[[2L]]$z))
+})
+
+test_that("a treatment that na.action fills in is used, with a warning", {
+  treated <- function(object, ...) {
+    if (!is.null(object$z)) {
+      object$z[is.na(object$z)] <- 1
+    }
+    object
+  }
+  new <- replace(actionWhole, "z", list(replace(actionWhole$z, 2L, 1)))
+  for (method in c("bart", "bcf")) {
+    fit <- actionFit(bquote(bartc(y, z, x1 + x2, method.rsp = .(method))))
+    expect_warning(
+      filled <- predict(fit, actionNoTreatment, na.action = treated),
+      "'na.action' filled in 'z', the treatment, for 1 row; the predictions are"
+    )
+    expect_equal(filled, predict(fit, new))
+    expect_silent(
+      dropped <- predict(fit, actionNoTreatment, na.action = actionDrop)
+    )
+    expect_equal(dropped, ofRows(predict(fit, new), -2L))
+    ## one that it leaves missing is asked for
+    expect_error(
+      predict(fit, actionNoTreatment, na.action = function(x) x),
+      "newdata must have 'z' column filled"
+    )
+  }
+})
+
+test_that("predict of a bcf fit uses what a caller's own na.action returns", {
+  call <- quote(bcf(y ~ log(x1) + x2, treatment = z, offset = w))
+  fit <- actionFit(call)
+  new <- actionWhole
+  new$x2[2L] <- NA
+  new$w[4L] <- NA
+  whole <- replace(new, c("x2", "w"), actionFill(new[c("x2", "w")]))
+  for (type in c("mu.obs", "mu.cf", "icate", "mu", "tau")) {
+    draws <- function(rows, ...) predict(fit, rows, type = type, ...)
+    expect_equal(draws(new, na.action = actionFill), draws(whole), info = type)
+    expect_identical(
+      draws(new, na.action = actionDrop),
+      draws(new, na.action = na.omit),
+      info = type
+    )
+  }
+  expect_warning(
+    filled <- predict(
+      fit,
+      actionWhole,
+      treatment = replace(actionWhole$z, 2L, NA),
+      na.action = function(x) replace(x, is.na(x), 1)
+    ),
+    "filled in 'z', the treatment, for 1 row"
+  )
+  expect_false(anyNA(filled))
+})

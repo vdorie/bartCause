@@ -1057,7 +1057,7 @@ predict.bartBCF <-
       )
     }
     type <- type[1L]
-    naAction <- naActionInPlace(asNaAction(na.action, parent.frame()))
+    na.action <- asNaAction(na.action, parent.frame())
     if (!bcfKeepsTrees(object)) {
       stop(
         "predict requires the model to be fit with keepTrees = TRUE; ",
@@ -1069,6 +1069,7 @@ predict.bartBCF <-
     record <- object[["newRows"]]
     x <- rowsAsFrame(newdata)
     n <- nrow(x)
+    naAction <- naActionInPlace(na.action, n)
     isForest <- type %in% c("mu", "tau")
     ## a forest's fits depend on the treatment where one of its columns does
     readsTreatment <- type %in%
@@ -1139,8 +1140,16 @@ predict.bartBCF <-
       if (is.null(treatment)) {
         treatment <- valueOnNewRows(record$treatment, x)
       }
+      if (naAction$isOwn && anyNA(treatment)) {
+        treatment <- naAction$treatment(
+          perRow(treatment, "treatment"),
+          object$name.trt,
+          if (is.null(record)) x else columnsRead(record, x, "rsp")
+        )
+        treatment[naAction$left()] <- 0
+      }
       ## a row that lacks its treatment leaves by na.omit and na.exclude
-      leaves <- identical(naAction$apply, stats::na.exclude)
+      leaves <- naAction$leaves
       if (is.null(treatment) || !all(treatment %in% c(0, 1, if (leaves) NA))) {
         ## the columns that it was written with
         columns <- record$treatment$columns
@@ -1194,7 +1203,7 @@ predict.bartBCF <-
           )
         },
         combineChains = FALSE,
-        na.action = naAction$apply,
+        na.action = naAction$applyFor(object),
         n.threads = n.threads,
         ...
       )
@@ -1219,6 +1228,7 @@ predict.bartBCF <-
           object$response.scale
       }
     )
+    result <- naAction$blank(result)
     naAction$cut(
       if (combineChains) combineChains(result, object$n.chains) else result
     )

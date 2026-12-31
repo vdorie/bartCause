@@ -407,6 +407,10 @@
             average use the values it returns, and the rows can come back in
             another order. If it fills in the treatment, a warning says for
             how many rows.
+      \item \code{predict} of a \code{bartc} fit takes \code{na.action} for
+            new rows with a missing value: \code{na.omit} leaves them out,
+            \code{na.exclude} gives \code{NA} for them, and a function of your
+            own can fill the values in.
       \item \code{n.cuts} can have one value for each of your own
             predictors. It was refused. The treatment and the propensity
             score, which \code{bartc} and \code{bcf} add, get the default

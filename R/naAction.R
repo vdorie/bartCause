@@ -35,65 +35,125 @@ asNaAction <- function(action, env) {
 
 isOneOf <- function(action, ...) any(vapply(list(...), identical, NA, action))
 
-## The 'action' of predict for the models that it asks: 'apply', by which each keeps
-## the places of the rows it leaves out, so that the rows of one model are those of
-## another; and 'cut', which for na.omit takes them out of the draws or scores that
-## predict returns, their rows last. 'seesGroups' is whether a row missing its group
-## is the action's, and not at a new group.
-naActionInPlace <- function(action) {
-  isOmit <- identical(action, stats::na.omit)
+## The 'action' of predict for the models that it asks, on 'n' new rows. Each model
+## judges its own terms: 'applyFor' is what the model 'fit' is given, by which it
+## keeps the places of the rows it leaves out, so that the rows of one model are
+## those of another. 'leaves' is whether it can leave out a row that lacks its
+## treatment, and 'seesGroups' one that lacks its group. 'cut' takes the rows that
+## were left out from the draws or scores that predict gives, unless they keep
+## their places.
+##
+## A function of the caller's can leave out any row and change any value. It is
+## called for each model, at both treatments with the same random numbers, so that
+## an effect compares a row with itself. 'left' gives the rows it has left out so
+## far, which other models read at any value, and 'blank' sets their draws to
+## missing.
+naActionInPlace <- function(action, n) {
+  isOmit <- isOneOf(action, stats::na.omit)
+  isOwn <- !dbartsInternal("onlyDropsRows")(action)
+  left <- integer()
+  keepsPlaces <- FALSE
+  own <- function(object, fit = NULL) {
+    restoreSeed <- dbartsInternal("protectRandomSeed")()
+    kept <- lapply(seq_len(max(nrow(object) %/% max(n, 1L), 1L)), function(i) {
+      if (i > 1L) {
+        restoreSeed()
+      }
+      rows <- object[(i - 1L) * n + seq_len(n), , drop = FALSE]
+      row.names(rows) <- row.names(object)[seq_len(n)]
+      attr(rows, "terms") <- attr(object, "terms")
+      taken <- dbartsInternal("callNaAction")(action, rows, function() NULL)
+      at <- dbartsInternal("knownRows")(if (is.null(taken$at)) NA else taken$at)
+      left <<- union(left, setdiff(seq_len(n), at))
+      if (inherits(attr(taken$frame, "na.action"), "exclude")) {
+        keepsPlaces <<- TRUE
+      }
+      frame <- taken$frame[order(at), , drop = FALSE]
+      if (inherits(fit, "stan4bartFit")) {
+        frame <- withNewGroups(frame, formula(fit), fittedGroupLevels(fit))
+      }
+      list(frame = frame, at = (i - 1L) * n + sort(at))
+    })
+    at <- unlist(lapply(kept, `[[`, "at"))
+    frames <- lapply(kept, `[[`, "frame")
+    frame <- if (length(frames) > 1L) do.call(rbind, frames) else frames[[1L]]
+    row.names(frame) <- row.names(object)[at]
+    attr(frame, "terms") <- attr(object, "terms")
+    gone <- setdiff(seq_len(nrow(object)), at)
+    attr(frame, "na.action") <- if (length(gone) > 0L) {
+      structure(gone, class = "exclude")
+    }
+    frame
+  }
+  ofRows <- function(result, rows) {
+    if (is.null(dim(result))) {
+      result[rows]
+    } else if (length(dim(result)) > 2L) {
+      result[,, rows, drop = FALSE]
+    } else {
+      result[, rows, drop = FALSE]
+    }
+  }
   list(
-    apply = if (isOmit) stats::na.exclude else action,
-    seesGroups = isOmit || isOneOf(action, stats::na.exclude, stats::na.fail),
+    applyFor = function(fit) {
+      if (isOwn) {
+        function(object, ...) own(object, fit)
+      } else if (isOmit) {
+        stats::na.exclude
+      } else {
+        action
+      }
+    },
+    isOwn = isOwn,
+    leaves = isOmit || isOneOf(action, stats::na.exclude),
+    seesGroups = isOmit ||
+      isOwn ||
+      isOneOf(action, stats::na.exclude, stats::na.fail),
+    left = function() left,
+    blank = function(draws) {
+      if (length(left) > 0L) {
+        ofRows(draws, replace(seq_len(n), left, NA))
+      } else {
+        draws
+      }
+    },
+    ## The treatment 'z' of the new rows, one of which is missing it, as the
+    ## caller's function returns it beside the 'columns' that the models read
+    treatment = function(z, name, columns) {
+      frame <- columns
+      frame[[name]] <- z
+      frame <- frame[c(name, setdiff(names(frame), name))]
+      returned <- own(frame)[[name]]
+      if (is.factor(z)) {
+        z <- as.character(z)
+        returned <- as.character(returned)
+      }
+      kept <- setdiff(seq_len(n), left)
+      filled <- replace(z, kept, returned)
+      warnTreatmentFilledIn(
+        z,
+        filled,
+        as.name(name),
+        "the predictions are made"
+      )
+      filled
+    },
     cut = function(result) {
-      if (!isOmit) {
+      if (isOwn) {
+        if (keepsPlaces || length(left) == 0L) {
+          result
+        } else {
+          ofRows(result, -left)
+        }
+      } else if (!isOmit) {
         result
       } else if (is.null(dim(result))) {
         result[!is.na(result)]
       } else {
-        isKept <- !apply(is.na(result), length(dim(result)), any)
-        if (length(dim(result)) > 2L) {
-          result[,, isKept, drop = FALSE]
-        } else {
-          result[, isKept, drop = FALSE]
-        }
+        ofRows(result, !apply(is.na(result), length(dim(result)), any))
       }
     }
   )
-}
-
-## predict of a stan4bart fit, whose own method has no 'na.action': na.fail stops for
-## a row of 'newdata' missing a variable of the fit, and with na.exclude it is missing
-## in each draw. One that is not R's or dbarts' is stan4bart's to say it does not use.
-predictStan4bart <- function(fit, newdata, offset = NULL, na.action, ...) {
-  terms <- attr(fit$frame, "terms")
-  ## each has the response first
-  variables <- lapply(c("variables.fixed", "variables.bart"), function(part) {
-    lapply(as.list(attr(terms, part))[-(1L:2L)], all.vars)
-  })
-  groups <- parametricVariables(formula(fit)[[3L]])$groups
-  reads <- newdata[intersect(names(newdata), c(unlist(variables), groups))]
-  isKept <- rep_len(TRUE, nrow(newdata))
-  args <- list(fit, ...)
-  if (identical(na.action, stats::na.fail)) {
-    stats::na.fail(reads)
-  } else if (identical(na.action, stats::na.exclude)) {
-    isKept <- stats::complete.cases(reads)
-  } else if (
-    !isOneOf(na.action, NULL, stats::na.pass, dbarts::na.keepPredictors)
-  ) {
-    args$na.action <- na.action
-  }
-  if (!any(isKept) && nrow(newdata) > 0L) {
-    size <- dim(extract(fit, combine_chains = FALSE))
-    return(array(NA_real_, c(nrow(newdata), size[-1L])))
-  }
-  args$newdata <- newdata[isKept, , drop = FALSE]
-  ## stan4bart takes any 'offset' it is given, NULL too, as one to use in place of
-  ## the fit's
-  args$offset <- if (length(offset) > 1L) offset[isKept] else offset
-  draws <- do.call("predict", args)
-  draws[match(seq_along(isKept), which(isKept)), , , drop = FALSE]
 }
 
 ## Whether a value is read as columns of its own: a data frame, a list or a
@@ -279,8 +339,14 @@ applyNaAction <- function(action, columns, rowNames, ifNone) {
 }
 
 ## Warns where an 'na.action' gave a value to a row that was missing its
-## treatment: 'before' and 'after' are the treatment on the rows it returned.
-warnTreatmentFilledIn <- function(before, after, treatment) {
+## treatment: 'before' and 'after' are the treatment on the rows it returned, and
+## 'what' is what is then made as if those had been observed.
+warnTreatmentFilledIn <- function(
+  before,
+  after,
+  treatment,
+  what = "the effects are estimated"
+) {
   filled <- sum(is.na(before) & !is.na(after))
   if (filled > 0L) {
     warning(
@@ -289,7 +355,9 @@ warnTreatmentFilledIn <- function(before, after, treatment) {
       ", the treatment, for ",
       filled,
       if (filled == 1L) " row" else " rows",
-      "; the effects are estimated as if those treatments had been observed",
+      "; ",
+      what,
+      " as if those treatments had been observed",
       call. = FALSE
     )
   }

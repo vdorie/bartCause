@@ -240,7 +240,10 @@ bcf(formula, data, subset, weights, offset,
     confounder or, where the type needs it, its treatment, as for
     \code{\link[dbarts:bartBT]{predict}} of a \code{bart} fit. The default
     sends a missing confounder the way the trees learned, and stops for one that
-    had none when they were fit; it also stops for a missing treatment.
+    had none when they were fit; it also stops for a missing treatment. A
+    function of your own can fill in a value or leave rows out, and is called as
+    for \code{predict} of a fit by \code{\link{bartc}}
+    (\link{bartc-generics}).
   }
   \item{\dots}{
     Additional arguments passed to \code{\link[dbarts]{dbarts}} or

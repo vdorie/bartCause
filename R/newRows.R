@@ -199,6 +199,15 @@ armOfNewRows <- function(record, x, isStrict = TRUE) {
   match(as.character(z), record$levels) - 1
 }
 
+## The columns of the rows 'x' that the treatment or one of the 'models' reads
+columnsRead <- function(record, x, models) {
+  read <- lapply(record$models[models], function(of) {
+    others <- c(record$made[of$made], record$groups[of$group$name])
+    c(of$columns, unlist(lapply(others, `[[`, "columns")))
+  })
+  x[names(x) %in% c(record$name, record$treatment$columns, unlist(read))]
+}
+
 ## The groups of the rows 'x' for each of the 'models' that has some: its own, where
 ## args.rsp or args.trt gave it some, or those 'given' to predict, or else what the
 ## fit's group.by is there

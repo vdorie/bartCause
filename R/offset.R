@@ -281,21 +281,54 @@ refuseNewRows <- function(record, newdata) {
   )
 }
 
+## Stops for new rows that are missing one of their 'groups', which glmer's random
+## intercepts have no prediction for
+refuseGroupsForGLM <- function(groups) {
+  count <- sum(!stats::complete.cases(groups))
+  if (count > 0L) {
+    stop(
+      "method.trt = \"glm\" cannot use a row with a missing group, and group.by is missing in ",
+      count,
+      if (count == 1L) " row" else " rows",
+      " of newdata; leave such rows out, or fit with method.trt = \"bart\"",
+      call. = FALSE
+    )
+  }
+}
+
 ## The scores of a glm or glmer propensity model on new rows, with its 'offset'
 ## there added to the link: predict.glm evaluates that of the fit's call, on every
 ## row, and predict.merMod reads none given as an argument.
-predictGLMScores <- function(fit, newdata, offset, ...) {
+predictGLMScores <- function(fit, newdata, offset, na.action, ...) {
   if (!is.null(offset) && !isS4(fit)) {
     fit$call["offset"] <- NULL
   }
   ## lme4 has no prediction for a row that is missing its group, nor where no row
-  ## is left; the response is not read
+  ## is left; the response is not read. It would call 'na.action' for each part of
+  ## the model, and is given what it returns.
   at <- newdata
-  if (isS4(fit) && identical(list(...)$na.action, stats::na.exclude)) {
+  if (
+    isS4(fit) &&
+      !isOneOf(
+        na.action,
+        NULL,
+        stats::na.pass,
+        stats::na.fail,
+        dbarts::na.keepPredictors
+      )
+  ) {
     read <- intersect(all.vars(formula(fit)[-2L]), names(at))
-    at <- at[stats::complete.cases(at[read]), , drop = FALSE]
+    kept <- na.action(at[read])
+    refuseGroupsForGLM(kept[names(kept) %in% names(lme4::getME(fit, "flist"))])
+    at <- at[match(row.names(kept), row.names(at)), , drop = FALSE]
+    at[read] <- as.list(kept)
+    na.action <- stats::na.exclude
   }
-  link <- if (nrow(at) > 0L) predict(fit, at, type = "link", ...) else numeric()
+  link <- if (nrow(at) > 0L) {
+    predict(fit, at, type = "link", na.action = na.action, ...)
+  } else {
+    numeric()
+  }
   ## in the places of the rows: glm returns none for a row that an 'na.action'
   ## leaves out
   if (length(link) != nrow(newdata)) {
