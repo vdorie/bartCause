@@ -8,7 +8,7 @@
 \method{summary}{bartcFit}(object,
                            target = c("pate", "sate", "cate"),
                            ci.style = c("norm", "quant", "hpd"), ci.level = 0.95,
-                           pate.style = c("ppd", "var.exp"),
+                           pate.style = c("var.exp", "ppd"),
                            \dots)
 }
 \arguments{
@@ -29,12 +29,11 @@
     Level of confidence for intervals.
   }
   \item{pate.style}{
-    For target \code{"pate"}, how the \code{sd} and the \code{"norm"} interval are found.
-    \code{"ppd"} - for response methods \code{"bart"} and \code{"bcf"}, from the posterior predictive
-    distribution; for \code{"p.weight"} and \code{"tmle"}, from the posterior draws of the estimate and
-    their standard errors. \code{"var.exp"} - for every method, a variance expansion formula, which adds
-    how the effect varies between people, over their number, to the variance of the posterior draws. The
-    other intervals are the same for both.
+    For target \code{"pate"}, what the \code{sd} and the interval hold beside the spread of the posterior
+    draws. \code{"var.exp"} - that the people in the data are a sample: with others, the average would
+    differ. \code{"ppd"} - the noise of new outcomes for the same people, as in versions before 1.1-0.
+    Response methods \code{"p.weight"} and \code{"tmle"} have only the first, and give the same for both.
+    See \sQuote{Population Effects}.
   }
   \item{\dots}{ 
     Not used at moment, but present to match \code{summary} generic signature.
@@ -45,34 +44,48 @@
   
   \strong{Target Types}
   
-  The SATE and PATE involve calculating predicted response values under different treatment conditions.
-  When using \code{\link[=bartc-generics]{extract}} or \code{fitted}, these values are simulated directly
-  from the posterior predictive distribution. However, since these quantities all have the same expected
-  value, in order to provide consistent results \code{summary} only uses those simulations to derive
-  credible intervals. Thus the estimates for CATE, SATE, and PATE all should be reported as the same
-  but with increasing degrees of uncertainty.
+  The CATE is the average effect for people with the confounders of those in the data, the SATE the
+  average for the people in the data themselves, whose outcomes at the other treatment are drawn, and the
+  PATE the average over everyone in the population that they were sampled from. Their estimates should be
+  about the same. Their \code{sd} is not, and none of them always has the largest. The SATE often has the
+  smallest, as one outcome of each person was seen.
 
-  With the default \code{pate.style}, what the \code{sd} of the PATE holds depends on the response
-  method. For \code{"bart"} and
-  \code{"bcf"} it is the spread of the posterior draws and the noise of new outcomes, but not how the
-  effect varies between the people of the population. For \code{"p.weight"} it is the spread of the
-  posterior draws and how much the average effect varies from one sample of people to the next, but not
-  the noise of new outcomes. The draws of its PATE, which \code{extract} returns and which the
-  \code{"quant"} and \code{"hpd"} intervals use, weight the people at random, so that each draw is of
-  a new sample of them. For \code{"tmle"} it is the spread of the draws and the standard error that
-  \code{"tmle"} gives each of them; its \code{"quant"} and \code{"hpd"} intervals use the draws alone,
-  without their standard errors.
+  \strong{Population Effects}
+
+  For \code{"bart"} and \code{"bcf"}, the \code{sd} of the PATE holds what is not known of each person's
+  effect, which is the spread of the posterior draws, and that other people could have been sampled:
+  \deqn{\mathrm{sd}^2 = \mathrm{var}(\mbox{draws of the average effect}) +
+         \mathrm{mean}(\mbox{variance of the effect between people}) / n}{%
+        sd^2 = var(draws of the average effect) + mean(variance of the effect between people) / n}
+  for the \eqn{n} people averaged, the variance between them being found in each draw. This takes the
+  population to be large beside the sample. It also takes the sample to be a probability sample of the
+  population, or the population \code{weights} to make it one. The interval says nothing about a
+  population that the people in the data do not stand for. Where they are nearly the whole population, or
+  the only people of interest, use \code{target = "sate"}.
+
+  The draws of the PATE, which \code{\link[=bartc-generics]{extract}} returns and which the
+  \code{"quant"} and \code{"hpd"} intervals use, weight the people at random, so that each draw is of a new
+  sample of them. In a grouped summary, those of the total are of a new sample of everyone.
+
+  \code{"p.weight"} counts the same, with each person's share of its own average. For \code{"tmle"} the
+  \code{sd} is the spread of the draws and the standard error that \code{"tmle"} gives each of them, which
+  also allows for the sample; its \code{"quant"} and \code{"hpd"} intervals use the draws alone, without
+  their standard errors.
+
+  \code{pate.style = "ppd"} adds the noise of new outcomes for the same people, from the posterior
+  predictive distribution, in place of the variance between them.
 
   A group with no treated observations for the ATT, or no control ones for the ATC, has \code{NA} for its
-  \code{sd} and interval; so does a group with one such observation, when the \code{sd} includes how the
-  effect varies between people. A \code{"p.weight"} fit whose scores are given, or are posterior draws, averages over
+  \code{sd} and interval; so does a group with one such observation for the PATE, as one
+  person does not say how the effect varies, except with \code{pate.style = "ppd"}. A \code{"p.weight"} fit
+  whose scores are given, or are posterior draws, averages over
   every observation of a group by its scores and has both.
 
   For a \code{family = "student"} fit, the noise variance is \eqn{\sigma^2 \nu / (\nu - 2)} in a draw of
-  \eqn{\nu} degrees of freedom. At \eqn{\nu \le 2}{nu <= 2} it is infinite, and so are the SATE and PATE
-  sd, with a warning; \code{ci.style = "quant"} still gives an interval from the draws.
+  \eqn{\nu} degrees of freedom. At \eqn{\nu \le 2}{nu <= 2} it is infinite, and so is the \code{sd} of
+  the SATE, and of the PATE by \code{"ppd"}, with a warning; \code{ci.style = "quant"} still gives an interval from the draws.
 
-  For a response with no residual standard deviation, the SATE and PATE uncertainty adds the variance
+  For a response with no residual standard deviation, the SATE, and the PATE by \code{"ppd"}, add the variance
   of the outcome in each posterior draw: \eqn{\mu (1 - \mu)} for a binary response of mean \eqn{\mu},
   \eqn{\mu + \mu^2 / r} for a count fit with \code{family = "nbinom"} of shape \eqn{r}, and
   \eqn{p m^2 (e^{\sigma^2} - p)} for \code{family = "hurdle.lognormal"}, where \eqn{p} is the chance
@@ -83,8 +96,10 @@
 
   With population weights (\code{weights} in \code{\link{bartc}}), every average is weighted: each
   observation counts by its share of the weights over the observations averaged, so results do not
-  depend on the weights' scale. For \code{"bart"} and \code{"bcf"}, the SATE and PATE uncertainty includes
-  the response noise of that weighted average, \eqn{\sigma^2 \sum_i a_i^2 / w_i}, with \eqn{a_i} an observation's share and
+  depend on the weights' scale. The \code{sd} of the PATE is larger the more uneven the weights are, as fewer people
+  then make up most of the average, and an observation whose weight in the response fit is a count is that
+  many people. The uncertainty of the SATE, and of the PATE by \code{"ppd"}, includes the response noise of
+  the weighted average, \eqn{\sigma^2 \sum_i a_i^2 / w_i}, with \eqn{a_i} an observation's share and
   \eqn{w_i} its weight in the response fit (1 for an unweighted fit, a count under
   \code{weights.type = "frequency"}); an observation with a missing response adds its term once more
   to the SATE. Observations are treated as independent. The printed summary gives the Kish effective

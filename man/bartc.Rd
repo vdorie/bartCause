@@ -740,13 +740,15 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   discuss when weighting a regression for causal effects is called for.
   
   Intervals treat the rows as sampled independently; they do not reflect a
-  design's strata or clusters. Each counterfactual is drawn with its noise as
+  design's strata or clusters. That of a population effect allows for the rows
+  being a sample, as \code{\link[=summary.bartcFit]{summary}} describes. Each counterfactual is drawn with its noise as
   the response model has it, \eqn{\sigma / \sqrt{w_i}} for precision
   \code{weights.rsp} and \eqn{\sigma} otherwise, and the noise of an average
   is \eqn{\sigma^2 \sum_i a_i^2 / w_i}{sigma^2 sum_i a_i^2 / w_i}, with
   \eqn{a_i} a row's share of the population weights and \eqn{w_i} its
   response-model weight (1 when unweighted; a count under
-  \code{"frequency"}). Inside a population or sample average, a row of count
+  \code{"frequency"}). Inside a sample average, or a population
+  one by \code{pate.style = "ppd"}, a row of count
   \eqn{w} of a \code{family = "student"} fit is drawn as the average of
   \eqn{w} people's noise, in each posterior draw of \eqn{\sigma} and
   \eqn{\nu} degrees of freedom: at a whole count, the average of \eqn{w}

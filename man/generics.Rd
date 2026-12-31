@@ -27,6 +27,7 @@ extract(object, \dots)
                  "p.score", "p.weights", "sigma"),
         sample = c("inferential", "all"),
         combineChains = TRUE,
+        pate.style = c("var.exp", "ppd"),
         \dots)
 
 \method{predict}{bartcFit}(object, newdata,
@@ -65,6 +66,11 @@ refit(object, newresp, \dots)
     \pkg{stan4bart}: a scalar quantity (e.g. \code{"pate"}, \code{"sigma"}) is then a
     chains by samples matrix, and a per-observation quantity (e.g. \code{"icate"}, \code{"mu.obs"})
     a chains by samples by observations array. Fields stored in the fit object are not affected.
+  }
+  \item{pate.style}{
+    For \code{type = "pate"}, whether each draw is of a new sample of people, \code{"var.exp"}, or of new
+    outcomes for the same people, \code{"ppd"}; see \code{\link[=summary.bartcFit]{summary}}. Other types
+    do not use it.
   }
   \item{newresp}{
     Not presently used, but provided for compatibility with other definitions of the \code{refit} generic.
@@ -146,10 +152,12 @@ refit(object, newresp, \dots)
   \itemize{
     \item \code{"pate", "sate", "cate"} - various target quantities, weighted by the population weights
                                        when \code{\link{bartc}} was given them; see
-                                       \code{\link[=summary.bartcFit]{summary}}. For response method
-                                       \code{"p.weight"}, \code{extract} gives draws of \code{"pate"}
-                                       with the people weighted at random, the same ones at every call;
-                                       those without are in the \code{est} item of the fit
+                                       \code{\link[=summary.bartcFit]{summary}}. \code{extract} gives draws
+                                       of \code{"pate"} with the people weighted at random, the same
+                                       ones at every call, except for response method \code{"tmle"};
+                                       those without are \code{"cate"} or, for \code{"p.weight"}, in
+                                       the \code{est} item of the fit. \code{fitted} is the average
+                                       without these weights, the estimate of \code{summary}
     \item \code{"mu"} - predict only: expected value; requires user-supplied treatment variable in
                         \code{newdata}
     \item \code{"y"} - predict only: sample of the response; requires user-supplied treatment variable in

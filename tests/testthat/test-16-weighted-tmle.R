@@ -754,14 +754,17 @@ test_that("a group with too few rows for an interval has NA, and the others and 
       expect_true(all(is.na(est["b", ends])), label = label)
       expect_false(anyNA(est[c("a", "c", "total"), ]), label = label)
     }
-    draws <- extract(bfit, target)
+    ## the total is the groups' draws by their sizes, but for a new sample of people
+    draws <- extract(bfit, target, pate.style = "ppd")
     size <- est[c("a", "c"), "n"]
     expect_equal(
       unlist(
-        summary(bfit, target = target, ci.style = "quant")$estimates[
-          "total",
-          ends
-        ],
+        summary(
+          bfit,
+          target = target,
+          ci.style = "quant",
+          pate.style = "ppd"
+        )$estimates["total", ends],
         use.names = FALSE
       ),
       unname(quantile(

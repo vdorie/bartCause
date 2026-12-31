@@ -52,8 +52,9 @@
             is fit with \code{family = "hurdle.lognormal"}, and its outcomes
             are drawn by \pkg{dbarts}. Under \code{family = "student"}, the
             outcomes are drawn by \pkg{dbarts} with Student t noise, and the
-            pate and sate sd read its variance, which is infinite at 2 degrees
-            of freedom or fewer. Inside a population or sample average, a row
+            \code{sd} of \code{"sate"}, and of \code{"pate"} by
+            \code{pate.style = "ppd"}, reads its variance, which is infinite at
+            2 degrees of freedom or fewer. Inside either average, a row
             of count \eqn{w} in \code{weights.rsp}, under \code{weights.type =
             "frequency"}, is drawn as the average of \eqn{w} people's Student
             t noise, at each posterior draw's \eqn{\sigma} and degrees of
@@ -342,7 +343,24 @@
             weights. Estimates and intervals do not depend on the weights'
             scale. Put the variables the weights were built from among the
             confounders; see \sQuote{Weights} in \code{?bartc}.
-      \item The intervals of the PATE and SATE include the response noise of
+      \item For \code{method.rsp = "bart"}, the \code{sd} and the intervals of
+            \code{summary} for the population's effect, \code{"pate"}, now
+            allow for the people in the data being a sample of the population:
+            they hold the spread of the posterior draws and how the effect
+            varies between people, over their number, as \code{"p.weight"} and
+            \code{"tmle"} do. They held the noise of new outcomes for the same
+            people. Intervals are narrower where the effect is much the same
+            for all, by about 15 percent for the ATE and 25 percent for the
+            ATT, and wider where it varies much, where they were too narrow.
+            A group of one person has none. The estimates of \code{summary},
+            \code{"sate"} and \code{"cate"} do not change by this. The draws
+            of \code{extract(fit, "pate")}, and so the \code{"quant"} and
+            \code{"hpd"} intervals, follow, and \code{fitted(fit, "pate")} is
+            now the estimate of \code{summary}, without the noise of drawn
+            outcomes. \code{pate.style = "ppd"} gives what 1.0-10 did, in
+            \code{summary} and, a new argument there, in \code{extract}.
+      \item The intervals of the SATE, and of the PATE by
+            \code{pate.style = "ppd"}, include the response noise of
             the weighted average, \eqn{\sigma^2 \sum_i a_i^2 / w_i}, with
             \eqn{a_i} a row's share of the population weights and \eqn{w_i} its
             response-model weight, where they used \eqn{\sigma^2 / n}; the
