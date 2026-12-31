@@ -159,8 +159,8 @@
             the range it searched was not a number.
       \item \code{method.rsp = "tmle"} stops before any fit when the
             population weights are 0 on every treated row or every control
-            row, or on those of a group that has weight otherwise, and says
-            that \code{method.rsp = "bart"} can be used.
+            row, or in one of the groups, and says that
+            \code{method.rsp = "bart"} can be used.
       \item A confounder missing in every row whose response is missing, and
             in some other row, now fits with \code{method.rsp = "bart"}, where
             it stopped with "predictor columns cannot be entirely missing". A

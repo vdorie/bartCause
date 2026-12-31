@@ -206,8 +206,9 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     fitting when no \code{family} is given and the response is not 0/1, or
     when \code{family} plainly says gaussian (the string, a family object, or
     a call of \code{gaussian}), and after the fits for any other family. Its
-    response is not used by \code{"p.weight"} or \code{"tmle"} either, which
-    treat it as missing. Weights that read the treatment, as \code{ifelse(z == 1, 2, 1)} does, are those of
+    response is as a missing one to \code{"p.weight"} and \code{"tmle"} (see
+    \sQuote{Weights} below). Weights that read the treatment, as
+    \code{ifelse(z == 1, 2, 1)} does, are those of
     the treatment that a row got: its outcome at the other treatment is drawn
     with the same weight. Can refer to \code{data} if provided.
   }
@@ -768,8 +769,10 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   are its estimate and interval.
   
   A row with a missing response stays in the average with its weight, its
-  outcomes predicted by the model; where the weights already adjust for the
-  missing outcomes, give those rows a weight of 0 or leave them out with
+  outcomes predicted by the model. \code{method.rsp = "tmle"} leaves it out,
+  and a row whose \code{weights.rsp} is 0: it averages over the rows with a
+  response only. Where the weights already
+  adjust for the missing outcomes, give those rows a weight of 0 or leave them out with
   \code{subset}; to use rows only in the treatment model, give them an
   \code{NA} response and a population weight of 0. A common support rule that
   cuts rows changes the population the estimate describes; \code{summary} reports the share
@@ -861,8 +864,8 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   will be used to make predictions for the missing observations at both
   treatments. Missing observations are not used
   when calculating statistics for assessing common support, although they may
-  still be excluded on those grounds. Further, missing observations may not be
-  compatible with response method \code{"tmle"}.
+  still be excluded on those grounds. \code{method.rsp = "tmle"} leaves them
+  out of its averages (see \sQuote{Weights}).
 
   Semiparametric fits - a \code{parametric} equation, or \code{group.by} with
   \code{use.ranef} equal to \code{TRUE} - are made by \pkg{stan4bart}. A row
