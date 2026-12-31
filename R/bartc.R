@@ -435,7 +435,7 @@ bartc <- function(
 
   ## the fits
   if (!is.null(seed)) {
-    oldSeed <- .GlobalEnv[[".Random.seed"]]
+    oldSeed <- currentSeed()
     on.exit(restoreSeed(oldSeed), add = TRUE)
     set.seed(seed)
   }

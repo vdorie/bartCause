@@ -848,7 +848,7 @@ extractBartcFit <-
     # nolint next: object_usage_linter. used in with(object, ...) below
     pop <- populationWeights(object)
 
-    oldSeed <- .GlobalEnv[[".Random.seed"]]
+    oldSeed <- currentSeed()
     .GlobalEnv$.Random.seed <- object$seed
 
     n.chains <- object$n.chains
@@ -1229,7 +1229,7 @@ refit.bartcFit <- function(
     if (is.null(seed)) {
       seed <- object$seed
     }
-    oldSeed <- .GlobalEnv[[".Random.seed"]]
+    oldSeed <- currentSeed()
     on.exit(restoreSeed(oldSeed))
     .GlobalEnv$.Random.seed <- seed
     object$est <- estimatesByScore(

@@ -350,7 +350,7 @@ withValues <- function(rows, z) {
     grepl("^(use.ranef|confounders|parametric)", names(rows$written))
   for (argument in names(rows$written)[!isEquation]) {
     of <- rows$written[[argument]]
-    rows$written[[argument]]$seed <- .GlobalEnv[[".Random.seed"]]
+    rows$written[[argument]]$seed <- currentSeed()
     rows$values[argument] <- list(eval(
       of$expr,
       visibleIn(rows, of$env),
@@ -1122,7 +1122,7 @@ treatmentColumns <- function(rows) {
 ## other treatment and not all. A column of its value that is the treatment itself
 ## does not count.
 changesElsewhere <- function(expr, rows, given, env) {
-  after <- .GlobalEnv[[".Random.seed"]]
+  after <- currentSeed()
   on.exit(restoreSeed(after))
   columns <- treatmentColumns(rows)
   ## the two values that are fit: a missing one and a third arm stay as they are, so
@@ -1257,7 +1257,7 @@ atBoth <- function(
   asRows = identity
 ) {
   arm <- rows$z$arm
-  after <- .GlobalEnv[[".Random.seed"]]
+  after <- currentSeed()
   on.exit(restoreSeed(after))
   valueAt <- function(arm) {
     restoreSeed(seed)
@@ -1410,7 +1410,7 @@ withGroup <- function(rows, written, value, name) {
     of <- neededAlone(expr, given, written$env)
     of$isHeld <- of$isHeld || isOther
   }
-  seed <- .GlobalEnv[[".Random.seed"]]
+  seed <- currentSeed()
   of$reads <- is.language(expr) &&
     any(
       names(rows$sets) %in%
@@ -1589,7 +1589,7 @@ readVariable <- function(e, rows, given, env, role) {
   text <- deparse1(e)
   now <- inColumns(e, rows)
   isSwapped <- !identical(now, e)
-  seed <- .GlobalEnv[[".Random.seed"]]
+  seed <- currentSeed()
   ## a term that says something is made a column, for that to be said once
   said <- FALSE
   value <- withCallingHandlers(

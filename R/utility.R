@@ -219,18 +219,29 @@ isListCall <- function(expr) {
   is.call(expr) && identical(expr[[1L]], quote(list))
 }
 
-## Sets the state of R's random numbers to 'seed', NULL where there was none
+## The state of R's random numbers, for restoreSeed(): the seed, or where a session
+## has none yet the kinds of generator, which R keeps apart from it
+currentSeed <- function() {
+  seed <- .GlobalEnv[[".Random.seed"]]
+  if (is.null(seed)) RNGkind() else seed
+}
+
+## Sets the state of R's random numbers to 'seed', a value of currentSeed()
 restoreSeed <- function(seed) {
-  if (!is.null(seed)) {
-    .GlobalEnv[[".Random.seed"]] <- seed
+  if (is.character(seed)) {
+    ## setting a kind makes a seed; the kind "Rounding" warns
+    suppressWarnings({
+      RNGkind(seed[1L], seed[2L], seed[3L])
+      rm(list = ".Random.seed", envir = .GlobalEnv)
+    })
   } else {
-    suppressWarnings(rm(list = ".Random.seed", envir = .GlobalEnv))
+    .GlobalEnv[[".Random.seed"]] <- seed
   }
 }
 
 ## Evaluates 'expr' with R's random numbers left as they were
 withSeedKept <- function(expr) {
-  seed <- .GlobalEnv[[".Random.seed"]]
+  seed <- currentSeed()
   on.exit(restoreSeed(seed))
   expr
 }

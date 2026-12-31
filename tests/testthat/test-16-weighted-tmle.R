@@ -40,7 +40,8 @@ fitStub <- function(
   n.threads = 1L,
   cs = "none",
   grouped = FALSE,
-  subset = NULL
+  subset = NULL,
+  seed = NULL
 ) {
   args <- list(
     quote(y),
@@ -79,7 +80,11 @@ fitStub <- function(
     .package = "bartCause",
     .env = parent.frame()
   )
-  set.seed(8)
+  if (is.null(seed)) {
+    set.seed(8)
+  } else {
+    args$seed <- seed
+  }
   suppressMessages(suppressWarnings(do.call(bartc, args)))
 }
 
@@ -222,6 +227,38 @@ test_that("refit gives the estimates of the fit where tmle draws random numbers"
       set.seed(2)
       expect_identical(refit(fit)$est, first, label = label)
     }
+  }
+})
+
+test_that("a session with no seed yet keeps its kind of generator", {
+  before <- currentSeed()
+  on.exit(restoreSeed(before))
+  threads <- c(1L, if (identical(Sys.getenv("NOT_CRAN"), "true")) 2L)
+  for (kind in c("Mersenne-Twister", "Wichmann-Hill")) {
+    for (n.threads in threads) {
+      label <- paste(kind, n.threads)
+      startWithoutSeed <- function() {
+        RNGkind(kind)
+        rm(".Random.seed", envir = globalenv())
+      }
+      expectAsAtStart <- function(what) {
+        expect_false(
+          exists(".Random.seed", globalenv(), inherits = FALSE),
+          label = paste(label, what)
+        )
+        expect_identical(RNGkind()[1L], kind, label = paste(label, what))
+      }
+      startWithoutSeed()
+      fit <- fitStub(stubTMLE, n.threads = n.threads, seed = 8L)
+      expectAsAtStart("fit")
+      expect_identical(refit(fit)$est, fit$est, label = label)
+      expectAsAtStart("refit")
+    }
+    withSeedKept({
+      RNGkind("L'Ecuyer-CMRG")
+      runif(1L)
+    })
+    expectAsAtStart("other kind")
   }
 })
 
