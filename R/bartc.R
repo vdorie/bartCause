@@ -192,14 +192,9 @@ bartc <- function(
   if (!is.null(groups)) {
     groups <- factor(groups[rows$keptBy$rsp])
   }
-  if (method.rsp == "tmle") {
-    ## weights need the package
-    if (!is.null(popWeights)) {
-      getTMLEFunction(TRUE)
-    }
-    if (isTRUE(group.effects) && !is.null(groups)) {
-      refuseGroupsOfOneArm(groups, z)
-    }
+  ## weights need the package
+  if (method.rsp == "tmle" && !is.null(popWeights)) {
+    getTMLEFunction(TRUE)
   }
   ## an estimand that the weights and the treatment leave no weight is refused
   ## before anything is fit; a common support rule that leaves none, after
@@ -208,6 +203,9 @@ bartc <- function(
     if (method.rsp == "tmle") {
       stopIfTMLECannotTarget(popWeights$value, z, estimand)
     }
+  }
+  if (method.rsp == "tmle" && isTRUE(group.effects) && !is.null(groups)) {
+    refuseGroupsOfOneArm(groups, z, popWeights$value, estimand)
   }
   weightsType <- own$rsp$settings$weights.type
   if (is.null(weightsType)) {
@@ -499,6 +497,7 @@ bartc <- function(
       env,
       scoresToAdjustBy(p.score, samples.p.score, method.trt),
       popWeights$value,
+      rspWeights$value,
       estimand,
       groups,
       group.effects,
@@ -594,8 +593,7 @@ bartc <- function(
   )
   result <- c(result, Filter(Negate(is.null), optional))
 
-  ## sate, ite and the propensity weighted estimates read the response of rows
-  ## of weight 0 too
+  ## sate and ite read the response of rows of weight 0 too
   if (responseIsBinary(result)) {
     refuseOtherThanZeroOne(observedResponse(result))
   }

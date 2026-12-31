@@ -439,6 +439,9 @@ getATEEstimates <- function(object, target, ci.style, ci.level, pate.style) {
   ## population weights' shares of those rows, and the noise of their average
   ## in the response fit as fit
   estimateOver <- function(rows) {
+    if (!is.null(pop)) {
+      rows <- rows & pop > 0
+    }
     shares <- if (is.null(pop)) {
       rep_len(1 / sum(rows), sum(rows))
     } else {

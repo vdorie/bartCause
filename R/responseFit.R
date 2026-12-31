@@ -470,7 +470,10 @@ scoresAsDraws <- function(p.score, mu) {
 ## The effect by the response methods "p.weight" and "tmle", in each draw of the
 ## expected outcomes 'mu.0' and 'mu.1' and of the propensity scores, over the
 ## 'rows' of the common support, or, where 'group.by' has the groups, those of
-## each group. 'pars' are what the method was asked for, its fitPars.
+## each group. 'pars' are what the method was asked for, its fitPars. A row of
+## weight 0 takes no part: one of population weight 0 is in no estimate, and the
+## response of one that 'weights.rsp', the response fit's own weights, left out of
+## that fit is read as missing.
 estimatesByScore <- function(
   method,
   pars,
@@ -481,6 +484,7 @@ estimatesByScore <- function(
   p.score,
   rows,
   weights,
+  weights.rsp,
   estimand,
   group.by = NULL,
   n.threads = 1L
@@ -495,6 +499,13 @@ estimatesByScore <- function(
   }
   pars$posteriorOfTMLE <- NULL
   p.score <- scoresAsDraws(p.score, mu.1)
+  if (!is.null(weights)) {
+    rows <- rows & weights > 0
+  }
+  y[weights.rsp <= 0] <- NA
+  if (method == "tmle") {
+    rows <- rows & !is.na(y)
+  }
   ## the estimators have the rows first and then the draws, a chain after the
   ## other, as they are where the chains are combined: tmle::tmle draws on R's
   ## random numbers, so that their order is part of the answer
@@ -510,7 +521,6 @@ estimatesByScore <- function(
   }
   estimateOn <- function(at) {
     if (method == "tmle") {
-      at <- at & !is.na(y)
       pars$n.threads <- n.threads
     }
     given <- list(
@@ -539,6 +549,9 @@ estimatesByScore <- function(
     stopIfNoWeight(weights[rows], trt[rows], estimand)
     return(estimateOn(rows))
   }
+  if (method == "tmle") {
+    refuseGroupsOfOneArm(group.by[rows], trt[rows], weights[rows], estimand)
+  }
   est <- lapply(levels(group.by), function(level) {
     at <- group.by %in% level & rows
     if (!groupHasNoWeight(weights[at], trt[at], estimand)) estimateOn(at)
@@ -558,6 +571,7 @@ adjustedEstimates <- function(
   env,
   p.score,
   weights,
+  weights.rsp,
   estimand,
   group.by,
   group.effects,
@@ -580,23 +594,18 @@ adjustedEstimates <- function(
   if (!setting("group.effects", group.effects)) {
     group.by <- NULL
   }
-  ## the estimates, the treatment and the scores run over every row
-  y <- responseOnRows(of$fit, of$data, of$missingRows)
-  if (method == "tmle" && !is.null(group.by)) {
-    ## the common support rule and the missing responses leave rows out
-    isFit <- of$commonSup.sub & !is.na(y)
-    refuseGroupsOfOneArm(group.by[isFit], of$trt[isFit])
-  }
   est <- estimatesByScore(
     method,
     pars,
-    y,
+    ## the estimates, the treatment and the scores run over every row
+    responseOnRows(of$fit, of$data, of$missingRows),
     of$trt,
     mu.0 = bcfObsCfToTrtCtl(of$mu.hat.cf, of$mu.hat.obs, of$trt),
     mu.1 = bcfObsCfToTrtCtl(of$mu.hat.obs, of$mu.hat.cf, of$trt),
     p.score,
     rows = of$commonSup.sub,
     weights,
+    weights.rsp,
     estimand,
     group.by,
     n.threads = if (posterior) {

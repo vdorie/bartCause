@@ -1239,6 +1239,7 @@ refit.bartcFit <- function(
       ),
       commonSup.sub,
       pop,
+      responseFitWeights(object),
       object$estimand,
       if (isTRUE(object[["group.effects"]])) object[["group.by"]]
     )

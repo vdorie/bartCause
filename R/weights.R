@@ -657,8 +657,19 @@ stopIfParametricMissing <- function(rows) {
 }
 
 ## tmle estimates from both arms, which each group of a grouped fit has to have.
-## 'z' is the treatment, 0/1, a logical or a factor, on the rows of 'group.by'.
-refuseGroupsOfOneArm <- function(group.by, z) {
+## 'z' is the treatment, 0/1, on the rows of 'group.by'. Those of population weight
+## 0 do not count, nor does a group that the weights leave without an estimate.
+refuseGroupsOfOneArm <- function(group.by, z, weights, estimand) {
+  if (!is.null(weights)) {
+    isNone <- vapply(
+      split(seq_along(z), group.by),
+      function(at) groupHasNoWeight(weights[at], z[at], estimand),
+      NA
+    )
+    isIn <- weights > 0 & !group.by %in% names(isNone)[isNone]
+    group.by <- group.by[isIn]
+    z <- z[isIn]
+  }
   counts <- table(group.by, z)
   isOne <- rowSums(counts > 0) == 1L
   if (!any(isOne)) {
@@ -671,6 +682,7 @@ refuseGroupsOfOneArm <- function(group.by, z) {
     } else {
       paste0("group '", rownames(counts)[isOne][1L], "' has only one")
     },
+    if (!is.null(weights)) " among its rows of positive weight",
     "; use other groups, or method.rsp = \"bart\"",
     call. = FALSE
   )
@@ -686,13 +698,10 @@ stopIfNoWeight <- function(weights, trt, estimand) {
   }
 }
 
-## tmle's targeting of the att and the atc divides by the weight of the treated
-## rows, and fails where either arm has none: for the att with weight 0 on the
-## controls it stops with a message about an object it cannot find, and for the
-## atc it prints errors and returns the untargeted estimate. Refused before any
-## fit, naming the arm and the estimand.
+## tmle targets an estimate with the responses of both arms, so each has to have
+## weight. Refused before any fit, naming the arm and the estimand.
 stopIfTMLECannotTarget <- function(weights, trt, estimand) {
-  if (is.null(weights) || estimand[1L] == "ate") {
+  if (is.null(weights)) {
     return(invisible(NULL))
   }
   for (arm in c("treated", "control")) {

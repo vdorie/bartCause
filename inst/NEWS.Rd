@@ -157,12 +157,10 @@
       \item The search for \code{k} under \code{crossvalidate} searches 0.5 to 8
             when its first fit leaves \code{k} without a finite value, where
             the range it searched was not a number.
-      \item \code{method.rsp = "tmle"} with \code{estimand = "att"} or \code{"atc"}
-            stops before any fit when the population weights are 0 on every
-            treated row or every control row, and says \code{"tmle"} cannot
-            target it; \code{method.rsp = "bart"} can. It had stopped with
-            \dQuote{object 'IC.ATC' not found} for the att, and printed
-            \pkg{tmle}'s errors and returned an untargeted estimate for the atc.
+      \item \code{method.rsp = "tmle"} stops before any fit when the
+            population weights are 0 on every treated row or every control
+            row, or on those of a group that has weight otherwise, and says
+            that \code{method.rsp = "bart"} can be used.
       \item A confounder missing in every row whose response is missing, and
             in some other row, now fits with \code{method.rsp = "bart"}, where
             it stopped with "predictor columns cannot be entirely missing". A
@@ -363,6 +361,9 @@
             treated rows all have weight 0, and likewise for the controls;
             a common support rule that leaves no weight refuses at the end of
             the fit. A group of a grouped fit with no weight is \code{NA}.
+      \item A row of weight 0 takes no part in an estimate. In 1.0-10 one
+            such row left a continuous response with no estimate, a
+            \code{NaN} or an error.
       \item \code{bartc} warns, once for the call, naming any
             argument that did not reach the sampler and why, where it used to
             drop the argument unseen: one that \pkg{dbarts} or

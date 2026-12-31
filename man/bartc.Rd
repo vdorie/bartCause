@@ -170,8 +170,9 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     fits anything, an effect on the treated whose treated rows all have weight 0,
     and likewise for the controls, and a common support rule that leaves none
     refuses at the end of the fit. A group of a grouped fit with no weight gets
-    \code{NA}. They weight every average of the individual effects: the ATE, ATT
-    and ATC, as \code{"pate"}, \code{"sate"} and \code{"cate"} in
+    \code{NA}. \code{method.rsp = "tmle"} also needs weight on both treatments,
+    in each group that it gives an estimate for. The weights are in every
+    average of the individual effects: the ATE, ATT and ATC, as \code{"pate"}, \code{"sate"} and \code{"cate"} in
     \code{fitted}, \code{extract} and \code{summary}, within groups and in
     their total, and in the \code{"p.weight"} and \code{"tmle"} estimators.
     Their scale does not matter. The response model is fit without them (see
@@ -202,8 +203,9 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     so it must have a population weight of 0; \code{bartc} refuses it before
     fitting when no \code{family} is given and the response is not 0/1, or
     when \code{family} plainly says gaussian (the string, a family object, or
-    a call of \code{gaussian}), and after the fits for any other family. Weights
-    that read the treatment, as \code{ifelse(z == 1, 2, 1)} does, are those of
+    a call of \code{gaussian}), and after the fits for any other family. Its
+    response is not used by \code{"p.weight"} or \code{"tmle"} either, which
+    treat it as missing. Weights that read the treatment, as \code{ifelse(z == 1, 2, 1)} does, are those of
     the treatment that a row got: its outcome at the other treatment is drawn
     with the same weight. Can refer to \code{data} if provided.
   }
