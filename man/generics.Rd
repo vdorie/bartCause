@@ -110,7 +110,8 @@ refit(object, newresp, \dots)
     one for each part.
   }
   \item{na.action}{
-    What \code{predict} does with a row of \code{newdata} that is missing a confounder or its group. The
+    What \code{predict} does with a row of \code{newdata} that is missing a confounder, its group or,
+    for \code{type = "mu"} and \code{"y"}, its treatment. The
     default sends the missing value the way the trees learned, and stops for a confounder that had none when they
     were fit. \code{na.omit} leaves the row out of the result, and \code{na.exclude} keeps its place with missing
     values. It can also be given by name, as \code{"na.omit"}.

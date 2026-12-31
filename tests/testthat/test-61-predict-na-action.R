@@ -164,3 +164,100 @@ test_that("an outcome is not drawn at a new row that na.action leaves out", {
     }
   }
 })
+
+## type "mu" and "y" are at each new row's own treatment
+actionNoTreatment <- local({
+  data <- actionWhole
+  data$z[2L] <- NA
+  data
+})
+
+## as expectLeftOut, for a row that lacks what only these types read
+expectTreatmentLeftOut <- function(fit, info, new = actionNoTreatment) {
+  for (combine in c(TRUE, FALSE)) {
+    draws <- function(rows, ...) {
+      predict(fit, rows, type = "mu", combineChains = combine, ...)
+    }
+    info <- paste(info, combine)
+    kept <- ofRows(draws(actionWhole), -2L)
+    expect_equal(draws(new, na.action = na.omit), kept, info = info)
+    placed <- draws(new, na.action = na.exclude)
+    expect_equal(ofRows(placed, -2L), kept, info = info)
+    expect_true(all(is.na(ofRows(placed, 2L))), info = info)
+    expect_identical(
+      length(draws(new[2L, ], na.action = na.omit)),
+      0L,
+      info = info
+    )
+    for (stops in list(
+      quote(draws(new)),
+      quote(draws(new, na.action = na.pass)),
+      quote(draws(new, na.action = na.fail))
+    )) {
+      expect_error(eval(stops), "newdata must have 'z' column filled")
+    }
+  }
+}
+
+test_that("a new row missing its treatment leaves by na.omit and na.exclude", {
+  calls <- alist(
+    bartc(y, z, x1 + x2),
+    bartc(y, z, x1 + x2, method.trt = "glm"),
+    bartc(y, z, x1 + x2, method.trt = "none"),
+    bartc(y, z, x1 + x2, method.rsp = "bcf"),
+    bartc(y, z, x1, args.trt = list(confounders = x1 + x2))
+  )
+  for (call in calls) {
+    expectTreatmentLeftOut(actionFit(call), deparse1(call))
+  }
+})
+
+test_that("an outcome is not drawn at a new row missing its treatment", {
+  for (method in c("bart", "bcf")) {
+    call <- bquote(bartc(b, z, x1 + x2, method.rsp = .(method)))
+    fit <- actionFit(call)
+    expect_silent(
+      y <- predict(fit, actionNoTreatment, type = "y", na.action = na.omit)
+    )
+    expect_identical(colnames(y), c("a", "c", "d", "e"))
+    expect_false(anyNA(y))
+  }
+})
+
+test_that("a new row missing its treatment or group leaves with random intercepts", {
+  skip_if_not_installed("stan4bart")
+  calls <- alist(
+    bartc(y, z, x1 + x2, group.by = g),
+    bartc(y, z, x1 + x2, group.by = g, method.trt = "glm")
+  )
+  for (call in calls) {
+    expectTreatmentLeftOut(actionFit(call), deparse1(call))
+  }
+
+  ## the scores of glm with random groups, which have none for a row without one
+  new <- actionWhole
+  new$g[2L] <- NA
+  ## outcomes that are not recorded are not read
+  new$y <- NA_real_
+  fit <- actionFit(calls[[2L]])
+  for (type in c("p.score", actionTypes)) {
+    draws <- function(rows, ...) predict(fit, rows, type = type, ...)
+    kept <- ofRows(draws(actionWhole), -2L)
+    expect_equal(draws(new, na.action = na.omit), kept, info = type)
+    placed <- draws(new, na.action = na.exclude)
+    expect_equal(ofRows(placed, -2L), kept, info = type)
+    expect_true(all(is.na(ofRows(placed, 2L))), info = type)
+    expect_identical(
+      length(draws(new[2L, ], na.action = na.omit)),
+      0L,
+      info = type
+    )
+    for (stops in list(
+      quote(draws(new)),
+      quote(draws(new, na.action = na.pass)),
+      quote(draws(new, na.action = na.fail))
+    )) {
+      expect_error(eval(stops), "missing")
+    }
+  }
+})

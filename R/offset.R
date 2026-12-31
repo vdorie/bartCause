@@ -288,7 +288,14 @@ predictGLMScores <- function(fit, newdata, offset, ...) {
   if (!is.null(offset) && !isS4(fit)) {
     fit$call["offset"] <- NULL
   }
-  link <- predict(fit, newdata, type = "link", ...)
+  ## lme4 has no prediction for a row that is missing its group, nor where no row
+  ## is left; the response is not read
+  at <- newdata
+  if (isS4(fit) && identical(list(...)$na.action, stats::na.exclude)) {
+    read <- intersect(all.vars(formula(fit)[-2L]), names(at))
+    at <- at[stats::complete.cases(at[read]), , drop = FALSE]
+  }
+  link <- if (nrow(at) > 0L) predict(fit, at, type = "link", ...) else numeric()
   ## in the places of the rows: glm returns none for a row that an 'na.action'
   ## leaves out
   if (length(link) != nrow(newdata)) {

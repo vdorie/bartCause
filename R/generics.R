@@ -268,7 +268,10 @@ predict.bartcFit <-
     record <- object[["newRows"]]
     isAtOwn <- type %in% c("mu", "y")
     arm <- armOfNewRows(record, x.new, isStrict = isAtOwn)
-    if (isAtOwn && (is.null(arm) || anyNA(arm))) {
+    ## a row that lacks its treatment or its group leaves by na.omit and
+    ## na.exclude
+    leaves <- identical(naAction$apply, stats::na.exclude)
+    if (isAtOwn && (is.null(arm) || anyNA(arm) && !leaves)) {
       lacking <- setdiff(record$treatment$columns, names(x.new))
       stop(
         "for predict type '",
@@ -359,6 +362,7 @@ predict.bartcFit <-
       if (
         object$method.trt == "glm" &&
           any(isMissing) &&
+          !leaves &&
           !record$models$trt$group$isFixed
       ) {
         stop(

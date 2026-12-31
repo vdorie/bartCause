@@ -1030,7 +1030,7 @@ replayBCF <- function(object, newdata, type = "ev", ...) {
     return(predict(asBart, newdata, type = type, ...))
   }
   z <- newdata[[object$name.trt]]
-  if (!all(z %in% c(0, 1))) {
+  if (!all(z %in% c(0, 1, NA))) {
     stop("the treatment in 'newdata' must be 0 or 1", call. = FALSE)
   }
   bases <- list(NULL, factor(as.numeric(z), levels = c(0, 1)))
