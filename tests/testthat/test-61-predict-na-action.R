@@ -205,11 +205,29 @@ test_that("a new row missing its treatment leaves by na.omit and na.exclude", {
     bartc(y, z, x1 + x2, method.trt = "glm"),
     bartc(y, z, x1 + x2, method.trt = "none"),
     bartc(y, z, x1 + x2, method.rsp = "bcf"),
+    bartc(y, z, x1 + x2, offset.rsp = z * w, method.trt = "none"),
+    bartc(y, z, x1 + x2, offset.rsp = z * w, method.rsp = "bcf"),
     bartc(y, z, x1, args.trt = list(confounders = x1 + x2))
   )
   for (call in calls) {
     expectTreatmentLeftOut(actionFit(call), deparse1(call))
   }
+})
+
+test_that("groups given beside newdata stay in line with the rows left", {
+  skip_if_not_installed("stan4bart")
+  fit <- actionFit(quote(bartc(
+    y,
+    z,
+    x1 + x2,
+    group.by = g,
+    method.trt = "glm"
+  )))
+  bare <- actionNoTreatment[names(actionNoTreatment) != "g"]
+  expect_equal(
+    predict(fit, bare, group.by = actionWhole$g, na.action = na.omit),
+    ofRows(predict(fit, actionWhole), -2L)
+  )
 })
 
 test_that("an outcome is not drawn at a new row missing its treatment", {

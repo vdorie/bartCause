@@ -471,9 +471,11 @@ predict.bartcFit <-
         arm <- rep_len(arm, n.new)
         list(
           x = rowsOf(x.new, "rsp", arm),
+          ## a row with no treatment leaves; dbarts stops for an offset that is
+          ## one missing value
           offset = offsetOnNewRows(
             record$offsets$rsp,
-            withArmSet(record, x.new, arm, isAtOwn),
+            withArmSet(record, x.new, replace(arm, is.na(arm), 0), isAtOwn),
             offset
           )
         )

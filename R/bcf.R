@@ -1063,6 +1063,7 @@ predict.bartBCF <-
       )
     }
     type <- type[1L]
+    naAction <- naActionInPlace(asNaAction(na.action, parent.frame()))
     if (!bcfKeepsTrees(object)) {
       stop(
         "predict requires the model to be fit with keepTrees = TRUE; ",
@@ -1144,7 +1145,9 @@ predict.bartBCF <-
       if (is.null(treatment)) {
         treatment <- valueOnNewRows(record$treatment, x)
       }
-      if (is.null(treatment) || !all(treatment %in% c(0, 1))) {
+      ## a row that lacks its treatment leaves by na.omit and na.exclude
+      leaves <- identical(naAction$apply, stats::na.exclude)
+      if (is.null(treatment) || !all(treatment %in% c(0, 1, if (leaves) NA))) {
         ## the columns that it was written with
         columns <- record$treatment$columns
         lacking <- setdiff(columns, names(x))
@@ -1190,12 +1193,14 @@ predict.bartBCF <-
         offset = if (type != "forest") {
           offsetOnNewRows(
             record$offsets$rsp,
-            withArmSet(record, x, arm, isOwn),
+            ## a row with no treatment leaves; dbarts stops for an offset that is
+            ## one missing value
+            withArmSet(record, x, replace(arm, is.na(arm), 0), isOwn),
             offset
           )
         },
         combineChains = FALSE,
-        na.action = na.action,
+        na.action = naAction$apply,
         n.threads = n.threads,
         ...
       )
@@ -1220,5 +1225,7 @@ predict.bartBCF <-
           object$response.scale
       }
     )
-    if (combineChains) combineChains(result, object$n.chains) else result
+    naAction$cut(
+      if (combineChains) combineChains(result, object$n.chains) else result
+    )
   }

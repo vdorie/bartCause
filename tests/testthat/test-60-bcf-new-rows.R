@@ -565,3 +565,56 @@ test_that("a bartc fit by bcf asks for what a fit by bart asks for", {
   )))
   expect_error(predict(fit, bare, type = "icate"), "'bart' or 'bcf'")
 })
+
+test_that("a row missing the treatment that a type needs leaves by na.omit and na.exclude", {
+  whole <- forestNew[names(forestNew) != "zf"]
+  whole$x2[1L] <- 0
+  lacks <- whole
+  lacks$z[2L] <- NA
+  for (name in names(forestCalls)) {
+    for (n.chains in 1:2) {
+      fit <- forestFit(forestCalls[[name]], n.chains = n.chains)
+      ## a term or an offset made of the treatment makes each forest need it
+      types <- c("mu.obs", "mu.cf", if (name == "treated") c("mu", "tau"))
+      for (type in types) {
+        for (combine in c(TRUE, FALSE)) {
+          info <- paste(name, n.chains, type, combine)
+          draws <- function(rows, ...) {
+            predict(fit, rows, type, combineChains = combine, ...)
+          }
+          ## the rows of draws, which are their last dimension
+          at <- function(x, rows) {
+            if (length(dim(x)) == 2L) {
+              x[, rows, drop = FALSE]
+            } else {
+              x[,, rows, drop = FALSE]
+            }
+          }
+          kept <- at(draws(whole), -2L)
+          expect_equal(draws(lacks, na.action = na.omit), kept, info = info)
+          expect_equal(draws(lacks, na.action = "na.omit"), kept, info = info)
+          expect_equal(
+            draws(whole, treatment = lacks$z, na.action = na.omit),
+            kept,
+            info = info
+          )
+          placed <- draws(lacks, na.action = na.exclude)
+          expect_equal(at(placed, -2L), kept, info = info)
+          expect_true(all(is.na(at(placed, 2L))), info = info)
+          expect_identical(
+            length(draws(lacks[2L, ], na.action = na.omit)),
+            0L,
+            info = info
+          )
+          for (stops in list(
+            quote(draws(lacks)),
+            quote(draws(lacks, na.action = na.pass)),
+            quote(draws(lacks, na.action = na.fail))
+          )) {
+            expect_error(eval(stops), "needs the treatment of every new row")
+          }
+        }
+      }
+    }
+  }
+})

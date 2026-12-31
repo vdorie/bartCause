@@ -385,7 +385,10 @@ bcf(formula, data, subset, weights, offset,
   value for each row, laid out in the same way: \code{"icate"} is what the
   treatment would do for each new person, and needs no treatment in
   \code{newdata}. \code{"mu.obs"} is at the treatment each new row has and
-  \code{"mu.cf"} at the other one. \code{"icate"} is \code{"mu.1"} minus
+  \code{"mu.cf"} at the other one. A type that needs a new row's treatment stops
+  for a row that lacks it, unless \code{na.action} is \code{na.omit}, which leaves
+  the row out, or \code{na.exclude}, which keeps its place with missing values.
+  \code{"icate"} is \code{"mu.1"} minus
   \code{"mu.0"}, as from \code{extract}. \code{"glue"},
   \code{"sigma"} and \code{"varcount"} do not depend on the rows, so
   \code{predict} does not have them. The forests of a draw are combined with that
