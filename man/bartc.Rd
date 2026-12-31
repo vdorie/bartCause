@@ -176,7 +176,9 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     \code{fitted}, \code{extract} and \code{summary}, within groups and in
     their total, and in the \code{"p.weight"} and \code{"tmle"} estimators.
     Their scale does not matter. The response model is fit without them (see
-    \code{weights.rsp} and \sQuote{Weights} below). A \code{"glm"} treatment
+    \code{weights.rsp} and \sQuote{Weights} below), so it reads the response of a
+    row of weight 0 too, unless that is \code{NA} or \code{weights.rsp} is 0
+    there. A \code{"glm"} treatment
     model is fit with them, rescaled to mean 1; a BART treatment model is fit
     without them, a probit having no weighted form. They are not
     propensity-score weights: \code{bartc} adjusts for confounding itself, and

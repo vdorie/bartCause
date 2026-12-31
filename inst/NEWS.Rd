@@ -361,9 +361,9 @@
             treated rows all have weight 0, and likewise for the controls;
             a common support rule that leaves no weight refuses at the end of
             the fit. A group of a grouped fit with no weight is \code{NA}.
-      \item A row of weight 0 takes no part in an estimate. In 1.0-10 one
-            such row left a continuous response with no estimate, a
-            \code{NaN} or an error.
+      \item Rows can have a weight of 0, the averages then being over the
+            other rows. In 1.0-10 one such row left a continuous response with
+            no estimate, a \code{NaN} or an error.
       \item \code{bartc} warns, once for the call, naming any
             argument that did not reach the sampler and why, where it used to
             drop the argument unseen: one that \pkg{dbarts} or
