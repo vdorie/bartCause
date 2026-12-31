@@ -642,7 +642,7 @@ test_that("a missing response is refused rather than dropped (FB4)", {
       n.chains = 1L,
       verbose = FALSE
     ),
-    "cannot be fit with missing response values"
+    "leave those rows out with na.action = dbarts::na.keepPredictors, or with subset$"
   )
 
   missData <- testData
@@ -660,7 +660,7 @@ test_that("a missing response is refused rather than dropped (FB4)", {
       n.chains = 1L,
       verbose = FALSE
     ),
-    "cannot fit with missing response values"
+    "or with subset, or use method.rsp = 'bart'$"
   )
 
   ## the same data under 'bart' fits

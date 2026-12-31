@@ -291,7 +291,7 @@ fitOutcomeBCF <- function(model, call, env) {
   }
   if (any(model$missingRows)) {
     stop(
-      "response method 'bcf' cannot fit with missing response values; recovering them rides a counterfactual test surface, which a multi-forest sampler refuses at creation, so drop the incomplete rows or use method.rsp = 'bart'"
+      "response method 'bcf' cannot fit with missing response values; leave those rows out with na.action = dbarts::na.keepPredictors, or with subset, or use method.rsp = 'bart'"
     )
   }
   own <- c(modelArguments, outcomeArguments, names(notOfLists))

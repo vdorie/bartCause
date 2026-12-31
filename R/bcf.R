@@ -10,10 +10,10 @@
 ## the treatment forest tau splits on the moderators only and reaches the model
 ## through a basis of the treatment as a two-level factor, one indicator column
 ## per arm, whose amplitudes (b.0, b.1) are what make the counterfactual free.
-## No test surface is involved -- a multi-forest sampler refuses one at
-## creation -- so the counterfactual is recovered by swapping the amplitude the
-## treatment forest is multiplied by. Where a column is worked out from the
-## treatment both forests differ as well, and the saved trees are read again.
+## The counterfactual takes no test rows: it is recovered by swapping the
+## amplitude the treatment forest is multiplied by. Where a column is worked out
+## from the treatment both forests differ as well, and the saved trees are read
+## again.
 
 ## The forest-indexed containers are keyed by these names, in the engine's own
 ## order: the prognostic forest first, the treatment forest second.
@@ -175,13 +175,12 @@ fitBCF <- function(
   ## in
   basis <- factor(z, levels = c(0, 1))
 
-  ## refuse a missing response ahead of dbarts, whose own refusal names the
-  ## symptom rather than the reason
+  ## the effect at a row is read from the sampler's fit there, which a row with no
+  ## response is not in
   if (any(model$missingRows)) {
     stop(
-      "a Bayesian causal forest cannot be fit with missing response values; recovering them ",
-      "rides a counterfactual test surface, which a multi-forest sampler refuses at creation, ",
-      "so drop the incomplete rows"
+      "a Bayesian causal forest cannot be fit with missing response values; leave those rows out ",
+      "with na.action = dbarts::na.keepPredictors, or with subset"
     )
   }
   extraArgs <- list(...)
@@ -472,27 +471,22 @@ fitBCF <- function(
   ## only the scale survives:
   ##   mu.hat.cf = train + response.scale * (b_{1-z} - b_z) * tau
   ## and b_{1-z} - b_z is (1 - 2z) * (b.1 - b.0)
-  tau.internal <- sliceBCFForest(samples$forestFits, 2L)
-  b.0 <- sliceBCFGlue(samples$glue, 2L)
-  b.1 <- sliceBCFGlue(samples$glue, 3L)
   mu.hat.obs <- samples$train
-  if (!readsTreatment) {
-    mu.hat.cf <- mu.hat.obs +
-      response.scale * outer(1 - 2 * trt, b.1 - b.0) * tau.internal
+  mu.hat.cf <- if (!readsTreatment) {
+    b.0 <- sliceBCFGlue(samples$glue, 2L)
+    b.1 <- sliceBCFGlue(samples$glue, 3L)
+    mu.hat.obs +
+      response.scale *
+        outer(1 - 2 * trt, b.1 - b.0) *
+        sliceBCFForest(samples$forestFits, 2L)
   } else {
     ## the columns that are worked out from the treatment have other values
     ## there, and with them both forests
-    mu.internal <- sliceBCFForest(samples$forestFits, 1L)
-    others <- sampler$predictForests(model$other[subset, , drop = FALSE])
-    a <- rep(sliceBCFGlue(samples$glue, 1L), each = n.obs)
-    b.is <- outer(1 - trt, b.0) + outer(trt, b.1)
-    b.other <- outer(1 - trt, b.1) + outer(trt, b.0)
-    mu.hat.cf <- mu.hat.obs +
-      response.scale *
-        (a *
-          (sliceBCFForest(others, 1L) - mu.internal) +
-          b.other * sliceBCFForest(others, 2L) -
-          b.is * tau.internal)
+    sampler$predict(
+      model$other[subset, , drop = FALSE],
+      if (length(responseData@offset) > 0L) responseData@offset,
+      bases = list(NULL, factor(1 - trt, levels = c(0, 1)))
+    )
   }
   offset.effect <- offsetEffect(model$offset$is, model$offset$other, z)[subset]
   if (!is.null(offset.effect)) {
