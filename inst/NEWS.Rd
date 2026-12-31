@@ -75,6 +75,13 @@
   }
   \subsection{USER-VISIBLE CHANGES}{
     \itemize{
+      \item With missing responses, \code{method.rsp = "tmle"} estimates the
+            effect for everyone, as \code{"bart"} and \code{"p.weight"} do. It
+            was for the rows with a response only, so estimates from such calls
+            change, and most where the effect is not the same for those who
+            did not respond. \code{bartc} fits one more model, of who has a
+            response, and gives its probabilities to the \pkg{tmle} package,
+            which such calls now need.
       \item \code{bartc} stops where it is given \code{offset}, or another
             name that begins with it, and names the two arguments that take
             its place: \code{offset.rsp}, the outcome's, and
@@ -696,9 +703,7 @@
             and earlier. Such a row is now predicted at both treatments. With
             \code{method.rsp = "bart"} or \code{"p.weight"}, the population,
             sample and conditional effects change, roughly by the share of
-            missing responses times those rows' effect. With \code{"tmle"},
-            whose estimate leaves such rows out, only the individual quantities
-            from \code{extract} and the plots change. Fits made with missing
+            missing responses times those rows' effect. Fits made with missing
             responses in 1.0-10 or earlier should be refit; a saved fit cannot
             be corrected, as the prediction at the treatment the row got was
             never made.
@@ -741,9 +746,10 @@
             both.
       \item \code{refit} of an \code{"att"} or \code{"atc"} fit failed with a
             subscript error.
-      \item Multi-threaded \code{method.rsp = "tmle"} workers are seeded from
-            the session's random number stream, and the cluster is closed if a
-            worker fails.
+      \item With \code{seed}, a \code{method.rsp = "tmle"} fit gives the same
+            numbers for any \code{n.threads}. With more than one thread,
+            \code{"att"} and \code{"atc"} could differ from one run to the
+            next. The cluster is closed if a worker fails.
       \item \code{extract} and \code{fitted} of \code{type = "p.weights"}
             no longer fail when the propensity score is a \code{"glm"} fit;
             for \code{"att"} and \code{"atc"} they no longer return \code{Inf}
