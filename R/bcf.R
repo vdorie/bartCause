@@ -100,17 +100,6 @@ bcfObsCfToTrtCtl <- function(obs, cf, trt) {
   }
 }
 
-## (b.1 - b.0), one value per (chain, sample). The packaged glue is chain-major
-## with the amplitude last, so as.vector() of this is exactly the leading-margin
-## layout of the [n.chains, n.samples, n.obs] surfaces it multiplies.
-bcfGlueDifference <- function(glue) {
-  if (length(dim(glue)) > 2L) {
-    glue[,, "b.1"] - glue[,, "b.0"]
-  } else {
-    glue[, "b.1"] - glue[, "b.0"]
-  }
-}
-
 ## bcf sets its forests' prior size with sd.control and sd.moderate and has no
 ## k; one written reaches nothing, so it is refused by name, from the call
 ## as matched, which reads no value
@@ -509,7 +498,6 @@ fitBCF <- function(
   if (!is.null(offset.effect)) {
     mu.hat.cf <- mu.hat.cf + (1 - 2 * trt) * offset.effect
   }
-  icate <- if (readsTreatment) (1 - 2 * trt) * (mu.hat.cf - mu.hat.obs)
 
   ## for a binary response the combination is on the latent scale, so the link
   ## is applied LAST and to both surfaces
@@ -585,13 +573,6 @@ fitBCF <- function(
       identical(family, "gaussian")
   ) {
     result$weights.type <- "frequency"
-  }
-
-  if (!is.null(offset.effect)) {
-    result$offset.effect <- offset.effect
-  }
-  if (readsTreatment) {
-    result$icate <- convertBCFSamples(icate)
   }
 
   ## the state is stored so that a fit saved with its trees predicts when it is
@@ -951,16 +932,6 @@ extractBartBCF <-
       )
     }
 
-    ## icate is the treatment forest's contribution on the response scale,
-    ## response.scale * (b.1 - b.0) * tau, plus that of an offset that reads the
-    ## treatment; on a gaussian fit it equals mu.1 - mu.0 exactly, and on a
-    ## binary one it is the LATENT-scale contrast, while mu.1 and mu.0 have had
-    ## the link applied. A fit with a term that reads the treatment has it stored,
-    ## since there it is a difference of both forests
-    if (type == "icate" && !is.null(object[["icate"]])) {
-      result <- object[["icate"]]
-      return(if (combineChains) combineChains(result, n.chains) else result)
-    }
     result <- with(
       object,
       switch(
@@ -969,24 +940,15 @@ extractBartBCF <-
         mu.cf = mu.hat.cf,
         mu.1 = bcfObsCfToTrtCtl(mu.hat.obs, mu.hat.cf, trt),
         mu.0 = bcfObsCfToTrtCtl(mu.hat.obs, mu.hat.cf, 1 - trt),
-        icate = response.scale *
-          forests$tau *
-          as.vector(bcfGlueDifference(glue)),
+        ## E(Y | x, treated) less E(Y | x, not treated), for every outcome
+        icate = bcfObsCfToTrtCtl(mu.hat.obs, mu.hat.cf, trt) -
+          bcfObsCfToTrtCtl(mu.hat.obs, mu.hat.cf, 1 - trt),
         mu = forests$mu,
         tau = forests$tau,
         glue = glue,
         sigma = sigma
       )
     )
-
-    if (type == "icate" && !is.null(object[["offset.effect"]])) {
-      result <- sweep(
-        result,
-        length(dim(result)),
-        object[["offset.effect"]],
-        "+"
-      )
-    }
 
     if (type == "sigma") {
       return(if (combineChains) as.vector(t(result)) else result)
@@ -1150,12 +1112,13 @@ predict.bartBCF <-
       rep_len(value, n)
     }
 
-    ## the scores are the prognostic forest's, which cancels out of an effect: with
-    ## no other term made of them or of the treatment, neither an effect nor tau
-    ## depends on them.
+    ## the scores are the prognostic forest's, which cancels out of tau, and out of
+    ## the effect where no link follows the forests: with no other term made of them
+    ## or of the treatment, neither of those depends on them.
     readsScore <- !is.null(object$name.p.score) &&
       (type %not_in%
         c("icate", "tau") ||
+        type == "icate" && object$family != "gaussian" ||
         isTRUE(record$reads) ||
         !isFALSE(record$isScoreInTerm))
     if (readsScore) {
@@ -1244,7 +1207,7 @@ predict.bartBCF <-
       mu.cf = replay(1 - z),
       mu.1 = replay(1),
       mu.0 = replay(0),
-      icate = replay(1, type = "bart") - replay(0, type = "bart"),
+      icate = replay(1) - replay(0),
       {
         ## neither forest splits on the treatment itself
         fits <- replay(

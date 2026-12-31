@@ -342,15 +342,28 @@ test_that("the effect is the difference of the whole prediction at the two treat
       }
       forests <- array(fit$fit$predictForests(new), c(dims[3L], 2L, dims[2:1]))
       forests <- aperm(forests, c(4L, 3L, 1L, 2L))
-      fit$response.scale *
-        (as.vector(glue[,, 1L]) *
-          forests[,,, 1L] +
-          as.vector(glue[,, 2L + z]) * forests[,,, 2L])
+      ## the offset of a fourth element is nothing untreated
+      offset <- if (z == 1 && length(form) > 3L) {
+        rep(form[[4L]][rows], each = prod(dims[1:2]))
+      } else {
+        0
+      }
+      fit$response.shift +
+        fit$response.scale *
+          (as.vector(glue[,, 1L]) *
+            forests[,,, 1L] +
+            as.vector(glue[,, 2L + z]) * forests[,,, 2L]) +
+        offset
     }
-    effect <- array(predictionAt(1) - predictionAt(0), dims)
-    if (length(form) > 3L) {
-      effect <- effect + rep(form[[4L]][rows], each = prod(dims[1:2]))
-    }
+    mean.of <- switch(
+      fit$family,
+      probit = pnorm,
+      logistic = plogis,
+      gaussian = identity
+    )
+    at.1 <- array(predictionAt(1), dims)
+    at.0 <- array(predictionAt(0), dims)
+    effect <- array(mean.of(at.1) - mean.of(at.0), dims)
     extracted <- function(object, type) {
       array(extract(object, type, combineChains = FALSE), dims)
     }
@@ -361,8 +374,14 @@ test_that("the effect is the difference of the whole prediction at the two treat
       logistic = qlogis,
       gaussian = identity
     )
-    difference <- link(extracted(fit, "mu.1")) - link(extracted(fit, "mu.0"))
-    expect_equal(difference, effect, info = info)
+    expect_equal(
+      extracted(fit, "icate"),
+      extracted(fit, "mu.1") - extracted(fit, "mu.0"),
+      info = info
+    )
+    ## the effect on the latent scale, as the help gives it
+    latent <- link(extracted(fit, "mu.1")) - link(extracted(fit, "mu.0"))
+    expect_equal(latent, at.1 - at.0, info = info)
     if (inherits(result, "bartcFit")) {
       expect_equal(
         as.vector(extract(result, "icate", "all", combineChains = FALSE)),
@@ -827,8 +846,13 @@ test_that("the bartBCF accessors return the documented quantities", {
   expect_identical(extract(fit, "mu", combineChains = FALSE), fit$forests$mu)
   expect_identical(extract(fit, "tau", combineChains = FALSE), fit$forests$tau)
 
-  ## icate is response.scale * (b.1 - b.0) * tau, which on a gaussian fit is
-  ## exactly mu.1 - mu.0
+  ## icate is mu.1 - mu.0, which on a gaussian fit is also
+  ## response.scale * (b.1 - b.0) * tau
+  b <- extract(fit, "glue")
+  expect_equal(
+    extract(fit, "icate"),
+    fit$response.scale * (b[, "b.1"] - b[, "b.0"]) * extract(fit, "tau")
+  )
   expect_equal(
     extract(fit, "icate"),
     extract(fit, "mu.1") - extract(fit, "mu.0")

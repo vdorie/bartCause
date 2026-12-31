@@ -135,9 +135,10 @@ bcf(formula, data, subset, weights, offset,
 
     For \code{predict}, the scores of the new rows, from the same model as those
     of the fit. When not given they are the column of \code{newdata} with the
-    score's name, which is \code{name.p.score} of the fit. Types \code{"icate"}
-    and \code{"tau"} need them only where a term of the formula is worked out from
-    the treatment or from the score.
+    score's name, which is \code{name.p.score} of the fit. Type \code{"tau"}
+    needs them only where a term of the formula is worked out from the treatment
+    or from the score. So does \code{"icate"} of a continuous response; of a 0/1
+    response it needs them as \code{"mu.1"} does.
   }
   \item{n.trees, base, power}{
     Number of trees and the tree structure prior for the prognostic forest.
@@ -289,8 +290,11 @@ bcf(formula, data, subset, weights, offset,
   \strong{Binary responses.} A 0/1 response fits a probit model (or a logistic
   one under \code{family = "logistic"}). The two forests are combined on the
   latent scale and the link is applied last, to both surfaces, so
-  \code{"mu.obs"} and \code{"mu.cf"} are probabilities while \code{"mu"},
-  \code{"tau"}, \code{"glue"} and \code{"icate"} remain on the latent scale.
+  \code{"mu.obs"}, \code{"mu.cf"}, \code{"mu.0"}, \code{"mu.1"} and
+  \code{"icate"} are probabilities or differences of them, while \code{"mu"},
+  \code{"tau"} and \code{"glue"} remain on the latent scale. The effect on the
+  latent scale of a probit fit is \code{qnorm(mu.1) - qnorm(mu.0)}, of the draws
+  of \code{"mu.1"} and \code{"mu.0"}; a logistic fit has \code{qlogis} there.
   A binary fit has no \code{sigma} or \code{first.sigma} element at all.
 
   \strong{Missing values.} \code{na.action} says what is done with them. As in
@@ -347,15 +351,12 @@ bcf(formula, data, subset, weights, offset,
     \item \code{"mu.cf"} - the expected value under the counterfactual condition
     \item \code{"mu.0"}, \code{"mu.1"} - the expected values under control and
           under treatment
-    \item \code{"icate"} - the individual conditional average treatment effect,
-          \eqn{s (b_1 - b_0) \tau(x_i)}{s (b1 - b0) tau(x_i)} for the response
-          scale \eqn{s}{s}. On a continuous response this equals
-          \code{"mu.1"} minus \code{"mu.0"} exactly; on a binary one it is the
-          latent-scale contrast. With a term that is worked out from the
-          treatment it is the whole difference,
-          \eqn{s (a \mu(x_i) + b_z \tau(x_i))}{s (a mu(x_i) + b_z tau(x_i))}
-          with the row treated less the same with it untreated, and not the
-          treatment forest's part alone.
+    \item \code{"icate"} - the individual conditional average treatment effect:
+          the difference in expected values, E(Y | x, treated) less
+          E(Y | x, not treated), for every outcome. That is \code{"mu.1"} minus
+          \code{"mu.0"} in each draw, so for a 0/1 response it is a difference
+          of probabilities. A term or an offset that is worked out from the
+          treatment counts in it.
     \item \code{"mu"}, \code{"tau"} - each forest's own fitted values, on the
           \emph{internal} scale the amplitudes multiply, with each row at the
           treatment it got. (Unrelated to the
@@ -384,9 +385,8 @@ bcf(formula, data, subset, weights, offset,
   value for each row, laid out in the same way: \code{"icate"} is what the
   treatment would do for each new person, and needs no treatment in
   \code{newdata}. \code{"mu.obs"} is at the treatment each new row has and
-  \code{"mu.cf"} at the other one. For a binary response \code{"icate"} is on
-  the latent scale, as from \code{extract}; the difference of the two
-  probabilities in each draw is \code{"mu.1"} minus \code{"mu.0"}. \code{"glue"},
+  \code{"mu.cf"} at the other one. \code{"icate"} is \code{"mu.1"} minus
+  \code{"mu.0"}, as from \code{extract}. \code{"glue"},
   \code{"sigma"} and \code{"varcount"} do not depend on the rows, so
   \code{predict} does not have them. The forests of a draw are combined with that
   draw's amplitudes, so average over the draws last.
@@ -419,10 +419,6 @@ bcf(formula, data, subset, weights, offset,
                      median size 1, \eqn{b_1 - b_0}{b1 - b0}'s for the pair}
   \item{\code{mu.hat.obs}, \code{mu.hat.cf}}{the surfaces under the observed and
                      counterfactual treatment conditions}
-  \item{\code{icate}}{the draws of the individual effects, as \code{extract}
-                     returns them. Only where a term of the formula is worked out
-                     from the treatment; otherwise they are computed from
-                     \code{forests} and \code{glue}}
   \item{\code{varcount}}{named list of length two, keyed as \code{forests} is,
                      each \code{n.chains x n.samples x n.predictors} with the
                      predictor names on the last margin}

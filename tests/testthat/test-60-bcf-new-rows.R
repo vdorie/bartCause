@@ -154,7 +154,7 @@ test_that("predict of a bcf fit at new rows is worked out from its saved trees b
       mu.cf = link(at(1 - z)),
       mu.1 = link(at(rep(1, n))),
       mu.0 = link(at(rep(0, n))),
-      icate = at(rep(1, n)) - at(rep(0, n))
+      icate = link(at(rep(1, n))) - link(at(rep(0, n)))
     )
     for (type in names(expected)) {
       predicted <- predict(fit, forestNew, type)
@@ -273,9 +273,27 @@ test_that("predict of a bcf fit takes the treatment, the scores and the offset a
 test_that("the effect of a causal forest needs the scores of new rows only where it depends on them", {
   asks <- "predict needs those of the new rows"
   rows <- forestData[names(forestData) != "score"]
+  ## with a 0/1 response the effect is a difference of probabilities, which the
+  ## prognostic forest and so the scores are part of
+  binary <- forestFit(quote(bcf(
+    b ~ x1 + score,
+    forestData,
+    treatment = z,
+    p.score = score
+  )))
+  expect_error(predict(binary, rows, "icate"), asks)
+  expect_equal(
+    unname(predict(binary, rows, "icate", p.score = forestData$score)),
+    extract(binary, "icate"),
+    tolerance = 1e-10
+  )
+  expect_equal(
+    unname(predict(binary, rows, "tau")),
+    extract(binary, "tau"),
+    tolerance = 1e-10
+  )
   for (call in alist(
     bcf(y ~ x1 + g, forestData, treatment = z, p.score = score),
-    bcf(b ~ x1 + score, forestData, treatment = z, p.score = score),
     bcf(y ~ x1, forestData, treatment = z, p.score = score, offset = z * w)
   )) {
     fit <- forestFit(call)
@@ -422,6 +440,12 @@ test_that("predict of a bartc fit by bcf is what extract gives at its own rows",
     rows <- if (is.null(call$data)) forestData else eval(call$data)
     for (n.chains in 1:2) {
       fit <- forestFit(call, n.chains = n.chains)
+      ## the forest inside the fit has the same effect
+      expect_equal(
+        extract(fit$fit.rsp, "icate"),
+        extract(fit, "icate"),
+        info = deparse1(call)
+      )
       for (type in c("mu.0", "mu.1", "icate")) {
         for (combine in c(TRUE, FALSE)) {
           expect_equal(
