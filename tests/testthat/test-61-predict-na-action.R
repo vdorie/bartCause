@@ -417,19 +417,158 @@ test_that("a function that makes the frame again has its rows taken as given", {
   )
 })
 
-test_that("both treatments of a row have the values of one random fill", {
-  fit <- actionFit(quote(bartc(y, z, x1 + x2, method.trt = "none")))
-  seen <- list()
+## what an action returned each time that it was called
+actionSeen <- new.env()
+actionShow <- function(action) {
+  actionSeen$returned <- list()
+  function(object, ...) {
+    object <- action(object)
+    actionSeen$returned <- c(actionSeen$returned, list(object))
+    object
+  }
+}
+
+test_that("a caller's own na.action is called once, for both models and treatments", {
   random <- function(object, ...) {
     isMissing <- is.na(object$x2)
     object$x2[isMissing] <- rnorm(sum(isMissing))
-    seen[[length(seen) + 1L]] <<- object
     object
   }
-  predict(fit, actionNew, type = "icate", na.action = random)
-  expect_length(seen, 2L)
-  expect_identical(seen[[1L]]$x2, seen[[2L]]$x2)
-  expect_false(identical(seen[[1L]]$z, seen[[2L]]$z))
+  new <- actionNew[names(actionNew) != "z"]
+  calls <- alist(
+    bartc(b, z, x1 + x2),
+    bartc(b, z, x1 + x2, method.trt = "glm"),
+    bartc(b, z, x1 + x2, method.rsp = "bcf")
+  )
+  for (call in calls) {
+    fit <- actionFit(call)
+    for (type in c("p.score", "mu", "icate")) {
+      rows <- if (type == "icate") new else actionNew
+      drawn <- predict(fit, rows, type = type, na.action = actionShow(random))
+      expect_length(actionSeen$returned, 1L)
+      returned <- actionSeen$returned[[1L]]
+      shown <- c(if (type != "icate") "z", "x1", "x2")
+      expect_identical(names(returned), shown, info = type)
+      rows$x2 <- returned$x2
+      expect_equal(drawn, predict(fit, rows, type = type), info = type)
+    }
+  }
+})
+
+test_that("a fill by group gives both models one value", {
+  byGroup <- function(object, ...) {
+    isMissing <- is.na(object$x1)
+    means <- tapply(object$x1, object$z, mean, na.rm = TRUE)
+    object$x1[isMissing] <- means[as.character(object$z[isMissing])]
+    object
+  }
+  new <- replace(actionWhole, "x1", list(replace(actionWhole$x1, 2L, NA)))
+  whole <- replace(new, "x1", list(byGroup(new)$x1))
+  calls <- alist(
+    bartc(y, z, x1 + x2),
+    bartc(y, z, x1 + x2, method.trt = "glm"),
+    bartc(y, z, x1 + x2, args.trt = list(confounders = x1 + log(w)))
+  )
+  for (call in calls) {
+    fit <- actionFit(call)
+    for (type in c("p.score", "mu", "mu.0")) {
+      expect_equal(
+        predict(fit, new, type = type, na.action = byGroup),
+        predict(fit, whole, type = type),
+        info = paste(deparse1(call), type)
+      )
+    }
+  }
+})
+
+test_that("a term with the treatment is computed from what na.action returns", {
+  byName <- function(object, ...) {
+    object$x1[is.na(object$x1)] <- 0.5
+    object
+  }
+  new <- replace(actionWhole, "x1", list(replace(actionWhole$x1, 2L, NA)))
+  whole <- replace(new, "x1", list(replace(new$x1, 2L, 0.5)))
+  fits <- list(
+    actionFit(quote(bartc(y, z, x2 + I(x1 * z), method.trt = "none"))),
+    actionFit(quote(bcf(y ~ x2 + I(x1 * z), treatment = z)))
+  )
+  for (fit in fits) {
+    own <- if (inherits(fit, "bartBCF")) "mu.obs" else "mu"
+    for (type in c(own, "mu.0", "icate")) {
+      expect_equal(
+        predict(fit, new, type = type, na.action = byName),
+        predict(fit, whole, type = type),
+        info = type
+      )
+    }
+  }
+})
+
+test_that("an offset and a term of several columns can be filled in", {
+  ## the values are those of the fourth row
+  fourth <- function(object, ...) {
+    object[] <- lapply(object, function(x) {
+      if (is.null(dim(x))) {
+        replace(x, is.na(x), x[4L])
+      } else {
+        x[is.na(x[, 1L]), ] <- x[4L, ]
+        x
+      }
+    })
+    object
+  }
+  new <- actionWhole
+  new$w[1L] <- NA
+  new$x1[2L] <- NA
+  whole <- replace(new, c("w", "x1"), fourth(new[c("w", "x1")]))
+  calls <- alist(
+    bartc(y, z, poly(x1, 2) + x2, offset.rsp = w),
+    bartc(y, z, poly(x1, 2) + x2, offset.trt = w, method.trt = "glm"),
+    bartc(y, z, poly(x1, 2) + x2, offset.rsp = w * z, method.rsp = "bcf")
+  )
+  for (call in calls) {
+    fit <- actionFit(call)
+    for (type in c("p.score", "mu", "icate")) {
+      ## what is given is added to the fit's own
+      offset <- if (type != "p.score") 1:5
+      expect_equal(
+        predict(fit, new, type = type, offset = offset, na.action = fourth),
+        predict(fit, whole, type = type, offset = offset),
+        info = paste(deparse1(call), type)
+      )
+    }
+  }
+})
+
+test_that("a log of a negative number can be filled in beside random intercepts", {
+  skip_if_not_installed("stan4bart")
+  third <- function(object, ...) {
+    object[] <- lapply(object, function(x) replace(x, is.na(x), x[3L]))
+    object
+  }
+  new <- actionWhole
+  new$x1[2L] <- -1
+  whole <- replace(new, "x1", list(replace(new$x1, 2L, new$x1[3L])))
+  groups <- whole$g
+  for (method in c("bart", "glm")) {
+    call <- quote(bartc(y, z, log(x1) + x2, group.by = g))
+    call$method.trt <- method
+    fit <- actionFit(call)
+    for (type in c("p.score", "mu", "icate")) {
+      draws <- function(rows, groups, ...) {
+        rows <- rows[names(rows) != "g"]
+        suppressWarnings(
+          predict(fit, rows, type = type, group.by = groups, ...)
+        )
+      }
+      missing <- replace(groups, 5L, NA)
+      expect_equal(
+        draws(new, missing, na.action = third),
+        draws(whole, replace(groups, 5L, groups[3L])),
+        info = paste(method, type)
+      )
+    }
+  }
 })
 
 test_that("a treatment that na.action fills in is used, with a warning", {

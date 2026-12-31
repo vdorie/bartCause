@@ -5,9 +5,11 @@
 ## - name, isLogical, sets: the treatment's column, and what changes with it, as
 ##   'rows' has them
 ## - made: the columns that are terms of an equation, as readVariable has them
-## - groups, offsets: as 'rows' has them
-## - models: for each model the columns that it has of 'made', its 'group', and
-##   those that new rows need for the terms that stayed as they were written
+## - groups, offsets, parts: as 'rows' has them
+## - equations: the variables of each and how its 'terms' are read
+## - models: for each model the columns that it has of 'made', its 'group', those
+##   that new rows need for the terms that stayed as they were written, and its
+##   'equations'
 ## - reads: whether a term of the outcome's model changes with the treatment, and
 ##   'isScoreInTerm', whether one is computed from the propensity score
 
@@ -32,6 +34,8 @@ recordOf <- function(rows, models) {
         names(rows$groups)
       )
       read <- intersect(read, names(rows$table))
+      arguments <- c("parametric", "confounders")
+      arguments <- vapply(arguments, argumentOf, "", rows = rows, model)
       list(
         made = intersect(read, names(rows$made)),
         columns = setdiff(read, c(names(rows$made), own)),
@@ -40,10 +44,14 @@ recordOf <- function(rows, models) {
           intersect(read, names(rows$groups)),
           c(rows$groupOf[[model]]$name, rows$given)
         ),
-        copies = of$copies
+        copies = of$copies,
+        equations = arguments[arguments %in% names(rows$equations)]
       )
     }
   )
+  ## what group.by is written as can be a term of the other model
+  groups <- Filter(function(of) is.call(of$expr), rows$groups)
+  groups <- lapply(groups, function(of) list(kept = of$expr, place = of$place))
   list(
     hasData = rows$hasData,
     treatment = treatment,
@@ -51,6 +59,12 @@ recordOf <- function(rows, models) {
     isLogical = is.logical(rows$table[[rows$treatment]]),
     levels = rows$z$levels,
     sets = rows$sets,
+    parts = Filter(is.language, rows$parts),
+    equations = lapply(rows$equations, function(of) {
+      ## a matrix or a data frame is its columns
+      expr <- if (is.null(of$shown)) of$expr else of$shown
+      list(expr = expr, label = of$label, terms = c(of$terms, groups))
+    }),
     made = lapply(rows$made, function(of) {
       of[c("kept", "expr", "isHeld", "reads", "columns", "place")]
     }),
@@ -199,13 +213,50 @@ armOfNewRows <- function(record, x, isStrict = TRUE) {
   match(as.character(z), record$levels) - 1
 }
 
-## The columns of the rows 'x' that the treatment or one of the 'models' reads
-columnsRead <- function(record, x, models) {
-  read <- lapply(record$models[models], function(of) {
-    others <- c(record$made[of$made], record$groups[of$group$name])
-    c(of$columns, unlist(lapply(others, `[[`, "columns")))
-  })
-  x[names(x) %in% c(record$name, record$treatment$columns, unlist(read))]
+## What the 'models' of a fit read of the new rows 'x', for variablesShown: as 'rows'
+## has it, by the 'record' of the fit. Beside the terms stand the treatment, where
+## the rows have it, the 'groups' of each model and the offset that the fit has for
+## it, but where the 'offset' given to predict stands in its place; one that reads
+## the treatment is left as written.
+rowsRead <- function(record, x, models, groups, offset, p.score = NULL) {
+  rows <- record[c("hasData", "parts", "sets")]
+  rows$table <- x
+  rows$n <- nrow(x)
+  rows$given <- names(x)
+  rows$values <- rows$written <- structure(list(), names = character())
+  equations <- lapply(record$models[models], `[[`, "equations")
+  rows$equations <- record$equations[unique(unlist(equations))]
+  add <- function(argument, value, expr) {
+    rows$values[[argument]] <<- value
+    rows$written[[argument]] <<- list(expr = expr)
+  }
+  z <- x[[record$name]]
+  add(
+    "treatment",
+    if (is.null(z)) valueOnNewRows(record$treatment, x) else z,
+    if (is.null(record$treatment)) {
+      as.name(record$name)
+    } else {
+      record$treatment$expr
+    }
+  )
+  for (model in names(groups)) {
+    of <- record$models[[model]]$group
+    add(of$argument, groups[[model]], record$groups[[of$name]]$expr)
+  }
+  for (model in models) {
+    of <- record$offsets[[model]]
+    value <- if (readsTreatment(of$expr, rows)) {
+      of$expr
+    } else {
+      ownOffset(of, x, if (model == "rsp") offset)
+    }
+    add(paste0("offset.", model), value, of$expr)
+  }
+  if (!is.null(p.score)) {
+    add("p.score", x[[p.score]], NULL)
+  }
+  rows
 }
 
 ## The groups of the rows 'x' for each of the 'models' that has some: its own, where

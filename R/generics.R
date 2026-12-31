@@ -269,36 +269,6 @@ predict.bartcFit <-
     isAtOwn <- type %in% c("mu", "y")
     naAction <- naActionInPlace(na.action, n.new)
     arm <- armOfNewRows(record, x.new, isStrict = isAtOwn)
-    if (isAtOwn && naAction$isOwn && anyNA(arm)) {
-      z <- x.new[[object$name.trt]]
-      x.new[[object$name.trt]] <- naAction$treatment(
-        if (is.null(z)) arm else z,
-        object$name.trt,
-        columnsRead(record, x.new, names(record$models))
-      )
-      arm <- replace(armOfNewRows(record, x.new), naAction$left(), 0)
-    }
-    ## a row that lacks its treatment or its group leaves by na.omit and
-    ## na.exclude
-    leaves <- naAction$leaves
-    if (isAtOwn && (is.null(arm) || anyNA(arm) && !leaves)) {
-      lacking <- setdiff(record$treatment$columns, names(x.new))
-      stop(
-        "for predict type '",
-        type,
-        "', newdata must have '",
-        object$name.trt,
-        "' column filled",
-        if (length(lacking) > 0L) {
-          paste0(
-            ", or '",
-            paste(lacking, collapse = "', '"),
-            "', which the treatment is computed from"
-          )
-        },
-        call. = FALSE
-      )
-    }
     ## a row's own treatment is what its groups read
     x.new <- withArmSet(record, x.new, arm, isOwn = TRUE)
 
@@ -326,6 +296,35 @@ predict.bartcFit <-
       models,
       if (!missing(group.by)) group.by
     )
+    if (naAction$isOwn) {
+      asked <- naAction$ask(record, x.new, models, groups, offset, isAtOwn)
+      record <- asked$record
+      x.new <- asked$x
+      groups <- asked$groups
+      arm <- armOfNewRows(record, x.new, isStrict = isAtOwn)
+      if (!is.null(arm)) arm[naAction$left()] <- 0
+    }
+    ## a row that lacks its treatment or its group leaves by na.omit and
+    ## na.exclude
+    leaves <- naAction$leaves
+    if (isAtOwn && (is.null(arm) || anyNA(arm) && !leaves)) {
+      lacking <- setdiff(record$treatment$columns, names(x.new))
+      stop(
+        "for predict type '",
+        type,
+        "', newdata must have '",
+        object$name.trt,
+        "' column filled",
+        if (length(lacking) > 0L) {
+          paste0(
+            ", or '",
+            paste(lacking, collapse = "', '"),
+            "', which the treatment is computed from"
+          )
+        },
+        call. = FALSE
+      )
+    }
 
     ## the new rows 'x' in the columns of a 'model', each at the treatment 'arm'
     rowsOf <- function(x, model, arm = NULL) {
@@ -368,7 +367,7 @@ predict.bartcFit <-
           "predict(type = 'p.score', ...) requires method.trt to specify a model"
         )
       }
-      ## the caller's own function may fill a group in
+      ## predictGLMScores does so for what the caller's own function left
       if (
         object$method.trt == "glm" &&
           !leaves &&
@@ -400,7 +399,7 @@ predict.bartcFit <-
           object$fit.trt,
           x.trt,
           offset.trt,
-          na.action = naAction$applyFor(object$fit.trt),
+          na.action = naAction$forModel,
           ...
         )
       } else if (inherits(object$fit.trt, "stan4bartFit")) {
@@ -409,7 +408,7 @@ predict.bartcFit <-
           object$fit.trt,
           x.trt,
           combine_chains = FALSE,
-          na.action = naAction$applyFor(object$fit.trt),
+          na.action = naAction$forModel,
           ...
         )
         args$offset <- offset.trt
@@ -422,7 +421,7 @@ predict.bartcFit <-
             x.trt,
             offset = offset.trt,
             combineChains = FALSE,
-            na.action = naAction$applyFor(object$fit.trt),
+            na.action = naAction$forModel,
             ...
           ),
           n.chains,
@@ -441,8 +440,6 @@ predict.bartcFit <-
       if (!is.null(dim(p.score))) {
         p.score <- apply(p.score, length(dim(p.score)), mean)
       }
-      ## a score that is not read, as the rows are left out
-      p.score[naAction$left()] <- 0.5
       x.new[[p.scoreName]] <- p.score
     } else if (!isScoreRead && !is.null(p.scoreName)) {
       x.new[[p.scoreName]] <- rep_len(0, n.new)
@@ -454,7 +451,7 @@ predict.bartcFit <-
     } else {
       "predict"
     }
-    predictArgs <- list(na.action = naAction$applyFor(object$fit.rsp), ...)
+    predictArgs <- list(na.action = naAction$forModel, ...)
     predictArgs[[if (isGrouped) "combine_chains" else "combineChains"]] <- FALSE
     ## dbarts draws a hurdle or Student t fit's outcomes itself, in place of the
     ## expected values the draws are otherwise made at; a new row is drawn at
@@ -507,7 +504,6 @@ predict.bartcFit <-
         }
       })
       lapply(blocks, function(block) {
-        block <- naAction$blank(block)
         dimnames(block) <- dimnames(blocks[[1L]])
         block
       })

@@ -119,14 +119,14 @@ refit(object, newresp, \dots)
     values. \code{na.pass} gives missing values for a row that has no prediction for want of a confounder. It
     can also be given by name, as \code{"na.omit"}.
 
-    A function of your own, as one that fills in missing values, is called once for each model that is used,
-    with the new rows in the columns of that model, named as \code{\link[stats]{lm}} names them: a term
-    \code{log(x)} is one column. For the outcome's model at both treatments it is called once at each, with the
-    same random numbers. The predictions are made from the values it returns, and a row that it leaves out of one
-    model is left out of the result. Where a treatment that the type needs is missing, it is called once before
-    these, with the treatment and the columns of \code{newdata} that the models use, \code{x} and not
-    \code{log(x)}; if it fills in the treatment, a warning says for how many rows. It should keep the row names
-    where it leaves out or moves rows, as the results are in the order of \code{newdata}.
+    A function of your own, as one that fills in missing values, is called once, as at the fit, with every
+    variable that the models used for \code{type} read of the new rows: the treatment, where \code{newdata} has
+    it, the groups, and the confounders as \code{\link[stats]{lm}} names them, a term \code{log(x)} being one
+    column and a term with the treatment, as \code{I(x * z)}, the variables it is written with. An offset is
+    \code{(offset.rsp)} or \code{(offset.trt)}. Every model uses the values it returns, and a row that it leaves
+    out is left out of the result. If it fills in a treatment that the type needs, a warning says for how many
+    rows. It should keep the row names where it leaves out or moves rows, as the results are in the order of
+    \code{newdata}.
   }
   \item{commonSup.rule, commonSup.cut}{As in \code{\link{bartc}}.}
   \item{\dots}{

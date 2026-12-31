@@ -36,54 +36,94 @@ asNaAction <- function(action, env) {
 isOneOf <- function(action, ...) any(vapply(list(...), identical, NA, action))
 
 ## The 'action' of predict for the models that it asks, on 'n' new rows. Each model
-## judges its own terms: 'applyFor' is what the model 'fit' is given, by which it
-## keeps the places of the rows it leaves out, so that the rows of one model are
-## those of another. 'leaves' is whether it can leave out a row that lacks its
-## treatment, and 'seesGroups' one that lacks its group. 'cut' takes the rows that
-## were left out from the draws or scores that predict gives, unless they keep
-## their places.
+## judges its own terms: 'forModel' is what each is given, by which it keeps the
+## places of the rows it leaves out, so that the rows of one model are those of
+## another. 'leaves' is whether it can leave out a row that lacks its treatment,
+## and 'seesGroups' one that lacks its group. 'cut' takes the rows that were left
+## out from the draws or scores that predict gives, unless they keep their places.
 ##
-## A function of the caller's can leave out any row and change any value. It is
-## called for each model, at both treatments with the same random numbers, so that
-## an effect compares a row with itself. 'left' gives the rows it has left out so
-## far, which other models read at any value, and 'blank' sets their draws to
-## missing.
+## A function of the caller's can leave out any row and change any value. 'ask'
+## calls it once, as the fit does, on all that the 'models' read, and gives the new
+## rows 'x', the 'groups' and the 'record' of the fit with the values it returned;
+## 'offset' is what predict was given, and 'p.score' names a column of scores. A term
+## it was shown, as log(x), takes the place of the one that a model computes. 'left'
+## are the rows it left out.
 naActionInPlace <- function(action, n) {
   isOmit <- isOneOf(action, stats::na.omit)
   isOwn <- !dbartsInternal("onlyDropsRows")(action)
   left <- integer()
   keepsPlaces <- FALSE
-  own <- function(object, fit = NULL) {
-    restoreSeed <- dbartsInternal("protectRandomSeed")()
-    kept <- lapply(seq_len(max(nrow(object) %/% max(n, 1L), 1L)), function(i) {
-      if (i > 1L) {
-        restoreSeed()
-      }
-      rows <- object[(i - 1L) * n + seq_len(n), , drop = FALSE]
-      row.names(rows) <- row.names(object)[seq_len(n)]
-      attr(rows, "terms") <- attr(object, "terms")
-      taken <- dbartsInternal("callNaAction")(action, rows, function() NULL)
-      at <- dbartsInternal("rowsReturned")(taken)
-      left <<- union(left, setdiff(seq_len(n), at))
-      if (inherits(attr(taken$frame, "na.action"), "exclude")) {
-        keepsPlaces <<- TRUE
-      }
-      frame <- taken$frame[order(at), , drop = FALSE]
-      if (inherits(fit, "stan4bartFit")) {
-        frame <- withNewGroups(frame, formula(fit), fittedGroupLevels(fit))
-      }
-      list(frame = frame, at = (i - 1L) * n + sort(at))
-    })
-    at <- unlist(lapply(kept, `[[`, "at"))
-    frames <- lapply(kept, `[[`, "frame")
-    frame <- if (length(frames) > 1L) do.call(rbind, frames) else frames[[1L]]
-    row.names(frame) <- row.names(object)[at]
-    attr(frame, "terms") <- attr(object, "terms")
-    gone <- setdiff(seq_len(nrow(object)), at)
-    attr(frame, "na.action") <- if (length(gone) > 0L) {
-      structure(gone, class = "exclude")
+  terms <- list()
+  ask <- function(
+    record,
+    x,
+    models,
+    groups,
+    offset,
+    readsTreatment,
+    p.score = NULL
+  ) {
+    rows <- rowsRead(record, x, models, groups, offset, p.score)
+    before <- rows$values$treatment
+    shown <- variablesShown(rows, FALSE)
+    asked <- columnsShown(shown, n, seq_len(n), !rows$hasData, FALSE)
+    answer <- applyNaAction(
+      action,
+      asked$given,
+      rownames(x),
+      function() NULL,
+      stats::terms(~1)
+    )
+    at <- dbartsInternal("rowsReturned")(answer)
+    left <<- setdiff(seq_len(n), at)
+    keepsPlaces <<- inherits(answer$omitted, "exclude")
+    rows <- withReturned(rows, shown, asked, answer, at)
+    terms <<- lapply(rows$ofAction, `[[`, "value")
+    x <- rows$table
+    x[[record$name]] <- z <- rows$values$treatment
+    if (!is.null(p.score)) {
+      x[[p.score]] <- rows$values$p.score
     }
-    frame
+    if (readsTreatment) {
+      warnTreatmentFilledIn(
+        before[at],
+        z[at],
+        rows$written$treatment$expr,
+        "the predictions are made"
+      )
+    }
+    for (model in names(groups)) {
+      of <- record$models[[model]]$group
+      groups[[model]] <- rows$values[[of$argument]]
+      record$groups[[of$name]]$expr <- groups[[model]]
+    }
+    for (model in models) {
+      value <- rows$values[[paste0("offset.", model)]]
+      ## one that reads the treatment is computed from what was returned
+      if (!is.null(value) && !is.language(value)) {
+        of <- list(expr = value, isHeld = FALSE, place = baseenv())
+        record$offsets[[model]] <- of
+      }
+    }
+    list(record = record, x = x, groups = groups)
+  }
+  ## one model can be asked for the rows twice over, at both treatments, and
+  ## another for those alone that are left
+  asReturned <- function(object, ...) {
+    places <- seq_len(n)
+    if (nrow(object) < n) {
+      places <- setdiff(places, left)
+    }
+    places <- rep_len(places, nrow(object))
+    for (name in intersect(names(object), names(terms))) {
+      object[[name]] <- rowsOfColumn(terms[[name]], places)
+    }
+    gone <- which(places %in% left)
+    if (length(gone) > 0L) {
+      object <- object[-gone, , drop = FALSE]
+      attr(object, "na.action") <- structure(gone, class = "exclude")
+    }
+    object
   }
   ofRows <- function(result, rows) {
     if (is.null(dim(result))) {
@@ -95,49 +135,19 @@ naActionInPlace <- function(action, n) {
     }
   }
   list(
-    applyFor = function(fit) {
-      if (isOwn) {
-        function(object, ...) own(object, fit)
-      } else if (isOmit) {
-        stats::na.exclude
-      } else {
-        action
-      }
+    forModel = if (isOwn) {
+      asReturned
+    } else if (isOmit) {
+      stats::na.exclude
+    } else {
+      action
     },
     isOwn = isOwn,
     leaves = isOmit || isOneOf(action, stats::na.exclude),
     seesGroups = isOmit ||
-      isOwn ||
       isOneOf(action, stats::na.exclude, stats::na.fail),
+    ask = ask,
     left = function() left,
-    blank = function(draws) {
-      if (length(left) > 0L) {
-        ofRows(draws, replace(seq_len(n), left, NA))
-      } else {
-        draws
-      }
-    },
-    ## The treatment 'z' of the new rows, one of which is missing it, as the
-    ## caller's function returns it beside the 'columns' that the models read
-    treatment = function(z, name, columns) {
-      frame <- columns
-      frame[[name]] <- z
-      frame <- frame[c(name, setdiff(names(frame), name))]
-      returned <- own(frame)[[name]]
-      if (is.factor(z)) {
-        z <- as.character(z)
-        returned <- as.character(returned)
-      }
-      kept <- setdiff(seq_len(n), left)
-      filled <- replace(z, kept, returned)
-      warnTreatmentFilledIn(
-        z,
-        filled,
-        as.name(name),
-        "the predictions are made"
-      )
-      filled
-    },
     cut = function(result) {
       if (isOwn) {
         if (keepsPlaces || length(left) == 0L) {
@@ -315,15 +325,21 @@ sameColumn <- function(a, b) {
 ## where they are only numbered; 'at', the positions of its rows, NULL where
 ## nothing tells; 'omitted', the record of the rows it left out; and
 ## 'isChanged', whether each column has other values than those rows had, or
-## nothing tells the rows. 'ifNone' is for no row returned.
-applyNaAction <- function(action, columns, rowNames, ifNone) {
+## nothing tells the rows. 'ifNone' is for no row returned. By the 'terms' an action
+## can read which column is the outcome, as na.keepPredictors does; new rows have none.
+applyNaAction <- function(
+  action,
+  columns,
+  rowNames,
+  ifNone,
+  terms = stats::terms(outcome ~ 1)
+) {
   frame <- structure(
     columns,
-    names = make.unique(names(columns)),
+    names = make.unique(as.character(names(columns))),
     row.names = make.unique(as.character(rowNames)),
     class = "data.frame",
-    ## an action can read which column is the outcome, as na.keepPredictors does
-    terms = stats::terms(outcome ~ 1)
+    terms = terms
   )
   taken <- dbartsInternal("callNaAction")(action, frame, ifNone)
   returned <- unname(as.list(taken$frame))
@@ -558,7 +574,13 @@ variablesShown <- function(rows, isWhole) {
       } else if (isRead(e)) {
         showVariables(e)
       } else {
-        value <- valueIfAny(eval(e, visibleIn(rows, of$env), of$env))
+        ## on new rows, by what it kept of those that were fit
+        read <- of$terms[[text]]
+        if (is.null(read)) {
+          read <- list(kept = e, place = of$env)
+        }
+        given <- visibleIn(rows, read$place)
+        value <- valueIfAny(eval(read$kept, given, read$place))
         if (NROW(value) == rows$n) {
           label <- paste0("'", text, "'")
           show(value, text, label, "term", expr = e, env = of$env)
@@ -608,6 +630,90 @@ refuseAnyMissing <- function(rows) {
   }
 }
 
+## The columns 'given' to an 'na.action' for the variables 'shown' on the rows 'kept'
+## of 'n', each 'from' the one that it is part of, and 'ordinary' and 'columns', these
+## on all rows. Of a sparse one an action that only drops rows, 'isDropping', is
+## given where it is missing. 'bare' is as in columnsOf.
+columnsShown <- function(shown, n, kept, bare, isDropping) {
+  ordinary <- lapply(shown, function(of) {
+    if (!isOpaque(of$value)) {
+      of$value
+    } else if (isDropping) {
+      whereMissing(of$value)
+    } else {
+      ordinaryValue(of$value)
+    }
+  })
+  names <- vapply(shown, `[[`, "", "name")
+  columns <- lapply(seq_along(shown), function(i) {
+    columnsOf(ordinary[[i]], n, names[i], bare)
+  })
+  list(
+    n = n,
+    ordinary = ordinary,
+    columns = columns,
+    from = rep.int(seq_along(shown), lengths(columns)),
+    given = lapply(
+      unlist(unname(columns), recursive = FALSE),
+      rowsOfColumn,
+      kept
+    )
+  )
+}
+
+## 'rows' with the 'answer' of an 'na.action' to the columns 'asked', columnsShown's:
+## each of the variables 'shown' that it changed in the place of the one it was
+## given, a term in 'ofAction'. The answer is for the rows 'left' or, where nothing
+## tells which these are, 'isAlone', for all that there now are.
+withReturned <- function(rows, shown, asked, answer, left, isAlone = FALSE) {
+  isChanged <- isAlone |
+    vapply(
+      seq_along(shown),
+      function(i) any(answer$isChanged[asked$from == i]),
+      NA
+    )
+  changed <- vapply(shown[isChanged], `[[`, "", "name")
+  ## a term of what was changed is shown, and stays, by itself
+  isOfChanged <- function(of) {
+    of$to[1L] == "term" && any(all.vars(of$expr) %in% changed)
+  }
+  others <- if (!isAlone) setdiff(seq_len(rows$n), left)
+  ## the other rows of the data keep what they had
+  onRows <- function(now, was) {
+    now <- rowsOfColumn(now, match(seq_len(rows$n), left))
+    if (is.null(dim(now)) && identical(attributes(now), attributes(was))) {
+      now[others] <- was[others]
+    }
+    now
+  }
+  for (i in seq_along(shown)) {
+    of <- shown[[i]]
+    if (!isChanged[i] && !isOfChanged(of)) {
+      next
+    }
+    now <- Map(onRows, answer$columns[asked$from == i], asked$columns[[i]])
+    was <- asked$ordinary[[i]]
+    if (isAlone) {
+      was <- rowsOfValue(was, asked$n, rep_len(1L, rows$n))
+    }
+    value <- withColumns(was, now, of$label)
+    if (isOpaque(of$value)) {
+      value <- sparseAgain(value, of$value, left)
+    }
+    if (of$to[1L] == "term") {
+      rows$ofAction[[of$name]] <- list(value = value, shown = of)
+    } else {
+      rows[[of$to]] <- value
+      ## a variable of the caller's has the new values in every term
+      if (of$to[1L] == "values" && (isAlone || of$name %in% rows$given)) {
+        rows$table[[of$name]] <- value
+        if (of$name %not_in% rows$given) rows$found[[of$name]] <- of$value
+      }
+    }
+  }
+  rows
+}
+
 ## 'rows', whose treatment is not read yet, on those that 'action' returns, with a
 ## value that it changed in the place of the one it was given. Where nothing tells
 ## which rows it returned they are read alone, without the others of the data. The
@@ -626,36 +732,20 @@ withNaAction <- function(rows, action, scores = NULL, readsScores = TRUE) {
     of <- list(value = of, name = "(method.trt)", label = label, to = "scores")
     shown[[length(shown) + 1L]] <- of
   }
-  ordinary <- lapply(shown, function(of) {
-    if (!isOpaque(of$value)) {
-      of$value
-    } else if (isDropping) {
-      whereMissing(of$value)
-    } else {
-      ordinaryValue(of$value)
-    }
-  })
-  names <- vapply(shown, `[[`, "", "name")
   labels <- vapply(shown, `[[`, "", "label")
-  columns <- Map(columnsOf, ordinary, n, names, !rows$hasData)
-  from <- rep.int(seq_along(shown), lengths(columns))
-  given <- lapply(
-    unlist(unname(columns), recursive = FALSE),
-    rowsOfColumn,
-    rows$kept
-  )
+  asked <- columnsShown(shown, n, rows$kept, !rows$hasData, isDropping)
   expr <- rows$written$treatment$expr
   z <- rows$values$treatment[rows$kept]
   refuseLeft <- function(after) {
-    refuseRowsLeft(given, labels[from], z, after, expr)
+    refuseRowsLeft(asked$given, labels[asked$from], z, after, expr)
   }
   answer <- applyNaAction(
     action,
-    given,
+    asked$given,
     rownames(rows$table)[rows$kept],
     function() refuseLeft(z[0L])
   )
-  newZ <- answer$columns[[match(2L, from)]]
+  newZ <- answer$columns[[match(2L, asked$from)]]
   warnTreatmentFilledIn(z[answer$at], newZ, expr)
   refuseLeft(newZ)
   rows$omitted <- answer$omitted
@@ -688,57 +778,17 @@ withNaAction <- function(rows, action, scores = NULL, readsScores = TRUE) {
     }
   })
   rows$kept <- rows$keptBy[[1L]]
-  isChanged <- isAlone |
-    vapply(
-      seq_along(shown),
-      function(i) any(answer$isChanged[from == i]),
-      NA
+  rows <- withReturned(rows, shown, asked, answer, left, isAlone)
+  rows$ofAction <- lapply(rows$ofAction, function(of) {
+    env <- of$shown$env
+    kept <- keptCall(of$shown$value, of$shown$expr)
+    needs <- newdataVars(list(term = kept), visibleIn(before, env), env)
+    c(
+      list(value = of$value, expr = of$shown$expr, kept = kept),
+      list(reads = FALSE, isRecast = TRUE),
+      neededBy("term", needs)
     )
-  ## a term of what was changed is shown, and stays, by itself
-  isOfChanged <- function(of) {
-    of$to[1L] == "term" && any(all.vars(of$expr) %in% names[isChanged])
-  }
-  others <- if (!isAlone) setdiff(seq_len(n), left)
-  ## the other rows of the data keep what they had
-  onRows <- function(now, was) {
-    now <- rowsOfColumn(now, match(seq_len(rows$n), left))
-    if (is.null(dim(now)) && identical(attributes(now), attributes(was))) {
-      now[others] <- was[others]
-    }
-    now
-  }
-  for (i in seq_along(shown)) {
-    of <- shown[[i]]
-    if (!isChanged[i] && !isOfChanged(of)) {
-      next
-    }
-    now <- Map(onRows, answer$columns[from == i], columns[[i]])
-    was <- if (isAlone) {
-      rowsOfValue(ordinary[[i]], n, rep_len(1L, rows$n))
-    } else {
-      ordinary[[i]]
-    }
-    value <- withColumns(was, now, of$label)
-    if (isOpaque(of$value)) {
-      value <- sparseAgain(value, of$value, left)
-    }
-    if (of$to[1L] == "term") {
-      kept <- keptCall(of$value, of$expr)
-      needs <- newdataVars(list(term = kept), visibleIn(before, of$env), of$env)
-      rows$ofAction[[of$name]] <- c(
-        list(value = value, expr = of$expr, kept = kept),
-        list(reads = FALSE, isRecast = TRUE),
-        neededBy("term", needs)
-      )
-    } else {
-      rows[[of$to]] <- value
-      ## a variable of the caller's has the new values in every term
-      if (of$to[1L] == "values" && (isAlone || of$name %in% rows$given)) {
-        rows$table[[of$name]] <- value
-        if (of$name %not_in% rows$given) rows$found[[of$name]] <- of$value
-      }
-    }
-  }
+  })
   if (!is.null(rows$scores)) {
     rows$scores <- rowsOfColumn(rows$scores, left)
   } else if (!is.null(onKept)) {

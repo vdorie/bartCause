@@ -1065,9 +1065,20 @@ predict.bartBCF <-
       )
     }
 
-    ## the forest inside a fit of bartc has no record of its terms
-    record <- object[["newRows"]]
     x <- rowsAsFrame(newdata)
+    record <- object[["newRows"]]
+    if (is.null(record)) {
+      ## the forest inside a fit of bartc has no record of its terms
+      columns <- setdiff(names(x), c(object$name.trt, object$name.p.score))
+      equation <- list(expr = sumOf(lapply(columns, as.name)))
+      record <- list(
+        hasData = TRUE,
+        name = object$name.trt,
+        isLogical = FALSE,
+        equations = list(confounders = equation),
+        models = list(rsp = list(equations = "confounders"))
+      )
+    }
     n <- nrow(x)
     naAction <- naActionInPlace(na.action, n)
     isForest <- type %in% c("mu", "tau")
@@ -1133,20 +1144,34 @@ predict.bartBCF <-
       x[[object$name.p.score]] <- perRow(p.score, "p.score")
     }
 
+    if (naAction$isOwn) {
+      if (!is.null(treatment)) {
+        x[[object$name.trt]] <- perRow(treatment, "treatment")
+      }
+      if (isForest) {
+        record$offsets <- NULL
+      }
+      asked <- naAction$ask(
+        record,
+        x,
+        "rsp",
+        NULL,
+        offset,
+        readsTreatment,
+        if (readsScore) object$name.p.score
+      )
+      record <- asked$record
+      x <- asked$x
+      treatment <- x[[object$name.trt]]
+      if (!is.null(treatment)) treatment[naAction$left()] <- 0
+    }
+
     z <- if (readsTreatment) {
       if (is.null(treatment)) {
         treatment <- x[[object$name.trt]]
       }
       if (is.null(treatment)) {
         treatment <- valueOnNewRows(record$treatment, x)
-      }
-      if (naAction$isOwn && anyNA(treatment)) {
-        treatment <- naAction$treatment(
-          perRow(treatment, "treatment"),
-          object$name.trt,
-          if (is.null(record)) x else columnsRead(record, x, "rsp")
-        )
-        treatment[naAction$left()] <- 0
       }
       ## a row that lacks its treatment leaves by na.omit and na.exclude
       leaves <- naAction$leaves
@@ -1184,14 +1209,9 @@ predict.bartBCF <-
       if (!is.null(object$name.p.score) && !readsScore) {
         x[[object$name.p.score]] <- rep_len(0, n)
       }
-      rows <- if (is.null(record)) {
-        replace(x, object$name.trt, list(arm))
-      } else {
-        atNewRows(record, x, "rsp", arm, isOwn)
-      }
       replayBCF(
         object,
-        rows,
+        atNewRows(record, x, "rsp", arm, isOwn),
         type,
         offset = if (type != "forest") {
           offsetOnNewRows(
@@ -1203,7 +1223,7 @@ predict.bartBCF <-
           )
         },
         combineChains = FALSE,
-        na.action = naAction$applyFor(object),
+        na.action = naAction$forModel,
         n.threads = n.threads,
         ...
       )
@@ -1228,7 +1248,6 @@ predict.bartBCF <-
           object$response.scale
       }
     )
-    result <- naAction$blank(result)
     naAction$cut(
       if (combineChains) combineChains(result, object$n.chains) else result
     )

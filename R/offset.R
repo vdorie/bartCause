@@ -218,6 +218,24 @@ asParts <- function(offset) {
   if (is.null(offset) || is.list(offset)) offset else list(positive = offset)
 }
 
+## The offset of a fit's 'record' on the rows of newdata, NULL where it has no value
+## there or what predict was 'given' stands in its place
+ownOffset <- function(record, newdata, given = NULL) {
+  isReplaced <- isTRUE(record$isBeside) && !is.null(given)
+  isRead <- !isReplaced &&
+    isFALSE(record$isHeld) &&
+    all(record$columns %in% names(newdata))
+  own <- if (isRead) {
+    tryCatch(eval(record$expr, newdata, record$place), error = function(e) NULL)
+  }
+  n <- nrow(newdata)
+  parts <- lapply(Filter(Negate(is.null), asParts(own)), rowValues, n)
+  isValue <- function(x) is.numeric(x) && length(x) %in% c(1L, n)
+  if (length(parts) > 0L && all(vapply(parts, isValue, NA))) {
+    if (is.list(own)) parts else parts[[1L]]
+  }
+}
+
 ## A model's offset on the rows of newdata: that of its 'record', NULL for a fit
 ## without one, evaluated there, 'newdata' having the treatment as the caller has it,
 ## and what predict was 'given' added to it. What was given is used alone where the
@@ -227,23 +245,13 @@ offsetOnNewRows <- function(record, newdata, given = NULL) {
     return(NULL)
   }
   n <- nrow(newdata)
-  isReplaced <- isTRUE(record$isBeside) && !is.null(given)
-  isRead <- !isReplaced &&
-    isFALSE(record$isHeld) &&
-    all(record$columns %in% names(newdata))
-  own <- if (isRead) {
-    tryCatch(eval(record$expr, newdata, record$place), error = function(e) NULL)
-  }
+  own <- ownOffset(record, newdata, given)
   isParts <- is.list(own) || is.list(given)
-  own <- lapply(Filter(Negate(is.null), asParts(own)), rowValues, n)
   given <- asParts(given)
-  isValue <- function(x) is.numeric(x) && length(x) %in% c(1L, n)
-  if (length(own) == 0L || !all(vapply(own, isValue, NA))) {
-    own <- NULL
-    if (!all(record$parts %in% names(given))) {
-      refuseNewRows(record, newdata)
-    }
+  if (is.null(own) && !all(record$parts %in% names(given))) {
+    refuseNewRows(record, newdata)
   }
+  own <- asParts(own)
   parts <- union(names(own), names(given))
   total <- lapply(structure(parts, names = parts), function(part) {
     shares <- Filter(Negate(is.null), list(own[[part]], given[[part]]))
@@ -322,7 +330,6 @@ predictGLMScores <- function(fit, newdata, offset, na.action, ...) {
     refuseGroupsForGLM(kept[names(kept) %in% names(lme4::getME(fit, "flist"))])
     at <- at[match(row.names(kept), row.names(at)), , drop = FALSE]
     at[read] <- as.list(kept)
-    na.action <- stats::na.exclude
   }
   link <- if (nrow(at) > 0L) {
     predict(fit, at, type = "link", na.action = na.action, ...)

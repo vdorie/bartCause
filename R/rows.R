@@ -23,7 +23,9 @@
 ## - z: the treatment as it was given (armsOf)
 ## - sets: the values under control and treatment of each of the 'parts' that has one
 ##   in each arm, by name; 'treatmentFrom', the names of the others
-## - equations: the confounders and the parametric part, as readEquation has them
+## - equations: the confounders and the parametric part, as readEquation has them,
+##   and for new rows what an 'na.action' is 'shown' of each and how its 'terms' are
+##   read (withSettled)
 ## - groups: what each column of groups was written as (withGroup), and 'groupOf',
 ##   the column of each model and whether it 'isFixed'
 ## - offsets: those of each model, as readOffset has them
@@ -1504,6 +1506,7 @@ withSettled <- function(rows, argument) {
     return(rows)
   }
   env <- equation$env
+  equation$shown <- equation$expr
   ## a term that is what group.by is written as is the group's column
   expr <- mapVariables(equation$expr, function(e) {
     group <- if (is.call(e)) rows$groups[[deparse1(e)]]
@@ -1553,6 +1556,7 @@ withSettled <- function(rows, argument) {
     })
   }
   read <- c(read, ofAction)
+  equation$terms <- lapply(read, `[`, c("kept", "place"))
   for (text in names(read)) {
     of <- read[[text]]
     if (of$reads) {
