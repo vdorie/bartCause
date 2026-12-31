@@ -351,8 +351,9 @@ readGLMFamily <- function(family, evalEnv, shown = family) {
 
 ## glm and glmer leave out a row with a missing value and score the rest, so
 ## the scores would not line up with the rows; the variables are named before
-## the fit, a random-effect term by its own.
-refuseMissingForGLM <- function(model) {
+## the fit, a random-effect term by its own. 'ofRecorded' says that the model is
+## that of who has a response.
+refuseMissingForGLM <- function(model, ofRecorded = FALSE) {
   formula <- modelFormula(model)
   formula[[3L]] <- withoutBars(formula[[3L]])
   ## a frame that cannot be read is the fit's to report
@@ -372,13 +373,20 @@ refuseMissingForGLM <- function(model) {
   ## a term is named by its variables, so log(x1) names x1
   columns <- unique(unlist(lapply(terms[vapply(frame, anyNA, NA)], all.vars)))
   stop(
+    if (ofRecorded) {
+      "with missing responses, \"tmle\" needs a model of who has a response, by the outcome's confounders; "
+    },
     "method.trt = \"glm\" cannot use a row with a missing value, and ",
     paste0("'", columns, "'", collapse = ", "),
     if (length(columns) == 1L) " is" else " are",
     " missing in ",
     sum(incomplete),
     if (sum(incomplete) == 1L) " row" else " rows",
-    "; leave them out with subset, or use method.trt = \"bart\"",
+    if (ofRecorded) {
+      "; use method.trt = \"bart\", or fill them in with na.action"
+    } else {
+      "; leave them out with subset, or use method.trt = \"bart\""
+    },
     call. = FALSE
   )
 }
@@ -438,22 +446,10 @@ fitPropensityBART <- function(model, call, env) {
   )
 }
 
-## The probability that the response of each row of 'rows' is recorded, under control,
-## 'ctl', and under treatment, 'trt', by a model of 'isRecorded' that has the terms of
-## the outcome's, the treatment among them. It is of the kind that 'method' names, "glm"
-## or "bart", with the settings of 'call', read in 'env', and is fit to the rows that
-## are 'isIn' an estimate; the others have NA. Each is a value for each row, or by BART,
-## with 'byDraw', draws laid out as the outcome's.
-fitRecorded <- function(
-  method,
-  rows,
-  isRecorded,
-  isIn,
-  call,
-  env,
-  weights = NULL,
-  byDraw = TRUE
-) {
+## The model of whether the response of each row of 'rows' 'isRecorded': it has the terms
+## of the outcome's, the treatment among them, and the rows that are 'isIn' an estimate.
+## 'taken' are names that its fit reads.
+recordedModel <- function(rows, isRecorded, isIn, env, weights, taken) {
   kept <- rows$keptBy$rsp
   name <- freeName("recorded", c(names(rows$table), rows$taken))
   rows$table[[name]] <- replace(numeric(rows$n), kept, as.numeric(isRecorded))
@@ -463,7 +459,15 @@ fitRecorded <- function(
   if (!is.null(weights)) {
     weights <- weights$full / mean(weights$value)
   }
-  model <- modelOf(rows, "rsp", env, weights = weights, taken = all.vars(call))
+  modelOf(rows, "rsp", env, weights = weights, taken = taken)
+}
+
+## The probability that a response is recorded, under control, 'ctl', and under
+## treatment, 'trt', by 'model', that of recordedModel. The fit is of the kind that
+## 'method' names, "glm" or "bart", with the settings of 'call', read in 'env'. 'z' is
+## the treatment of every row, and one that is not 'isIn' has NA. Each is a value for each
+## row, or by BART, with 'byDraw', draws laid out as the outcome's.
+fitRecorded <- function(method, model, z, isIn, call, env, byDraw = TRUE) {
   if (method == "glm") {
     fit <- fitPropensityGLM(model, call, env)$fit
     own <- rbind(fitted(fit))
@@ -479,10 +483,9 @@ fitRecorded <- function(
     own <- fit$mu.hat.obs
     other <- fit$mu.hat.cf
   }
-  z <- rows$z$arm[kept[isIn]]
   p <- list(
-    ctl = bcfObsCfToTrtCtl(other, own, z),
-    trt = bcfObsCfToTrtCtl(own, other, z)
+    ctl = bcfObsCfToTrtCtl(other, own, z[isIn]),
+    trt = bcfObsCfToTrtCtl(own, other, z[isIn])
   )
   ## a row that is in no estimate has no place among those that are
   places <- match(seq_along(isIn), which(isIn))

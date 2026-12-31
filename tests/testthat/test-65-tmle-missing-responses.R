@@ -143,6 +143,16 @@ test_that("a weight of 0 in weights.rsp is a missing response, and one in weight
   expect_null(tmleFit(full)$p.recorded)
 })
 
+test_that("a chance of exactly 0 or 1 is one that tmle takes", {
+  skip_if_not_installed("tmle")
+  fit <- tmleFit(y, estimand = "att")
+  fit$p.recorded$ctl[3:4] <- 1
+  fit$p.recorded$trt[1:2] <- 0
+  ## a glm of tmle's warns of fitted probabilities that are 0 or 1
+  again <- suppressWarnings(refit(fit, n.threads = 1L))
+  expect_true(all(is.finite(again$est)))
+})
+
 test_that("tmle stops where it cannot say what a missing response changes", {
   getTMLEFunction <- bartCause:::getTMLEFunction
   expect_error(
@@ -160,6 +170,12 @@ test_that("tmle stops where it cannot say what a missing response changes", {
       tmleFit(y.trt),
       "cannot target the ate when no control row has a response",
       fixed = TRUE
+    )
+    ## the treatment model does not read x2, that of who has a response does
+    tmleData$x2[1:3] <- NA
+    expect_error(
+      tmleFit(y, args.trt = list(confounders = quote(x1))),
+      "needs a model of who has a response, .* 'x2' is missing in 3 rows; use"
     )
     tmleData$y.trt[tmleData$g == "a"] <- tmleData$full[tmleData$g == "a"]
     expect_error(

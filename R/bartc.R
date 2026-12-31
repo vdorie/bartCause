@@ -447,6 +447,18 @@ bartc <- function(
       c("sigdf", "sigquant")
     )
     settings.rec <- settings.rec[names(settings.rec) %not_in% notRead]
+    model.rec <- recordedModel(
+      rows,
+      isRecorded,
+      isIn,
+      env,
+      if (method.rec == "glm") popWeights,
+      all.vars(as.call(c(quote(c), settings.rec)))
+    )
+    if (method.rec == "glm") {
+      refuseMissingForGLM(model.trt)
+      refuseMissingForGLM(model.rec, ofRecorded = TRUE)
+    }
   }
 
   keepsTrees <- function(settings) {
@@ -536,12 +548,11 @@ bartc <- function(
     outcome$p.recorded <- withBartcCall(
       fitRecorded(
         method.rec,
-        rows,
-        isRecorded,
+        model.rec,
+        z,
         isIn,
         as.call(c(quote(bartc), settings.rec)),
         env,
-        if (method.rec == "glm") popWeights,
         byDraw = !is.null(samples.p.score)
       ),
       sysCall

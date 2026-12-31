@@ -694,7 +694,11 @@ getTMLEEstimates <- function(
         g1W = at(p.score)
       )
       if (!all(isRecorded)) {
-        own$pDelta1 <- cbind(at(p.recorded$ctl), at(p.recorded$trt))
+        ## tmle takes the log odds, which a draw of BART at 0 or 1 has none of
+        own$pDelta1 <- boundValues(
+          cbind(at(p.recorded$ctl), at(p.recorded$trt)),
+          c(0, 1) + c(1, -1) * .Machine$double.eps
+        )
       }
       own$seed <- seed
       own

@@ -64,8 +64,8 @@
   without their standard errors.
 
   A group with no treated observations for the ATT, or no control ones for the ATC, has \code{NA} for its
-  \code{sd} and interval; so does one with a single such observation where the variation between people
-  is part of them. A \code{"p.weight"} fit whose scores are given, or are posterior draws, averages over
+  \code{sd} and interval; so does a group with one such observation, when the \code{sd} includes how the
+  effect varies between people. A \code{"p.weight"} fit whose scores are given, or are posterior draws, averages over
   every observation of a group by its scores and has both.
 
   For a \code{family = "student"} fit, the noise variance is \eqn{\sigma^2 \nu / (\nu - 2)} in a draw of

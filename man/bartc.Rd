@@ -506,16 +506,18 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
           fits one more model for it, of the kind that \code{method.trt} names:
           a \code{"glm"}, with the population weights, or \code{"bart"}, whose
           draws are used one for each draw of the response model. For scores
-          that were given it is BART, whose draws are averaged where the scores
-          are one for each row. The model has the terms of the response model,
-          the treatment among them, and the settings of the treatment model, or,
-          for scores that were given, of the response model, but not
-          \code{split.probs} or \code{monotone}. Like the predictions of
+          that were given it is BART. The model has the terms of the response
+          model, the treatment among them, and the settings of the treatment
+          model, or of the response model where scores were given. Like the predictions of
           \code{"bart"}, this takes it that whether a response is missing
           depends only on the confounders and the treatment. The probabilities
           are passed to \pkg{tmle} as \code{pDelta1}. The built-in
           implementation cannot use them, so that \code{bartc} stops where a
           response is missing and \pkg{tmle} is not installed.
+
+          For \code{"att"} and \code{"atc"} with responses missing, \pkg{tmle}
+          does not make up for a poor response model as it does for
+          \code{"ate"}, so the estimate depends more on how well BART fits.
 
           A seeded fit gives the same numbers for any \code{n.threads}.
   }
@@ -887,8 +889,9 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   will be used to make predictions for the missing observations at both
   treatments. Missing observations are not used
   when calculating statistics for assessing common support, although they may
-  still be excluded on those grounds. Every response method averages over
-  them too; \code{method.rsp = "tmle"} fits one more model for this, of who
+  still be excluded on those grounds. The averages are over
+  them too, except that \code{method.rsp = "bcf"} refuses missing responses;
+  \code{method.rsp = "tmle"} fits one more model for this, of who
   has a response, and needs the \pkg{tmle} package.
 
   Semiparametric fits - a \code{parametric} equation, or \code{group.by} with
