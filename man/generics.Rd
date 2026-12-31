@@ -184,7 +184,8 @@ refit(object, newresp, \dots)
   \code{\link[dbarts]{bart}} fit does.
 
   \code{refit} exists to allow the same regressions to be used to calculate estimates under different
-  common support rules. To refit those models on a subset, see the examples in \code{\link{bartc}}.
+  common support rules. With the rule of the fit it gives the fit's own estimates. To refit those models
+  on a subset, see the examples in \code{\link{bartc}}.
   
   \code{predict} allows the fitted model to be used to make predictions on an out-of-sample set.
   It is for fits with \code{method.rsp} \code{"bart"} or \code{"bcf"}; of the others it gives the propensity

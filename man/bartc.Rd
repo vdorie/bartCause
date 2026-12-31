@@ -992,6 +992,8 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
                               made; only added when true}
   \item{\code{seed}}{a random seed for use when drawing from the posterior
                      predictive distribution}
+  \item{\code{seed.est}}{for \code{method.rsp = "tmle"}, the random seed that
+                         the estimates started from, which \code{refit} uses}
   \item{\code{weights}}{the population weights over the rows modeled, those with
                         a missing response included, or \code{NULL}}
   \item{\code{weights.rsp}}{the response model's weights over the same rows, or

@@ -1223,6 +1223,15 @@ refit.bartcFit <- function(
     )
   } else {
     draws <- bartcDraws(object, "mu")
+    ## from where the fit's own estimates started; a fit saved without that has the
+    ## one seed
+    seed <- object[["seed.est"]]
+    if (is.null(seed)) {
+      seed <- object$seed
+    }
+    oldSeed <- .GlobalEnv[[".Random.seed"]]
+    on.exit(restoreSeed(oldSeed))
+    .GlobalEnv$.Random.seed <- seed
     object$est <- estimatesByScore(
       object$method.rsp,
       object$fitPars,

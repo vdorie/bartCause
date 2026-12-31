@@ -486,8 +486,7 @@ estimatesByScore <- function(
   weights,
   weights.rsp,
   estimand,
-  group.by = NULL,
-  n.threads = 1L
+  group.by = NULL
 ) {
   if (method == "tmle" && isFALSE(pars$posteriorOfTMLE)) {
     averaged <- function(x) {
@@ -520,9 +519,6 @@ estimatesByScore <- function(
     }
   }
   estimateOn <- function(at) {
-    if (method == "tmle") {
-      pars$n.threads <- n.threads
-    }
     given <- list(
       y[at],
       trt[at],
@@ -563,7 +559,9 @@ estimatesByScore <- function(
 
 ## The effect by the response method 'method' from the fit 'of' an outcome, with
 ## the settings of 'call', read in 'env', and what they were, as 'fitPars', by the
-## groups 'group.by' where the call asks for these
+## groups 'group.by' where the call asks for these. 'seed.est' is where R's random
+## numbers stood before tmle::tmle, which can draw from them: with it and the count
+## of threads, one of the settings, refit() gives the same estimates.
 adjustedEstimates <- function(
   method,
   of,
@@ -582,11 +580,20 @@ adjustedEstimates <- function(
     yBounds = setting("yBounds", c(.005, .995)),
     p.scoreBounds = setting("p.scoreBounds", c(0.025, 0.975))
   )
-  posterior <- FALSE
+  seed.est <- NULL
   if (method == "tmle") {
     pars$depsilon <- setting("depsilon", 0.001)
     pars$maxIter <- round(setting("maxIter", max(1000, 2 / pars$depsilon)), 0)
-    posterior <- pars$posteriorOfTMLE <- setting("posteriorOfTMLE", TRUE)
+    pars$posteriorOfTMLE <- setting("posteriorOfTMLE", TRUE)
+    pars$n.threads <- if (pars$posteriorOfTMLE) {
+      setting("n.threads", dbarts::guessNumCores())
+    } else {
+      1L
+    }
+    if (!exists(".Random.seed", .GlobalEnv)) {
+      runif(1L)
+    }
+    seed.est <- .GlobalEnv$.Random.seed
     if (setting("verbose", verbose)) {
       cat("calculating TMLE adjustment\n")
     }
@@ -607,14 +614,9 @@ adjustedEstimates <- function(
     weights,
     weights.rsp,
     estimand,
-    group.by,
-    n.threads = if (posterior) {
-      setting("n.threads", dbarts::guessNumCores())
-    } else {
-      1L
-    }
+    group.by
   )
-  list(est = est, fitPars = pars)
+  list(est = est, fitPars = pars, seed.est = seed.est)
 }
 
 getTMLEEstimates <- function(
@@ -629,7 +631,7 @@ getTMLEEstimates <- function(
   p.scoreBounds,
   depsilon,
   maxIter,
-  n.threads
+  n.threads = 1L
 ) {
   ## equal weights are no weights, however large: tmle normalizes them to sum to
   ## the number of rows, which for a constant other than one is off by rounding

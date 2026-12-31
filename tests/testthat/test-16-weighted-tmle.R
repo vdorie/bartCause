@@ -200,6 +200,31 @@ test_that("tmle workers are handed the weights", {
   }
 })
 
+test_that("refit gives the estimates of the fit where tmle draws random numbers", {
+  ## tmle::tmle can fit the treatment mechanism again by cross-validation
+  drawingTMLE <- function(Y, ...) {
+    est <- list(psi = stats::rnorm(1L), var.psi = 1)
+    list(estimates = list(ATE = est, ATT = est, ATC = est))
+  }
+  environment(drawingTMLE) <- baseenv()
+  threads <- c(1L, if (identical(Sys.getenv("NOT_CRAN"), "true")) 2L)
+  for (n.threads in threads) {
+    for (post in c(TRUE, FALSE)) {
+      fit <- fitStub(drawingTMLE, n.threads = n.threads, post = post)
+      label <- paste(n.threads, post)
+      set.seed(1)
+      session <- .GlobalEnv$.Random.seed
+      expect_identical(refit(fit)$est, fit$est, label = label)
+      expect_identical(.GlobalEnv$.Random.seed, session, label = label)
+      ## one saved without where its estimates started does not follow the session
+      fit$seed.est <- fit$fitPars$n.threads <- NULL
+      first <- refit(fit)$est
+      set.seed(2)
+      expect_identical(refit(fit)$est, first, label = label)
+    }
+  }
+})
+
 test_that("tmle is called without obsWeights when there are no weights", {
   all <- seq_len(n)
   for (post in c(TRUE, FALSE)) {

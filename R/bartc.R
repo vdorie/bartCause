@@ -490,7 +490,7 @@ bartc <- function(
     sysCall
   )
   if (readsScores) {
-    outcome[c("est", "fitPars")] <- adjustedEstimates(
+    outcome[c("est", "fitPars", "seed.est")] <- adjustedEstimates(
       method.rsp,
       outcome,
       responseCall,
@@ -584,6 +584,7 @@ bartc <- function(
     group.by = groups,
     use.ranef = if (isFALSE(rows$groupOf$rsp$isFixed)) TRUE,
     group.effects = if (group.effects && !is.null(groups)) group.effects,
+    seed.est = outcome$seed.est,
     ## a counted Student t fit has a marker for its tables (studentTablesOf)
     studentMarker = if (
       responseIsStudent(result) && responseFitWeightsAreCounts(result)
