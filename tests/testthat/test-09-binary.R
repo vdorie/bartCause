@@ -149,7 +149,11 @@ test_that("a binary response other than 0 or 1 is refused, at weight 0 too", {
   }
   refusal <- "must be 0 or 1 in every row, also where the weight is 0"
 
-  methods <- c("bart", "p.weight", "tmle")
+  methods <- c(
+    "bart",
+    "p.weight",
+    if (requireNamespace("tmle", quietly = TRUE)) "tmle"
+  )
   for (method in methods) {
     expect_error(
       fit(method.rsp = method, args.rsp = list(family = "probit")),

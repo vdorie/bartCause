@@ -459,23 +459,26 @@ test_that("sigdf and sigquant are named as unused where stan4bart fits the respo
 })
 
 test_that("arguments for the response method are not reported by the propensity fit", {
-  expect_warning(
-    bartc(
-      y,
-      z,
-      x,
-      method.rsp = "tmle",
-      method.trt = "bart",
-      maxIter = 2L,
-      n.chains = 1L,
-      n.threads = 1L,
-      n.burn = 3L,
-      n.samples = 6L,
-      n.trees = 10L,
-      verbose = FALSE
-    ),
-    NA
-  )
+  ## without tmle a warning says so
+  if (requireNamespace("tmle", quietly = TRUE)) {
+    expect_warning(
+      bartc(
+        y,
+        z,
+        x,
+        method.rsp = "tmle",
+        method.trt = "bart",
+        maxIter = 2L,
+        n.chains = 1L,
+        n.threads = 1L,
+        n.burn = 3L,
+        n.samples = 6L,
+        n.trees = 10L,
+        verbose = FALSE
+      ),
+      NA
+    )
+  }
   expect_warning(
     bartc(
       y,
