@@ -123,7 +123,10 @@ refit(object, newresp, \dots)
     with the new rows in the columns of that model, named as \code{\link[stats]{lm}} names them: a term
     \code{log(x)} is one column. For the outcome's model at both treatments it is called once at each, with the
     same random numbers. The predictions are made from the values it returns, and a row that it leaves out of one
-    model is left out of the result. If it fills in the treatment, a warning says for how many rows.
+    model is left out of the result. Where a treatment that the type needs is missing, it is called once before
+    these, with the treatment and the columns of \code{newdata} that the models use, \code{x} and not
+    \code{log(x)}; if it fills in the treatment, a warning says for how many rows. It should keep the row names
+    where it leaves out or moves rows, as the results are in the order of \code{newdata}.
   }
   \item{commonSup.rule, commonSup.cut}{As in \code{\link{bartc}}.}
   \item{\dots}{

@@ -387,6 +387,36 @@ test_that("a caller's own na.action can leave out any row, and see terms", {
   }
 })
 
+test_that("a function that makes the frame again has its rows taken as given", {
+  remade <- function(object, ...) {
+    as.data.frame(lapply(actionFill(object), identity), check.names = FALSE)
+  }
+  calls <- alist(
+    bartc(y, z, x1 + x2),
+    bartc(y, z, x1 + x2, method.trt = "glm"),
+    bartc(y, z, x1 + x2, method.rsp = "bcf")
+  )
+  for (call in calls) {
+    fit <- actionFit(call)
+    for (type in c("mu", "icate")) {
+      expect_equal(
+        predict(fit, actionNew, type = type, na.action = remade),
+        predict(fit, actionFill(actionNew), type = type)
+      )
+    }
+    ## but not where it has moved them too
+    expect_error(
+      predict(fit, actionNew, na.action = function(x) remade(x[5:1, ])),
+      "cannot tell which rows 'na.action' returned"
+    )
+  }
+  fit <- actionFit(quote(bcf(y ~ x1 + x2, treatment = z)))
+  expect_equal(
+    predict(fit, actionNew, na.action = remade),
+    predict(fit, actionFill(actionNew))
+  )
+})
+
 test_that("both treatments of a row have the values of one random fill", {
   fit <- actionFit(quote(bartc(y, z, x1 + x2, method.trt = "none")))
   seen <- list()

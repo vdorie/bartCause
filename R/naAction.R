@@ -63,7 +63,7 @@ naActionInPlace <- function(action, n) {
       row.names(rows) <- row.names(object)[seq_len(n)]
       attr(rows, "terms") <- attr(object, "terms")
       taken <- dbartsInternal("callNaAction")(action, rows, function() NULL)
-      at <- dbartsInternal("knownRows")(if (is.null(taken$at)) NA else taken$at)
+      at <- dbartsInternal("rowsReturned")(taken)
       left <<- union(left, setdiff(seq_len(n), at))
       if (inherits(attr(taken$frame, "na.action"), "exclude")) {
         keepsPlaces <<- TRUE

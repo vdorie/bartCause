@@ -821,7 +821,7 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   numbered again with whole numbers, they
   are taken to be the ones that the function's record leaves, as \code{na.omit}
   makes one, or all of them if none is gone, in order. That needs every value that
-  was there to be unchanged; otherwise the call stops.
+  was not missing to be unchanged; otherwise the call stops.
 
   The data frame has a column for each variable the analysis uses: the
   response, the treatment, the confounders, the variables of the
