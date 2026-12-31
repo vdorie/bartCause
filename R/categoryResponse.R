@@ -168,31 +168,6 @@ responseLabel <- function(response) {
   paste0(deparse(response), collapse = "")
 }
 
-## The refusal of a response of two character values, written from them: a
-## character vector does not say which value is the success, and its sort
-## order, which depends on the locale, would decide. The values are listed in
-## code point order, so the message is the same in every locale.
-characterResponseMessage <- function(values, name) {
-  values <- sort(values, method = "radix")
-  code <- function(x) paste0(deparse(x), collapse = "")
-  paste0(
-    "the response must be binary, and a character response does not say which value is the success: ",
-    "write factor(",
-    name,
-    ", levels = ",
-    code(rev(values)),
-    ") if ",
-    code(values[1L]),
-    " is the success, or factor(",
-    name,
-    ", levels = ",
-    code(values),
-    ") if ",
-    code(values[2L]),
-    " is, or 0/1"
-  )
-}
-
 ## The refusal of a response of three or more categories, with the comparison
 ## that makes it binary, or of the multinomial family at fewer.
 categoryResponseMessage <- function(categories, ordered, name) {
@@ -287,7 +262,10 @@ withCategoriesCoded <- function(rows, given, env, isStan4bart) {
   }
   ## the success of a character response of two values is not stated by it
   if (is.character(y) && length(categories) == 2L) {
-    stop(characterResponseMessage(categories, name), call. = FALSE)
+    stop(
+      dbartsInternal("characterResponseMessage")(categories, name),
+      call. = FALSE
+    )
   }
   ## dbarts fits a factor or character response of three or more categories
   ## as one of them, ordinal where it is ordered

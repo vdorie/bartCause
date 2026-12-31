@@ -71,13 +71,14 @@ rowWeights <- function(rows, argument) {
   list(value = value, full = full, rows = kept)
 }
 
-## Whether the response of 'data', a dbartsData, is 0 or 1 where its weights are not 0
-dataAreZeroOne <- function(data) {
-  y <- data@y
-  if (length(data@weights) > 0L) {
-    y <- y[data@weights > 0]
+## Whether the response 'y' is 0 or 1 in the rows that 'weights' do not leave out
+zeroOneValues <- function(y, weights) {
+  if (length(weights) > 0L) {
+    y <- y[weights > 0]
   }
-  all(y %in% c(0, 1))
+  is.logical(y) ||
+    is.factor(y) && nlevels(y) == 2L ||
+    is.numeric(y) && all(y[!is.na(y)] %in% c(0, 1))
 }
 
 ## Stops for a response 'y' of a binary fit that has another value, also in a row
@@ -474,27 +475,13 @@ checkFixedGroups <- function(fit, column, groups) {
   if (length(unseen) == 0L) {
     return(invisible(NULL))
   }
-  several <- length(unseen) > 1L
-  shown <- paste0("'", utils::head(unseen, 5L), "'")
-  shown <- if (length(unseen) > 5L) {
-    paste0(toString(shown), " and ", length(unseen) - 5L, " more")
-  } else if (several) {
-    paste(toString(utils::head(shown, -1L)), "and", utils::tail(shown, 1L))
-  } else {
-    shown
-  }
   stop(
-    "test data factor '",
-    column,
-    "' has ",
-    if (several) "levels" else "a level",
-    " not present in the training data: ",
-    shown,
-    ". Recode ",
-    if (several) "them to training levels" else "it to a training level",
-    " or drop the rows that take ",
-    if (several) "them" else "it",
-    ".",
+    dbartsInternal("unseenLevelsMessage")(
+      column,
+      unseen,
+      "newdata",
+      declare = FALSE
+    ),
     call. = FALSE
   )
 }
@@ -621,8 +608,7 @@ missingCountsText <- function(counts) {
 stopIfParametricMissing <- function(rows) {
   counts <- integer()
   count <- function(value, label) {
-    isMissing <- if (isOpaque(value)) whereMissing(value) else value
-    missing <- sum(rowSums(is.na(as.matrix(isMissing)))[rows$kept] > 0)
+    missing <- sum(rowsMissing(value)[rows$kept])
     if (missing > 0L) {
       counts[label] <<- missing
     }

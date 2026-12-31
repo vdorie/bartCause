@@ -392,9 +392,7 @@ refuseRowsLeft <- function(columns, labels, z, after, treatment) {
   if (length(after) > 0L && !oneGroup) {
     return(invisible(NULL))
   }
-  isMissing <- lapply(columns, function(column) {
-    rowSums(is.na(as.matrix(column))) > 0
-  })
+  isMissing <- lapply(columns, rowsMissing)
   missing <- vapply(
     split(isMissing, factor(labels, unique(labels))),
     function(columns) sum(Reduce(`|`, columns)),
@@ -610,13 +608,20 @@ variablesShown <- function(rows, isWhole) {
   shown
 }
 
+## TRUE for each row of 'value', a variable, that misses a value
+rowsMissing <- function(value) {
+  if (isOpaque(value)) {
+    value <- whereMissing(value)
+  }
+  rowSums(is.na(as.matrix(value))) > 0
+}
+
 ## Stops for a missing value on the rows kept in what the models of 'rows' read,
 ## as na.fail does
 refuseAnyMissing <- function(rows) {
   counts <- integer()
   for (of in variablesShown(rows, TRUE)) {
-    missing <- if (isOpaque(of$value)) whereMissing(of$value) else of$value
-    count <- sum(rowSums(is.na(as.matrix(missing)))[rows$kept] > 0)
+    count <- sum(rowsMissing(of$value)[rows$kept])
     label <- of$label
     if (count > 0L) counts[label] <- count
   }

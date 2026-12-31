@@ -86,20 +86,6 @@ asBCFSigmaMatrix <- function(x, n.chains) {
   if (is.null(dim(x))) matrix(x, nrow = n.chains) else t(x)
 }
 
-## mu under a fixed treatment condition: the observed surface where the
-## condition matches the observed treatment and the counterfactual where it does
-## not. The array form of the same helper extract.bartcFit builds locally.
-bcfObsCfToTrtCtl <- function(obs, cf, trt) {
-  if (length(dim(obs)) > 2L) {
-    aperm(
-      aperm(obs, c(3L, 1L, 2L)) * trt + aperm(cf, c(3L, 1L, 2L)) * (1 - trt),
-      c(2L, 3L, 1L)
-    )
-  } else {
-    t(t(obs) * trt + t(cf) * (1 - trt))
-  }
-}
-
 ## bcf sets its forests' prior size with sd.control and sd.moderate and has no
 ## k; one written reaches nothing, so it is refused by name, from the call
 ## as matched, which reads no value
@@ -293,7 +279,7 @@ fitBCF <- function(
   ## (probit 1, logistic pi / sqrt(3), the latent's standard deviation), and NA
   ## otherwise; read from the family handed over where there is one and
   ## otherwise from the rule that names it below: a 0/1 response is probit
-  isZeroOne <- dataAreZeroOne(responseData)
+  isZeroOne <- zeroOneValues(responseData@y, responseData@weights)
   if (isZeroOne && is.null(extraArgs[["family"]])) {
     refuseOtherThanZeroOne(responseData@y)
   }
@@ -932,11 +918,11 @@ extractBartBCF <-
         type,
         mu.obs = mu.hat.obs,
         mu.cf = mu.hat.cf,
-        mu.1 = bcfObsCfToTrtCtl(mu.hat.obs, mu.hat.cf, trt),
-        mu.0 = bcfObsCfToTrtCtl(mu.hat.obs, mu.hat.cf, 1 - trt),
+        mu.1 = obsCfToTrtCtl(mu.hat.obs, mu.hat.cf, trt),
+        mu.0 = obsCfToTrtCtl(mu.hat.obs, mu.hat.cf, 1 - trt),
         ## E(Y | x, treated) less E(Y | x, not treated), for every outcome
-        icate = bcfObsCfToTrtCtl(mu.hat.obs, mu.hat.cf, trt) -
-          bcfObsCfToTrtCtl(mu.hat.obs, mu.hat.cf, 1 - trt),
+        icate = obsCfToTrtCtl(mu.hat.obs, mu.hat.cf, trt) -
+          obsCfToTrtCtl(mu.hat.obs, mu.hat.cf, 1 - trt),
         mu = forests$mu,
         tau = forests$tau,
         glue = glue,

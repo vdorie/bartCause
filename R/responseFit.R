@@ -226,7 +226,7 @@ fitOutcomeBART <- function(model, call, env) {
   given <- withBartSettings(
     bartCall,
     call,
-    binary = dataAreZeroOne(responseData),
+    binary = zeroOneValues(responseData@y, responseData@weights),
     leftOut = c("test", "factors")
   )
   notUsed <- given$notUsed
@@ -589,10 +589,7 @@ adjustedEstimates <- function(
     pars$maxIter <- round(setting("maxIter", max(1000, 2 / pars$depsilon)), 0)
     pars$posteriorOfTMLE <- setting("posteriorOfTMLE", TRUE)
     n.threads <- setting("n.threads", dbarts::guessNumCores())
-    if (!exists(".Random.seed", .GlobalEnv)) {
-      runif(1L)
-    }
-    seed.est <- .GlobalEnv$.Random.seed
+    seed.est <- seedInUse()
     if (setting("verbose", verbose)) {
       cat("calculating TMLE adjustment\n")
     }
@@ -607,8 +604,8 @@ adjustedEstimates <- function(
     ## the estimates, the treatment and the scores run over every row
     responseOnRows(of$fit, of$data, of$missingRows),
     of$trt,
-    mu.0 = bcfObsCfToTrtCtl(of$mu.hat.cf, of$mu.hat.obs, of$trt),
-    mu.1 = bcfObsCfToTrtCtl(of$mu.hat.obs, of$mu.hat.cf, of$trt),
+    mu.0 = obsCfToTrtCtl(of$mu.hat.cf, of$mu.hat.obs, of$trt),
+    mu.1 = obsCfToTrtCtl(of$mu.hat.obs, of$mu.hat.cf, of$trt),
     p.score,
     rows = of$commonSup.sub,
     weights,

@@ -352,14 +352,6 @@ warnOfHeldTerms <- function(rows, models) {
   reads <- vapply(held, `[[`, NA, "reads")
   dbartsInternal("warnHeld")(unname(texts[!reads]))
   for (text in unique(texts[reads])) {
-    warning(
-      "predict() will not work for new rows: '",
-      text,
-      "' depends on the training rows; to predict, add ",
-      partToAdd(rows$treatment),
-      " and fit again",
-      call. = FALSE,
-      immediate. = TRUE
-    )
+    dbartsInternal("warnHeld")(text, partToAdd(rows$treatment))
   }
 }

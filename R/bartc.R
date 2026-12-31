@@ -687,10 +687,7 @@ bartc <- function(
   } else {
     1L
   }
-  if (!exists(".Random.seed", .GlobalEnv)) {
-    runif(1L)
-  }
-  result$seed <- .GlobalEnv$.Random.seed
+  result$seed <- seedInUse()
 
   class(result) <- "bartcFit"
   result
@@ -800,14 +797,7 @@ refuseResponseWeights <- function(
 
 ## Whether the response of 'rows' is 0 or 1 where the fit with 'weights' reads it
 responseIsZeroOne <- function(rows, weights = NULL) {
-  y <- rows$table[[rows$response]][rows$keptBy$rsp]
-  if (!is.null(weights)) {
-    y <- y[weights$value > 0]
-  }
-  if (is.logical(y) || is.factor(y) && nlevels(y) == 2L) {
-    return(TRUE)
-  }
-  is.numeric(y) && all(y[!is.na(y)] %in% c(0, 1))
+  zeroOneValues(rows$table[[rows$response]][rows$keptBy$rsp], weights$value)
 }
 
 ## What the response fit's outcome is, read from its family: "binary" (probit
@@ -933,9 +923,7 @@ refuseRowsOutOfResponseFit <- function(rspWeights, popWeights, hurdle = FALSE) {
   }
   bad <- rspWeights$rows[outOfFit]
   stop(
-    if (length(bad) > 1L) "rows " else "row ",
-    paste0(head(bad, 5L), collapse = ", "),
-    if (length(bad) > 5L) paste0(" and ", length(bad) - 5L, " more") else "",
+    listRows(bad),
     if (length(bad) > 1L) " have" else " has",
     " weights.rsp 0 but a positive population weight: a row out of the response fit has no ",
     if (hurdle) "predicted outcomes" else "noise scale for its counterfactual",

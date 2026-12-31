@@ -5,6 +5,27 @@
 ## are the one place they are read out, for bartc() when it fits and for the
 ## reader of a fit that does not hold them.
 
+## The surface under one treatment, from the observed and the other one: 'obs'
+## where 'trt' is 1, the treatment a row got, and 'cf' where it is 0. Either is
+## draws by rows, with or without a margin of chains; 'obs' may be one value a
+## row.
+obsCfToTrtCtl <- function(obs, cf, trt) {
+  if (is.null(dim(obs))) {
+    if (length(dim(cf)) > 2L) {
+      aperm(obs * trt + aperm(cf, c(3L, 1L, 2L)) * (1 - trt), c(2L, 3L, 1L))
+    } else {
+      t(obs * trt + t(cf) * (1 - trt))
+    }
+  } else if (length(dim(obs)) > 2L) {
+    aperm(
+      aperm(obs, c(3L, 1L, 2L)) * trt + aperm(cf, c(3L, 1L, 2L)) * (1 - trt),
+      c(2L, 3L, 1L)
+    )
+  } else {
+    t(t(obs) * trt + t(cf) * (1 - trt))
+  }
+}
+
 ## The draws of a dbarts response fit, as bartc lays them out: chains by
 ## samples by observations, or samples by observations when combined. Rows with
 ## a missing response were left out of the training data and ride the test

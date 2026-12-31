@@ -484,8 +484,8 @@ fitRecorded <- function(method, model, z, isIn, call, env, byDraw = TRUE) {
     other <- fit$mu.hat.cf
   }
   p <- list(
-    ctl = bcfObsCfToTrtCtl(other, own, z[isIn]),
-    trt = bcfObsCfToTrtCtl(own, other, z[isIn])
+    ctl = obsCfToTrtCtl(other, own, z[isIn]),
+    trt = obsCfToTrtCtl(own, other, z[isIn])
   )
   ## a row that is in no estimate has no place among those that are
   places <- match(seq_along(isIn), which(isIn))

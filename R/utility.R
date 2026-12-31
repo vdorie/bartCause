@@ -219,31 +219,22 @@ isListCall <- function(expr) {
   is.call(expr) && identical(expr[[1L]], quote(list))
 }
 
-## The state of R's random numbers, for restoreSeed(): the seed, or where a session
-## has none yet the kinds of generator, which R keeps apart from it
-currentSeed <- function() {
-  seed <- .GlobalEnv[[".Random.seed"]]
-  if (is.null(seed)) RNGkind() else seed
-}
+## The state of R's random numbers, as the function that restoreSeed() calls to
+## put it back; dbarts', which keeps a session's lack of a seed, and the kinds of
+## generator then
+currentSeed <- function() dbartsInternal("protectRandomSeed")()
 
-## Sets the state of R's random numbers to 'seed', a value of currentSeed()
-restoreSeed <- function(seed) {
-  if (is.character(seed)) {
-    ## setting a kind makes a seed; the kind "Rounding" warns
-    suppressWarnings({
-      RNGkind(seed[1L], seed[2L], seed[3L])
-      rm(list = ".Random.seed", envir = .GlobalEnv)
-    })
-  } else {
-    .GlobalEnv[[".Random.seed"]] <- seed
-  }
-}
+restoreSeed <- function(seed) seed()
 
 ## Evaluates 'expr' with R's random numbers left as they were
-withSeedKept <- function(expr) {
-  seed <- currentSeed()
-  on.exit(restoreSeed(seed))
-  expr
+withSeedKept <- function(expr) dbartsInternal("withPreservedSeed")(expr)
+
+## R's seed, after one draw in a session that has none yet
+seedInUse <- function() {
+  if (!exists(".Random.seed", .GlobalEnv)) {
+    runif(1L)
+  }
+  .GlobalEnv$.Random.seed
 }
 
 ## 'expr' with what it draws governed by 'seed', where that is not NULL, and the
