@@ -687,6 +687,7 @@ getTMLEEstimates <- function(
       shared$Delta <- as.numeric(isRecorded)
     }
 
+    p.score <- boundValues(p.score, p.scoreBounds)
     ofDraw <- function(i, seed = NULL) {
       at <- function(x) if (is.null(dim(x))) x else x[, i]
       own <- list(
@@ -707,7 +708,6 @@ getTMLEEstimates <- function(
       return(runTMLE(ofDraw(1L), tmle, shared, estimand))
     }
 
-    p.score <- boundValues(p.score, p.scoreBounds)
     n.draws <- ncol(mu.hat.0)
     seeds <- sample.int(.Machine$integer.max, n.draws)
     n.threads <- min(n.threads, n.draws)

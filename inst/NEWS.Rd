@@ -746,6 +746,10 @@
             both.
       \item \code{refit} of an \code{"att"} or \code{"atc"} fit failed with a
             subscript error.
+      \item With \code{method.rsp = "tmle"} and \code{posteriorOfTMLE = FALSE},
+            the propensity scores were not kept within \code{p.scoreBounds}, as
+            they are for the posterior draws. Estimates change where a score is
+            outside of the bounds, which by default are 0.025 and 0.975.
       \item With \code{seed}, a \code{method.rsp = "tmle"} fit gives the same
             numbers for any \code{n.threads}. With more than one thread,
             \code{"att"} and \code{"atc"} could differ from one run to the

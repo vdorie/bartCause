@@ -1634,6 +1634,8 @@ test_that("the ATE that tmle gives is the same whether or not it also evaluates 
 })
 
 test_that("refit keeps the posterior of a tmle fit, and says nothing of mu", {
+  ## the stand-in for the package says that it is one
+  skip_if_not_installed("tmle")
   set.seed(16)
   d <- data.frame(x = rnorm(40L), z = rep_len(c(0, 1, 1, 0), 40L))
   d$y <- d$x + d$z + rnorm(40L)
@@ -1654,5 +1656,36 @@ test_that("refit keeps the posterior of a tmle fit, and says nothing of mu", {
     )
     expect_silent(again <- refit(fit, commonSup.rule = "none", n.threads = 1L))
     expect_equal(again$est, fit$est)
+  }
+})
+
+test_that("tmle has scores within p.scoreBounds, by the draw and on average", {
+  rangeTMLE <- function(g1W, ...) {
+    est <- list(psi = min(g1W), var.psi = max(g1W)^2)
+    list(estimates = list(ATE = est, ATT = est, ATC = est))
+  }
+  environment(rangeTMLE) <- baseenv()
+  local_mocked_bindings(
+    getTMLEFunction = function(...) rangeTMLE,
+    .package = "bartCause"
+  )
+  for (post in c(TRUE, FALSE)) {
+    fit <- suppressMessages(bartc(
+      y,
+      z,
+      x1,
+      data = wdata,
+      method.trt = seq(0.001, 0.999, length.out = n),
+      method.rsp = "tmle",
+      posteriorOfTMLE = post,
+      n.samples = 2L,
+      n.burn = 3L,
+      n.trees = 7L,
+      n.chains = 1L,
+      n.threads = 1L,
+      verbose = FALSE
+    ))
+    est <- if (post) fit$est[1L, ] else fit$est
+    expect_equal(unname(est), c(0.025, 0.975), label = post)
   }
 })
