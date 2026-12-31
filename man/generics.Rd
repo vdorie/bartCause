@@ -141,7 +141,10 @@ refit(object, newresp, \dots)
   \itemize{
     \item \code{"pate", "sate", "cate"} - various target quantities, weighted by the population weights
                                        when \code{\link{bartc}} was given them; see
-                                       \code{\link[=summary.bartcFit]{summary}}
+                                       \code{\link[=summary.bartcFit]{summary}}. For response method
+                                       \code{"p.weight"}, \code{extract} gives draws of \code{"pate"}
+                                       with the people weighted at random, the same ones at every call;
+                                       those without are in the \code{est} item of the fit
     \item \code{"mu"} - predict only: expected value; requires user-supplied treatment variable in
                         \code{newdata}
     \item \code{"y"} - predict only: sample of the response; requires user-supplied treatment variable in

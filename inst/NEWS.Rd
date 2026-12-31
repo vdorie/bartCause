@@ -712,26 +712,22 @@
             which came from the built-in estimator, were not converted back to
             the scale of the response, and \code{weights} together with
             \code{posteriorOfTMLE = FALSE} failed with an error.
-      \item The standard errors of \code{"p.weight"} fits, and of the
-            built-in \code{"tmle"} estimator used when \pkg{tmle} is not
-            installed, were on a 0 to 1 scale and are now in the units of the
-            response, as the estimates are. Those for \code{"ate"} were also
-            far too small. In a simulation where the \code{"p.weight"} estimate
-            had a standard deviation of .13 from one data set to the next,
-            1.0-10 gave a standard error of .005 and it is now .13; the
-            \code{sd} and the intervals from \code{summary} are wider by 40 to
-            45 percent. With \code{weights}, the variation of the effect
-            between rows is now weighted in the standard error too.
+      \item \code{summary} of a \code{"p.weight"} fit gave little more than
+            the spread of the posterior draws, as the standard errors it adds
+            were on a 0 to 1 scale. The \code{sd} and the intervals now also
+            hold how the effect varies between people, in the units of the
+            response, and are wider where it does. The draws of the
+            \code{"pate"} from \code{extract} hold this too.
+      \item \code{summary} with \code{pate.style = "var.exp"} gave an
+            \code{sd} near that of the effects of single people, far too
+            large: it did not divide their variance by their number.
       \item The built-in \code{method.rsp = "tmle"} estimator, used when
             \pkg{tmle} is not installed and there are no \code{weights},
-            failed with \code{posteriorOfTMLE = FALSE}. Its \code{"ate"}
-            and \code{"atc"} estimates change, as the steps after the first
-            went the wrong way.
-      \item The \code{"p.weight"} standard error of an \code{"att"} or
-            \code{"atc"} fit divides each draw by the sum of its scores, as the
-            estimate does, with and without \code{weights}. With \code{weights}
-            and several draws it summed over every draw and was too small by
-            the number of draws.
+            gave standard errors on a 0 to 1 scale, and far too small for
+            \code{"ate"}. It failed with \code{posteriorOfTMLE = FALSE}, and
+            could fail for a binary response. Its \code{"ate"} and
+            \code{"atc"} estimates change, as the steps after the first went
+            the wrong way.
       \item \code{weights} are now taken for the rows of \code{subset} in
             \code{"p.weight"} and \code{"tmle"} response fits, where those of
             the first rows of the data were used, and with missing responses

@@ -30,7 +30,8 @@
   }
   \item{pate.style}{
     For target \code{"pate"}, calculate uncertainty by using \code{"ppd"} - the posterior
-    predictive distribution or \code{"var.exp"} a variance expansion formula.
+    predictive distribution or \code{"var.exp"} a variance expansion formula, which adds how the effect
+    varies between people, over their number, to the variance of the posterior draws.
   }
   \item{\dots}{ 
     Not used at moment, but present to match \code{summary} generic signature.
@@ -47,6 +48,15 @@
   value, in order to provide consistent results \code{summary} only uses those simulations to derive
   credible intervals. Thus the estimates for CATE, SATE, and PATE all should be reported as the same
   but with increasing degrees of uncertainty.
+
+  What the \code{sd} of the PATE holds depends on the response method. For \code{"bart"} and
+  \code{"bcf"} it is the spread of the posterior draws and the noise of new outcomes, but not how the
+  effect varies between the people of the population. For \code{"p.weight"} it is the spread of the
+  posterior draws and how much the average effect varies from one sample of people to the next, but not
+  the noise of new outcomes. The draws of its PATE, which \code{extract} returns and which the
+  \code{"quant"} and \code{"hpd"} intervals use, weight the people at random, so that each draw is of
+  a new sample of them. For \code{"tmle"} it is the spread of the draws and the standard error that
+  \code{"tmle"} gives each of them.
 
   For a \code{family = "student"} fit, the noise variance is \eqn{\sigma^2 \nu / (\nu - 2)} in a draw of
   \eqn{\nu} degrees of freedom. At \eqn{\nu \le 2}{nu <= 2} it is infinite, and so are the SATE and PATE
