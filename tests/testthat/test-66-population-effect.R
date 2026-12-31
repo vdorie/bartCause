@@ -117,6 +117,48 @@ test_that("a row of a count is as many people, as its rows written out are", {
     summary(counted)$estimates$sd,
     sqrt(var(rowMeans(icate)) + mean(apply(icate, 1L, var)) / ncol(icate))
   )
+  ## by "p.weight" too, in the sd and the draws
+  for (estimand in c("ate", "att")) {
+    adjusted <- popFit(
+      weights = count,
+      weights.rsp = count,
+      weights.type = "frequency",
+      method.rsp = "p.weight",
+      estimand = estimand
+    )
+    byHand <- function(at, ...) {
+      mu <- function(type) {
+        suppressWarnings(t(extract(adjusted, type, sample = "all")))[at, ]
+      }
+      bartCause:::getPWeightEstimates(
+        popData$y[at],
+        popData$z[at],
+        estimand = estimand,
+        mu.hat.0 = mu("mu.0"),
+        mu.hat.1 = mu("mu.1"),
+        p.score = adjusted$p.score[at],
+        yBounds = c(0.005, 0.995),
+        p.scoreBounds = c(0.025, 0.975),
+        scoresEstimated = TRUE,
+        ...
+      )
+    }
+    written <- byHand(rep(seq_len(n), count), weights = NULL)
+    expect_equal(
+      summary(adjusted)$estimates$sd,
+      sqrt(var(written[, "est"]) + mean(written[, "se"]^2))
+    )
+    before <- .GlobalEnv[[".Random.seed"]]
+    assign(".Random.seed", adjusted$seed, envir = globalenv())
+    drawn <- byHand(
+      seq_len(n),
+      weights = count,
+      resampled = TRUE,
+      people = count
+    )
+    assign(".Random.seed", before, envir = globalenv())
+    expect_equal(extract(adjusted, "pate"), unname(drawn[, "est"]))
+  }
   ## precisions count nobody
   precise <- popFit(weights.rsp = count)
   icate <- extract(precise, "icate")

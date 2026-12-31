@@ -332,6 +332,7 @@ boundValues <- function(x, bounds) {
 ##
 ## With 'resampled', the estimate of each draw is that of a sample of the population
 ## drawn anew: the rows have random weights, exponential ones times 'weights'.
+## 'people' has how many people each row stands for (see peopleOfRows).
 getPWeightEstimates <- function(
   y,
   z,
@@ -343,7 +344,8 @@ getPWeightEstimates <- function(
   yBounds,
   p.scoreBounds,
   scoresEstimated = FALSE,
-  resampled = FALSE
+  resampled = FALSE,
+  people = 1
 ) {
   if (!is.null(weights)) {
     weights <- rep_len(weights, length(y))
@@ -381,10 +383,10 @@ getPWeightEstimates <- function(
     sampled <- sampled * weights
   }
 
-  se <- sqrt(averageVariance(icate, sampled))
+  se <- sqrt(averageVariance(icate, sampled, people))
   if (resampled) {
     psi <- psi +
-      averageOfNewSample(icate, sampled) -
+      averageOfNewSample(icate, sampled, people) -
       colSums(sampled * icate) / colSums(sampled)
   }
 
@@ -445,7 +447,8 @@ scoresAsDraws <- function(p.score, mu) {
 ## population weight 0 is in no estimate, and the response of one that 'weights.rsp',
 ## the response fit's own weights, left out of that fit is read as missing.
 ## 'scoresEstimated' and 'resampled' are those of getPWeightEstimates, 'p.recorded',
-## laid out as the scores, and 'n.threads' those of getTMLEEstimates.
+## laid out as the scores, and 'n.threads' those of getTMLEEstimates. 'people' has how
+## many people each row stands for, which "tmle" does not read.
 estimatesByScore <- function(
   method,
   pars,
@@ -462,7 +465,8 @@ estimatesByScore <- function(
   scoresEstimated = FALSE,
   resampled = FALSE,
   p.recorded = NULL,
-  n.threads = 1L
+  n.threads = 1L,
+  people
 ) {
   if (method == "tmle" && isFALSE(pars$posteriorOfTMLE)) {
     averaged <- function(x) {
@@ -509,7 +513,11 @@ estimatesByScore <- function(
     } else {
       do.call(
         getPWeightEstimates,
-        c(given, pars, namedList(scoresEstimated, resampled))
+        c(
+          given,
+          pars,
+          namedList(scoresEstimated, resampled, people = people[at])
+        )
       )
     }
     if (length(dim(mu.0)) > 2L) {
@@ -602,7 +610,12 @@ adjustedEstimates <- function(
     group.by,
     scoresAreEstimated(p.score, method.trt),
     p.recorded = p.recorded,
-    n.threads = n.threads
+    n.threads = n.threads,
+    people = peopleOfRows(list(
+      trt = of$trt,
+      fit.rsp = of$fit,
+      weights.rsp = weights.rsp
+    ))
   ))
   list(est = est, fitPars = pars, seed.est = seed.est)
 }

@@ -358,7 +358,8 @@
             \code{"hpd"} intervals, follow, and \code{fitted(fit, "pate")} is
             now the estimate of \code{summary}, without the noise of drawn
             outcomes. \code{pate.style = "ppd"} gives what 1.0-10 did, in
-            \code{summary} and, a new argument there, in \code{extract}.
+            \code{summary} and, a new argument there, in \code{extract}. It no
+            longer changes the results of \code{"p.weight"} and \code{"tmle"}.
       \item The intervals of the SATE, and of the PATE by
             \code{pate.style = "ppd"}, include the response noise of
             the weighted average, \eqn{\sigma^2 \sum_i a_i^2 / w_i}, with

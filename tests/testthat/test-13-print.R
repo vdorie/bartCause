@@ -96,7 +96,7 @@ test_that("print.bartcFit.summary reports call, method, estimates table, and sam
   expect_true(any(grepl(paste0("times ", sum$n.chains, " chains"), out)))
 })
 
-test_that("print.bartcFit.summary omits the population-TE line for non-norm ci styles", {
+test_that("print.bartcFit.summary says what the spread of a population effect is, and of that alone", {
   set.seed(22)
   fit <- bartc(
     y,

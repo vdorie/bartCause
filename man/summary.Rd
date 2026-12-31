@@ -67,7 +67,8 @@
   \code{"quant"} and \code{"hpd"} intervals use, weight the people at random, so that each draw is of a new
   sample of them. In a grouped summary, those of the total are of a new sample of everyone.
 
-  \code{"p.weight"} counts the same, with each person's share of its own average. For \code{"tmle"} the
+  For \code{"p.weight"} the \code{sd} is of the same form, with the average that it takes, by the propensity
+  scores, in place of the plain one. For \code{"tmle"} the
   \code{sd} is the spread of the draws and the standard error that \code{"tmle"} gives each of them, which
   also allows for the sample; its \code{"quant"} and \code{"hpd"} intervals use the draws alone, without
   their standard errors.
@@ -97,9 +98,10 @@
   With population weights (\code{weights} in \code{\link{bartc}}), every average is weighted: each
   observation counts by its share of the weights over the observations averaged, so results do not
   depend on the weights' scale. The \code{sd} of the PATE is larger the more uneven the weights are, as fewer
-  people then make up most of the average. For \code{"bart"} and \code{"bcf"}, an observation whose weight
-  in the response fit is a count is that many people; the other methods read it as one. The uncertainty of the SATE, and of the PATE by \code{"ppd"}, includes the response noise of
-  the weighted average, \eqn{\sigma^2 \sum_i a_i^2 / w_i}, with \eqn{a_i} an observation's share and
+  people then make up most of the average. An observation whose weight in the
+  response fit is a count is that many people, except for \code{"tmle"}, which reads it as one, so that its
+  \code{sd} is too large: write the rows out for it. The uncertainty of the SATE, and of the PATE by
+  \code{"ppd"}, includes the response noise of the weighted average, \eqn{\sigma^2 \sum_i a_i^2 / w_i}, with \eqn{a_i} an observation's share and
   \eqn{w_i} its weight in the response fit (1 for an unweighted fit, a count under
   \code{weights.type = "frequency"}); an observation with a missing response adds its term once more
   to the SATE. Observations are treated as independent. The printed summary gives the Kish effective

@@ -855,7 +855,8 @@ estimatesOfFit <- function(object, resampled = FALSE, n.threads = 1L) {
     scoresAreEstimated(p.score, object$method.trt),
     resampled,
     object[["p.recorded"]],
-    n.threads
+    n.threads,
+    peopleOfRows(object)
   )
 }
 
