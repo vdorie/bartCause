@@ -455,6 +455,17 @@ test_that("a caller's own na.action is called once, for both models and treatmen
   }
 })
 
+test_that("a function sees the arguments of bcf under their names", {
+  asGiven <- function(object, ...) object
+  call <- quote(bcf(y ~ x1, treatment = z, offset = w, p.score = x2))
+  call$na.action <- actionShow(asGiven)
+  fit <- actionFit(call)
+  read <- c("z", "x1", "(offset)", "(p.score)")
+  expect_identical(names(actionSeen$returned[[1L]]), c("y", read))
+  predict(fit, actionWhole, na.action = actionShow(asGiven))
+  expect_identical(names(actionSeen$returned[[1L]]), read)
+})
+
 test_that("a fill by group gives both models one value", {
   byGroup <- function(object, ...) {
     isMissing <- is.na(object$x1)

@@ -226,9 +226,9 @@ rowsRead <- function(record, x, models, groups, offset, p.score = NULL) {
   rows$values <- rows$written <- structure(list(), names = character())
   equations <- lapply(record$models[models], `[[`, "equations")
   rows$equations <- record$equations[unique(unlist(equations))]
-  add <- function(argument, value, expr) {
+  add <- function(argument, value, expr, label = NULL) {
     rows$values[[argument]] <<- value
-    rows$written[[argument]] <<- list(expr = expr)
+    rows$written[[argument]] <<- list(expr = expr, label = label)
   }
   z <- x[[record$name]]
   add(
@@ -251,7 +251,7 @@ rowsRead <- function(record, x, models, groups, offset, p.score = NULL) {
     } else {
       ownOffset(of, x, if (model == "rsp") offset)
     }
-    add(paste0("offset.", model), value, of$expr)
+    add(paste0("offset.", model), value, of$expr, of$argument)
   }
   if (!is.null(p.score)) {
     add("p.score", x[[p.score]], NULL)

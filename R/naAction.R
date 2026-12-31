@@ -598,7 +598,8 @@ variablesShown <- function(rows, isWhole) {
     }
     isParts <- is.list(value) && !is.data.frame(value)
     for (part in if (isParts) names(value) else "") {
-      base <- sub("^own[.]", "", argument)
+      label <- rows$written[[argument]]$label
+      base <- c(label, sub("^own[.]", "", argument))[1L]
       name <- paste(c(base, if (isParts) part), collapse = ".")
       show(
         if (isParts) value[[part]] else value,
