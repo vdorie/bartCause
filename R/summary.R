@@ -847,7 +847,7 @@ print.bartcFit <- function(x, digits = max(3L, getOption("digits") - 3L), ...) {
 ## expected values are combined. A 0/1 outcome's is mu (1 - mu) at its
 ## expected value mu, a negative binomial count's mu + mu^2 / shape at the
 ## draw's shape, and a hurdle outcome's that of its two parts. That of a row
-## of counts is the variance of its people's average.
+## of counts is the variance of its people's average, less than one being one.
 outcomeVarianceDraws <- function(object, at = c("obs", "cf")) {
   at <- match.arg(at)
   kind <- responseKind(object)
@@ -873,7 +873,7 @@ outcomeVarianceDraws <- function(object, at = c("obs", "cf")) {
     shape <- as.vector(t(shapeDraws(object, nrow(mu) %/% object$n.chains)))
     mu + mu^2 / shape
   }
-  variance / rep(peopleOfRows(object), each = nrow(mu))
+  variance / rep(pmax(1, peopleOfRows(object)), each = nrow(mu))
 }
 
 ## The variance of a hurdle outcome Y, 0 with probability 1 - p and otherwise

@@ -214,6 +214,19 @@ test_that("a row of a count is as many people, as its rows written out are", {
       expect_equal(extract(adjusted, "pate"), unname(drawn[, "est"]))
     }
   }
+  ## a part of a person is drawn as one, and has the noise of one
+  part <- popFit(
+    data = data.frame(popData[names(popData) != "y"], y = popData$y > 0.5),
+    family = "logistic",
+    weights.rsp = count / 10,
+    weights.type = "frequency"
+  )
+  mu.cf <- extract(part, "mu.cf")
+  sate <- colMeans((2 * popData$z - 1) * ((popData$y > 0.5) - t(mu.cf)))
+  expect_equal(
+    summary(part, target = "sate")$estimates$sd,
+    sqrt(var(sate) + mean(mu.cf * (1 - mu.cf)) / n)
+  )
   ## precisions count nobody
   precise <- popFit(weights.rsp = count)
   icate <- extract(precise, "icate")
