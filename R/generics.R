@@ -1187,7 +1187,7 @@ sampleFromPPD <- function(object, ev, scale = NULL, people = NULL) {
     size <- if (is.null(people)) {
       1L
     } else {
-      rep(pmax(1, round(people)), each = length(ev) %/% length(people))[at]
+      rep(drawnPeople(people), each = length(ev) %/% length(people))[at]
     }
     ## the sum of as many draws, which have one shape
     values[at] <- if (kind == "binary") {

@@ -227,6 +227,19 @@ test_that("a row of a count is as many people, as its rows written out are", {
     summary(part, target = "sate")$estimates$sd,
     sqrt(var(sate) + mean(mu.cf * (1 - mu.cf)) / n)
   )
+  ## and a count with a part of a person is rounded, as its draws are
+  rounded <- popFit(
+    data = data.frame(popData[names(popData) != "y"], y = popData$y > 0.5),
+    family = "logistic",
+    weights.rsp = count + 0.4,
+    weights.type = "frequency"
+  )
+  mu.cf <- extract(rounded, "mu.cf")
+  sate <- colMeans((2 * popData$z - 1) * ((popData$y > 0.5) - t(mu.cf)))
+  expect_equal(
+    summary(rounded, target = "sate")$estimates$sd,
+    sqrt(var(sate) + mean(t(mu.cf * (1 - mu.cf)) / popData$count) / n)
+  )
   ## precisions count nobody
   precise <- popFit(weights.rsp = count)
   icate <- extract(precise, "icate")

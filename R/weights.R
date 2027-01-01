@@ -211,6 +211,12 @@ peopleOfRows <- function(object) {
   people
 }
 
+## The people that a row of a binary or a count response is drawn as, of 'people'
+## (see peopleOfRows): a whole number, and at least one.
+drawnPeople <- function(people) {
+  pmax(1, round(people))
+}
+
 ## The factor each row's noise standard deviation is sigma times, in the
 ## response fit as fit: a precision weight w gives sigma / sqrt(w), and a row
 ## of weight 0 has no noise scale, so its draws are NA. A count c is c
