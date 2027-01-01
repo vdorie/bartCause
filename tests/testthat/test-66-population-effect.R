@@ -10,16 +10,21 @@ popData$y <- popData$x1 +
 popData$g <- c("one", rep(c("a", "b"), length.out = n - 1L))
 popData$count <- rep(1:3, length.out = n)
 
-popFit <- function(...) {
+popFit <- function(
+  ...,
+  data = popData,
+  method.trt = "glm",
+  n.samples = 50L
+) {
   suppressWarnings(bartc(
     y,
     z,
     x1 + x2,
-    data = popData,
+    data = data,
     ...,
-    method.trt = "glm",
+    method.trt = method.trt,
     verbose = FALSE,
-    n.samples = 50L,
+    n.samples = n.samples,
     n.burn = 10L,
     n.trees = 10L,
     n.chains = 2L,
@@ -165,6 +170,140 @@ test_that("a row of a count is as many people, as its rows written out are", {
   expect_equal(
     summary(precise)$estimates$sd,
     sqrt(var(rowMeans(icate)) + mean(apply(icate, 1L, var)) / n)
+  )
+})
+
+test_that("\"tmle\" gives the estimate and the standard error of the rows written out", {
+  skip_if_not_installed("tmle", "2.0.0")
+  count <- popData$count
+  half <- popData$g == "a"
+  someMissing <- popData
+  someMissing$y[c(4L, 9L, 30L, 41L)] <- NA
+  ## at these tmle does not turn to SuperLearner, which takes long
+  scores <- ifelse(popData$x1 > 0, 0.6, 0.4)
+  tmleFit <- function(...) {
+    popFit(
+      ...,
+      method.trt = scores,
+      weights.rsp = count,
+      weights.type = "frequency",
+      method.rsp = "tmle",
+      n.samples = 2L
+    )
+  }
+  ## tmle on a row for each person of 'rows', each of the weight 'each'
+  written <- function(fit, y = popData$y, each = NULL, rows = TRUE) {
+    at <- rep(seq_len(n), count * rows)
+    of <- function(x) {
+      if (isFALSE(fit$fitPars$posteriorOfTMLE)) {
+        x <- apply(x, length(dim(x)), mean)
+      }
+      if (is.null(dim(x))) x[at] else t(x)[at, ]
+    }
+    mu <- function(type) {
+      of(suppressWarnings(extract(fit, type, sample = "all")))
+    }
+    before <- .GlobalEnv[[".Random.seed"]]
+    on.exit(assign(".Random.seed", before, envir = globalenv()))
+    args <- list(
+      y[at],
+      popData$z[at],
+      each[at],
+      estimand = fit$estimand,
+      mu.hat.0 = mu("mu.0"),
+      mu.hat.1 = mu("mu.1"),
+      p.score = fit$p.score[at],
+      p.recorded = lapply(fit$p.recorded, function(p) p[at]),
+      yBounds = c(0.005, 0.995),
+      p.scoreBounds = c(0.025, 0.975),
+      depsilon = 0.001,
+      maxIter = 2000
+    )
+    assign(".Random.seed", fit$seed.est, envir = globalenv())
+    suppressWarnings(do.call(bartCause:::getTMLEEstimates, args))
+  }
+  drawsOf <- function(est) unname(apply(est, 3L, t))
+
+  for (estimand in c("ate", "att", "atc")) {
+    counted <- tmleFit(weights = count, estimand = estimand)
+    est <- written(counted)
+    expect_equal(drawsOf(counted$est), unname(est))
+    expect_equal(
+      summary(counted)$estimates$sd,
+      sqrt(var(est[, "est"]) + mean(est[, "se"]^2))
+    )
+    expect_identical(refit(counted)$est, counted$est)
+    means <- tmleFit(
+      weights = count,
+      estimand = estimand,
+      posteriorOfTMLE = FALSE
+    )
+    expect_equal(means$est, written(means))
+  }
+
+  missing <- tmleFit(weights = count, data = someMissing)
+  expect_equal(drawsOf(missing$est), unname(written(missing, someMissing$y)))
+  survey <- tmleFit(weights = count * w)
+  expect_equal(drawsOf(survey$est), unname(written(survey, each = popData$w)))
+  grouped <- tmleFit(
+    weights = count * (g != "one"),
+    group.by = g,
+    group.effects = TRUE,
+    use.ranef = FALSE
+  )
+  expect_equal(
+    drawsOf(grouped$est$a),
+    unname(written(grouped, rows = half))
+  )
+})
+
+test_that("\"tmle\" reads the weights of a 0/1 response as counts, and refuses those that are not whole", {
+  skip_if_not_installed("tmle", "2.0.0")
+  count <- popData$count
+  popData$y <- as.integer(popData$y > 0.5)
+  binary <- function(people, ...) {
+    popFit(
+      data = popData,
+      weights = people,
+      weights.rsp = people,
+      family = "logistic",
+      method.rsp = "tmle",
+      posteriorOfTMLE = FALSE,
+      ...
+    )
+  }
+  counted <- binary(count)
+  expect_identical(binary(count, weights.type = "frequency")$est, counted$est)
+  ## four times the people, half the standard error, but for the degree of freedom
+  N <- sum(count)
+  object <- counted
+  object$weights.rsp <- 4 * count
+  expect_equal(
+    refit(object)$est[["se"]],
+    counted$est[["se"]] * sqrt((N - 1) / (4 * N - 1))
+  )
+
+  expect_error(
+    binary(replace(count, 5L, 2.5)),
+    "which must be a whole number, and row 5 has another",
+    fixed = TRUE
+  )
+  ## that the fit alone can say
+  logit <- binomial("logit")
+  expect_error(
+    popFit(
+      data = popData,
+      weights.rsp = count / 2,
+      family = logit,
+      method.rsp = "tmle"
+    ),
+    "which must be a whole number, and rows 1, 3, 4, 6, 7 and",
+    fixed = TRUE
+  )
+  ## precisions and the other methods take any
+  expect_s3_class(
+    popFit(weights.rsp = count / 2, method.rsp = "tmle"),
+    "bartcFit"
   )
 })
 

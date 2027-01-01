@@ -181,12 +181,31 @@ responseFitWeightsAreCounts <- function(object) {
   identical(fit[["weights.type"]], "frequency")
 }
 
+## Whether the 'weights.type' and the 'family' of a call, expressions of 'env', plainly
+## say that a dbarts response fit reads its weights as counts. Without a type a binary
+## or a count response has no other reading. The fit says so where the family is written
+## otherwise.
+weightsAreCounts <- function(weights.type, family, env) {
+  if (!is.null(weights.type)) {
+    return(isTRUE(pmatch(eval(weights.type, env), "frequency") == 1L))
+  }
+  isBinomialFamily(family) ||
+    familyToken(family, env) %in% c("logistic", "nbinom")
+}
+
 ## How many people each row stands for: its weight in a response fit that reads these
 ## as counts, and otherwise one. A count of 0 leaves a row out of that fit alone, so
-## that one in an average is one person.
+## that one in an average is one person. A dbarts fit of a binary or a count response
+## has no weights.type and reads counts, which only "tmle" goes by.
 peopleOfRows <- function(object) {
   people <- rep_len(1, length(object$trt))
-  if (responseFitWeightsAreCounts(object)) {
+  if (
+    responseFitWeightsAreCounts(object) ||
+      (object$method.rsp == "tmle" &&
+        !inherits(object$fit.rsp, "stan4bartFit") &&
+        responseKind(object) %in% c("binary", "count") &&
+        !is.null(responseFitWeights(object)))
+  ) {
     counts <- responseFitWeights(object)
     people[counts > 0] <- counts[counts > 0]
   }
@@ -695,6 +714,22 @@ stopIfNoWeight <- function(weights, trt, estimand) {
   if (groupHasNoWeight(weights, trt, estimand)) {
     stop(
       "the population weights are 0 on every row the estimate averages over",
+      call. = FALSE
+    )
+  }
+}
+
+## tmle is given a row for each person, so a row that it averages over, one of 'isIn',
+## stands for a whole number of 'people'; 'rows' are those of the data
+refuseCountsNotWhole <- function(people, isIn, rows) {
+  isBad <- isIn & abs(people - round(people)) > sqrt(.Machine$double.eps)
+  if (any(isBad)) {
+    stop(
+      "method.rsp = \"tmle\" reads 'weights.rsp' here as how many people each row stands for, ",
+      "which must be a whole number, and ",
+      listRows(rows[isBad]),
+      if (sum(isBad) > 1L) " have" else " has",
+      " another; use method.rsp = \"p.weight\" or \"bart\"",
       call. = FALSE
     )
   }

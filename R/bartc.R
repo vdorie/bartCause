@@ -202,10 +202,22 @@ bartc <- function(
   if (!is.null(rspWeights)) {
     isRecorded <- isRecorded & rspWeights$value > 0
   }
+  weightsType <- own$rsp$settings$weights.type
+  if (is.null(weightsType)) {
+    weightsType <- settings$weights.type
+  }
   modelsRecorded <- method.rsp == "tmle" && !all(isRecorded[isIn])
-  ## weights and missing responses need the package
-  if (method.rsp == "tmle" && (!is.null(popWeights) || modelsRecorded)) {
-    getTMLEFunction(!is.null(popWeights), modelsRecorded)
+  ## weights, counts and missing responses need the package
+  if (method.rsp == "tmle") {
+    isCounted <- !is.null(rspWeights) &&
+      !byStan4bart &&
+      weightsAreCounts(weightsType, responseFamily, env)
+    if (!is.null(popWeights) || isCounted || modelsRecorded) {
+      getTMLEFunction(!is.null(popWeights) || isCounted, modelsRecorded)
+    }
+    if (isCounted) {
+      refuseCountsNotWhole(rspWeights$value, isIn, rspWeights$rows)
+    }
   }
   ## an estimand that the weights and the treatment leave no weight is refused
   ## before anything is fit; a common support rule that leaves none, after
@@ -217,10 +229,6 @@ bartc <- function(
   }
   if (method.rsp == "tmle" && isTRUE(group.effects) && !is.null(groups)) {
     refuseGroupsOfOneArm(groups, z, popWeights$value, estimand, isRecorded)
-  }
-  weightsType <- own$rsp$settings$weights.type
-  if (is.null(weightsType)) {
-    weightsType <- settings$weights.type
   }
   refuseResponseWeights(
     rows,
@@ -580,8 +588,8 @@ bartc <- function(
     gathered[!isGoverned]
   )))
   if (!is.null(popWeights)) {
-    isIn <- outcome$commonSup.sub
-    stopIfNoWeight(popWeights$value[isIn], outcome$trt[isIn], estimand)
+    isKept <- outcome$commonSup.sub
+    stopIfNoWeight(popWeights$value[isKept], outcome$trt[isKept], estimand)
   }
 
   fit <- outcome$fit
@@ -673,6 +681,9 @@ bartc <- function(
   kind <- responseKind(result)
   if (!is.null(rspWeights) && kind %in% c("continuous", "hurdle")) {
     refuseRowsOutOfResponseFit(rspWeights, popWeights, kind == "hurdle")
+  }
+  if (method.rsp == "tmle") {
+    refuseCountsNotWhole(peopleOfRows(result), isIn, rows$keptBy$rsp)
   }
   ## combineChains = TRUE collapses mu.hat.obs to 2-D, so its own dims cannot
   ## be trusted for the chain count, which the fit records

@@ -448,7 +448,7 @@ scoresAsDraws <- function(p.score, mu) {
 ## the response fit's own weights, left out of that fit is read as missing.
 ## 'scoresEstimated' and 'resampled' are those of getPWeightEstimates, 'p.recorded',
 ## laid out as the scores, and 'n.threads' those of getTMLEEstimates. 'people' has how
-## many people each row stands for, which "tmle" does not read.
+## many people each row stands for.
 estimatesByScore <- function(
   method,
   pars,
@@ -502,7 +502,8 @@ estimatesByScore <- function(
       estimand,
       drawsByRow(mu.0, at),
       drawsByRow(mu.1, at),
-      drawsByRow(p.score, at)
+      drawsByRow(p.score, at),
+      people = people[at]
     )
     result <- if (method == "tmle") {
       p.recorded <- lapply(p.recorded, drawsByRow, at)
@@ -513,11 +514,7 @@ estimatesByScore <- function(
     } else {
       do.call(
         getPWeightEstimates,
-        c(
-          given,
-          pars,
-          namedList(scoresEstimated, resampled, people = people[at])
-        )
+        c(given, pars, namedList(scoresEstimated, resampled))
       )
     }
     if (length(dim(mu.0)) > 2L) {
@@ -584,14 +581,18 @@ readScoreSettings <- function(method, call, env, group.effects, verbose) {
 }
 
 ## The estimate of tmle::tmle, 'tmle', and its standard error, by its arguments of one
-## draw, 'own', and those of all, 'shared'. tmle can fit the treatment mechanism again by
+## draw, 'own', and those of all, 'shared'. Those of a draw have a value for each row,
+## and 'persons' has the row of each person. tmle can fit the treatment mechanism again by
 ## cross-validation: where the draw has a 'seed' that goes by it and not by the draws
 ## before. This runs in the workers too, so it reads nothing else.
-runTMLE <- function(own, tmle, shared, estimand) {
+runTMLE <- function(own, tmle, shared, estimand, persons) {
   if (!is.null(own$seed)) {
     set.seed(own$seed, "Mersenne-Twister", "Inversion", "Rejection")
     own$seed <- NULL
   }
+  own <- lapply(own, function(x) {
+    if (is.null(dim(x))) x[persons] else x[persons, , drop = FALSE]
+  })
   fit <- do.call(tmle, c(shared, own))
   result <- unlist(fit$estimates[[toupper(estimand)]][c("psi", "var.psi")])
   c(est = result[[1L]], se = sqrt(result[[2L]]))
@@ -600,6 +601,10 @@ runTMLE <- function(own, tmle, shared, estimand) {
 ## The estimates by "tmle", as getPWeightEstimates has them. A response that is missing
 ## has its row averaged over all the same, by tmle's own Delta and pDelta1: 'p.recorded'
 ## has the probability that it is recorded under control, 'ctl', and treatment, 'trt'.
+## tmle is given a row for each of the 'people', a whole number, that a row stands for,
+## who share its weight. With the numbers as weights it would take the row as one person
+## in the standard error, and for att and atc also where it fits the scores again, which
+## it does without weights.
 getTMLEEstimates <- function(
   y,
   z,
@@ -613,24 +618,31 @@ getTMLEEstimates <- function(
   depsilon,
   maxIter,
   p.recorded = NULL,
-  n.threads = 1L
+  n.threads = 1L,
+  people = rep_len(1, length(y))
 ) {
+  persons <- rep(seq_along(y), round(people))
+  weights <- (if (is.null(weights)) 1 else weights) / people
   ## equal weights are no weights, however large: tmle normalizes them to sum to
   ## the number of rows, which for a constant other than one is off by rounding
-  if (!is.null(weights) && all(weights == weights[1L])) {
+  if (all(weights == weights[1L])) {
     weights <- NULL
   }
 
   isRecorded <- !is.na(y)
   tmle <- getTMLEFunction(!is.null(weights), !all(isRecorded))
   if (!is.null(tmle)) {
-    shared <- list(Y = y, A = z, W = matrix(0, length(y), 1L))
+    shared <- list(
+      Y = y[persons],
+      A = z[persons],
+      W = matrix(0, length(persons), 1L)
+    )
     ## tmle before 2.0.0 has no obsWeights argument: name it only when there are weights.
     ## With weights, also name the library for tmle's own refit of the treatment mechanism
     ## (the only SuperLearner fit that runs when Q and g1W are supplied): its default
     ## includes a dbarts learner, which dbarts refuses to fit under weights that are not 0 or 1.
     if (!is.null(weights)) {
-      shared$obsWeights <- weights
+      shared$obsWeights <- weights[persons]
       shared$g.SL.library <- c("SL.glm", "SL.gam")
     }
     ## Unless told otherwise tmle also estimates the ATT and ATC, which refits the
@@ -645,7 +657,7 @@ getTMLEEstimates <- function(
       shared$evalATT <- FALSE
     }
     if (!all(isRecorded)) {
-      shared$Delta <- as.numeric(isRecorded)
+      shared$Delta <- as.numeric(isRecorded)[persons]
     }
 
     p.score <- boundValues(p.score, p.scoreBounds)
@@ -666,7 +678,7 @@ getTMLEEstimates <- function(
       own
     }
     if (is.null(dim(mu.hat.0))) {
-      return(runTMLE(ofDraw(1L), tmle, shared, estimand))
+      return(runTMLE(ofDraw(1L), tmle, shared, estimand, persons))
     }
 
     n.draws <- ncol(mu.hat.0)
@@ -682,7 +694,8 @@ getTMLEEstimates <- function(
           runTMLE,
           tmle,
           shared,
-          estimand
+          estimand,
+          persons
         ),
         error = function(e) {
           stop("multithreaded tmle failed with error: ", conditionMessage(e))
@@ -690,7 +703,7 @@ getTMLEEstimates <- function(
       )
     } else {
       withSeedKept(lapply(seq_len(n.draws), function(i) {
-        runTMLE(ofDraw(i, seeds[i]), tmle, shared, estimand)
+        runTMLE(ofDraw(i, seeds[i]), tmle, shared, estimand, persons)
       }))
     }
     return(t(vapply(result, identity, c(est = 0, se = 0))))
