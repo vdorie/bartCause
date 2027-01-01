@@ -271,16 +271,17 @@ addStan4BartSamplingArguments <- function(
   ## count, not on how many cores ran them. Without a seed it draws one from
   ## R's generator, so the fit is reproducible under set.seed.
   if (is.null(call[["cores"]])) {
+    chains <- as.integer(eval(call[["chains"]], env))
     n.threads <- getArg("n.threads")
     if (is.null(n.threads)) {
-      n.threads <- dbarts::guessNumCores()
+      n.threads <- defaultThreads(chains)
     }
     n.threads <- as.integer(n.threads)
-    ## where the cores cannot be counted one thread runs, as in stan4bart
+    ## a stated NA takes one thread
     if (is.na(n.threads)) {
       n.threads <- 1L
     }
-    call[["cores"]] <- min(n.threads, as.integer(eval(call[["chains"]], env)))
+    call[["cores"]] <- min(n.threads, chains)
   }
 
   call

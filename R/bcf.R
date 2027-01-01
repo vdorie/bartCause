@@ -132,7 +132,7 @@ fitBCF <- function(
   n.samples = 500L,
   n.burn = 500L,
   n.chains = 4L,
-  n.threads = min(dbarts::guessNumCores(), n.chains),
+  n.threads = defaultThreads(n.chains),
   combineChains = TRUE,
   verbose = TRUE,
   seed = NULL,
@@ -593,7 +593,7 @@ bcf <- function(
   n.samples = 500L,
   n.burn = 500L,
   n.chains = 4L,
-  n.threads = min(dbarts::guessNumCores(), n.chains),
+  n.threads = defaultThreads(n.chains),
   combineChains = TRUE,
   verbose = TRUE,
   seed = NULL,
@@ -610,11 +610,6 @@ bcf <- function(
     refuseSplitProbForBCF()
   }
   seed <- resolveSeedNA(seed, "bcf")
-  ## where the cores cannot be counted the default is NA, which dbarts takes
-  ## as one thread when it is the default and refuses when it is stated
-  if (missing(n.threads) && is.na(n.threads)) {
-    n.threads <- 1L
-  }
   if (missing(formula)) {
     stop("'formula' must be specified")
   }

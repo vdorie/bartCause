@@ -38,3 +38,24 @@ test_that("refit() works an estimate out from the inputs that bartc() did", {
   expect_identical(names(fit$est), c("a", "b"))
   expect_identical(refit(fit)$est, fit$est)
 })
+
+test_that("the default number of threads is dbarts', and one where cores are unknown", {
+  limit <- Sys.getenv("_R_CHECK_LIMIT_CORES_", unset = NA)
+  on.exit(
+    if (is.na(limit)) {
+      Sys.unsetenv("_R_CHECK_LIMIT_CORES_")
+    } else {
+      Sys.setenv("_R_CHECK_LIMIT_CORES_" = limit)
+    }
+  )
+  cores <- 64L
+  local_mocked_bindings(
+    guessNumCores = function() cores,
+    .package = "dbarts"
+  )
+  Sys.setenv("_R_CHECK_LIMIT_CORES_" = "true")
+  expect_identical(defaultThreads(), 2L)
+  expect_identical(defaultThreads(1L), 1L)
+  cores <- NA_integer_
+  expect_identical(defaultThreads(), 1L)
+})

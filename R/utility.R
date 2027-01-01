@@ -45,6 +45,13 @@ dbartsInternal <- function(name) {
   get(name, envir = asNamespace("dbarts"), mode = "function")
 }
 
+## The threads taken where none are given: dbarts' default for 'n.tasks' chains,
+## and one where the cores cannot be counted
+defaultThreads <- function(n.tasks = Inf) {
+  n.threads <- dbartsInternal("defaultNumThreads")(n.tasks)
+  if (is.na(n.threads)) 1L else n.threads
+}
+
 ## use this to produce calls of the form
 ##  dbarts:::functionName
 ## so that we can evaluate non-exported functions in

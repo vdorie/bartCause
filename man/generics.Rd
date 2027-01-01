@@ -45,7 +45,7 @@ refit(object, newresp, \dots)
       newresp = NULL,
       commonSup.rule = c("none", "sd", "chisq"),
       commonSup.cut  = c(NA_real_, 1, 0.05),
-      n.threads = dbarts::guessNumCores(),
+      n.threads = defaultThreads(),
       \dots)
 
 }

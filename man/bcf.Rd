@@ -28,7 +28,7 @@ bcf(formula, data, subset, weights, offset,
     mu.interactions = NULL, tau.interactions = NULL,
     tau.blocks = NULL,
     n.samples = 500L, n.burn = 500L, n.chains = 4L,
-    n.threads = min(dbarts::guessNumCores(), n.chains), combineChains = TRUE,
+    n.threads = defaultThreads(n.chains), combineChains = TRUE,
     verbose = TRUE, seed = NULL, \dots, keepTrees = FALSE,
     keepSampler = keepTrees)
 
@@ -187,7 +187,9 @@ bcf(formula, data, subset, weights, offset,
   }
   \item{n.samples, n.burn, n.chains, n.threads}{
     Posterior samples kept per chain, burn-in iterations discarded, number of
-    chains, and number of threads.
+    chains, and number of threads. By default there is one thread for each
+    chain, up to the number of cores, and no more than two under
+    \command{R CMD check}.
   }
   \item{combineChains}{
     The default the accessors use: when \code{TRUE} they fold the chain margin

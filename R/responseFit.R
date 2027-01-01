@@ -569,7 +569,7 @@ readScoreSettings <- function(method, call, env, group.effects, verbose) {
     pars$depsilon <- setting("depsilon", 0.001)
     pars$maxIter <- round(setting("maxIter", max(1000, 2 / pars$depsilon)), 0)
     pars$posteriorOfTMLE <- setting("posteriorOfTMLE", TRUE)
-    n.threads <- setting("n.threads", dbarts::guessNumCores())
+    n.threads <- setting("n.threads", defaultThreads())
     seed.est <- seedInUse()
     if (setting("verbose", verbose)) {
       cat("calculating TMLE adjustment\n")
