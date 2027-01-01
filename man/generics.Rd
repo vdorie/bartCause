@@ -45,7 +45,7 @@ refit(object, newresp, \dots)
       newresp = NULL,
       commonSup.rule = c("none", "sd", "chisq"),
       commonSup.cut  = c(NA_real_, 1, 0.05),
-      n.threads = defaultThreads(),
+      n.threads = object$n.threads,
       \dots)
 
 }
@@ -137,8 +137,10 @@ refit(object, newresp, \dots)
   }
   \item{commonSup.rule, commonSup.cut}{As in \code{\link{bartc}}.}
   \item{n.threads}{
-    How many threads \code{refit} uses for a fit with \code{method.rsp = "tmle"}. The estimates do not
-    depend on it. Other fits do not use it.
+    How many threads \code{refit} uses for a fit with \code{method.rsp = "tmle"}. By default it is the
+    number that \code{bartc} was given. If \code{bartc} was given none, it is the number of cores, and no
+    more than two under \command{R CMD check}. The estimates do not depend on it. Other fits do not use
+    it.
   }
   \item{\dots}{
     Additional parameters passed up the generic method chain.

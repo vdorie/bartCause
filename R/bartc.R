@@ -566,7 +566,8 @@ bartc <- function(
       group.effects,
       verbose
     )
-    outcome[c("fitPars", "seed.est")] <- ofScores[c("fitPars", "seed.est")]
+    kept <- c("fitPars", "seed.est", "n.threads")
+    outcome[kept] <- ofScores[kept]
     group.effects <- ofScores$group.effects
   }
   ## each argument is named once for each reason, though both fits dropped it
@@ -650,6 +651,7 @@ bartc <- function(
     use.ranef = if (isFALSE(rows$groupOf$rsp$isFixed)) TRUE,
     group.effects = if (group.effects && !is.null(groups)) group.effects,
     seed.est = outcome$seed.est,
+    n.threads = outcome$n.threads,
     ## tmle's pDelta1, for refit
     p.recorded = outcome$p.recorded,
     ## a counted Student t fit has a marker for its tables (studentTablesOf)
@@ -686,9 +688,7 @@ bartc <- function(
   class(result) <- "bartcFit"
   if (readsScores) {
     ## what is drawn after the estimates does not depend on them
-    result$est <- withSeedKept(
-      estimatesOfFit(result, n.threads = ofScores$n.threads)
-    )
+    result$est <- withSeedKept(estimatesOfFit(result))
   }
   result
 }

@@ -59,3 +59,18 @@ test_that("the default number of threads is dbarts', and one where cores are unk
   cores <- NA_integer_
   expect_identical(defaultThreads(), 1L)
 })
+
+## a cluster is started only for more than one thread
+test_that("refit() of a tmle fit takes the threads that the fit was given", {
+  local_mocked_bindings(
+    guessNumCores = function() 2L,
+    .package = "dbarts"
+  )
+  local_mocked_bindings(makeCluster = function(...) stop("cluster started"))
+  fit <- inputFit("tmle", n.threads = 1L)
+  expect_identical(refit(fit)$est, fit$est)
+  expect_error(refit(fit, n.threads = 2L), "cluster started")
+  ## a fit saved by an earlier version has no count of its own
+  fit$n.threads <- NULL
+  expect_error(refit(fit), "cluster started")
+})

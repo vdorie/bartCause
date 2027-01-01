@@ -554,8 +554,9 @@ estimatesByScore <- function(
 }
 
 ## What the call of the outcome, 'call', read in 'env', asks of the response method
-## 'method': 'fitPars' and 'n.threads' are for the estimate and 'group.effects' says
-## whether it is by group. 'seed.est' is where R's random numbers stood before
+## 'method': 'fitPars' is for the estimate, 'group.effects' says whether it is by
+## group, and 'n.threads' is the count given for tmle, NULL where none was, which
+## the fit keeps for refit(). 'seed.est' is where R's random numbers stood before
 ## tmle::tmle, which can draw from them: refit() gives the same estimates by it.
 readScoreSettings <- function(method, call, env, group.effects, verbose) {
   setting <- function(name, default) getDotsArgument(call, name, env, default)
@@ -563,13 +564,12 @@ readScoreSettings <- function(method, call, env, group.effects, verbose) {
     yBounds = setting("yBounds", c(.005, .995)),
     p.scoreBounds = setting("p.scoreBounds", c(0.025, 0.975))
   )
-  seed.est <- NULL
-  n.threads <- 1L
+  seed.est <- n.threads <- NULL
   if (method == "tmle") {
     pars$depsilon <- setting("depsilon", 0.001)
     pars$maxIter <- round(setting("maxIter", max(1000, 2 / pars$depsilon)), 0)
     pars$posteriorOfTMLE <- setting("posteriorOfTMLE", TRUE)
-    n.threads <- setting("n.threads", defaultThreads())
+    n.threads <- setting("n.threads", NULL)
     seed.est <- seedInUse()
     if (setting("verbose", verbose)) {
       cat("calculating TMLE adjustment\n")
