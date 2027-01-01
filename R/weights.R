@@ -718,17 +718,18 @@ stopIfNoWeight <- function(weights, trt, estimand) {
   }
 }
 
-## tmle is given a row for each person, so a row that it averages over, one of 'isIn',
-## stands for a whole number of 'people'; 'rows' are those of the data
-refuseCountsNotWhole <- function(people, isIn, rows) {
-  isBad <- isIn & abs(people - round(people)) > sqrt(.Machine$double.eps)
+## Stops or warns, as 'report' does, where the numbers of 'people' of the 'rows' of the
+## data are not whole. tmle is given a row for each person, so there they have to be.
+reportCountsNotWhole <- function(people, rows, report) {
+  isBad <- abs(people - round(people)) > sqrt(.Machine$double.eps)
   if (any(isBad)) {
-    stop(
-      "method.rsp = \"tmle\" reads 'weights.rsp' here as how many people each row stands for, ",
-      "which must be a whole number, and ",
+    report(
+      "'weights.rsp' says how many people each row stands for, so it ",
+      if (identical(report, stop)) "must" else "should",
+      " be whole numbers; ",
       listRows(rows[isBad]),
-      if (sum(isBad) > 1L) " have" else " has",
-      " another; use method.rsp = \"p.weight\" or \"bart\"",
+      if (sum(isBad) > 1L) " are not" else " is not",
+      ". Give survey weights as 'weights' alone.",
       call. = FALSE
     )
   }

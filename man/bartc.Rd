@@ -193,7 +193,11 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
     \eqn{w} having noise variance \eqn{\sigma^2 / w}, as a row that is the
     mean of \eqn{w} units has; or \code{"frequency"}, a row standing for
     \eqn{w} identical observations. Missing or \code{NULL}, the response model
-    is unweighted. No average reads them. \code{weights.type} is given through
+    is unweighted. An average does not weight by them, but counts say how many
+    people each row stands for, which the standard deviations and
+    \code{"tmle"} use. The weights of a \code{family = "logistic"} or
+    \code{"nbinom"} response are always such counts, so survey weights go in
+    \code{weights} alone. \code{weights.type} is given through
     \code{\dots} or \code{args.rsp} and is refused without
     \code{weights.rsp}; \code{"frequency"} is refused for models fit by
     \code{\link[stan4bart]{stan4bart}}, which reads weights as precisions only.
@@ -499,6 +503,8 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
           limited to a glm and a gam, since \pkg{dbarts} refuses to weight
           the probit BART learner in its default library; weights that are all
           equal are not passed, so they give the unweighted fit to rounding.
+          The library is the same where \code{weights.rsp} are counts of
+          people, as that learner would take seconds a draw.
 
           The estimate is for everyone, those with a missing response, or with a
           \code{weights.rsp} of 0, too. \pkg{tmle} needs the probability that
@@ -735,9 +741,14 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   they were built from outcomes or from later waves, as attrition weights are:
   the model would then predict the outcome from the weights. Clusters of a
   sampling design go in \code{group.by}, with \code{use.ranef = TRUE}. A
-  response model fit with the weights as precisions remains a call away,
-  \code{weights = v, weights.rsp = v}. Solon, Haider and Wooldridge (2013)
-  discuss when weighting a regression for causal effects is called for.
+  response model fit with the weights as precisions remains a call away for a
+  continuous response, \code{weights = v, weights.rsp = v}. Solon, Haider and
+  Wooldridge (2013) discuss when weighting a regression for causal effects is
+  called for. For \code{family = "logistic"} or \code{"nbinom"} that call does
+  not do it, as \code{weights.rsp} are always counts of people there: give
+  \code{weights = v} alone. Ones that are not whole numbers are an error for
+  \code{"nbinom"} and for \code{method.rsp = "tmle"}, and otherwise a warning,
+  unless \code{weights.type = "frequency"} says that they are counts.
   
   Intervals treat the rows as sampled independently; they do not reflect a
   design's strata or clusters. That of a population effect allows for the rows
@@ -756,7 +767,10 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   0.25, is drawn the same way with a fraction of a person, whose distribution
   is computed from the t's characteristic function to within \eqn{10^{-7}}
   in probability, so that rows whose counts add to \eqn{w} are
-  drawn as one row of count \eqn{w}. The cost grows with the counts: one
+  drawn as one row of count \eqn{w}. A row of count \eqn{w} of a
+  \code{"logistic"} or \code{"nbinom"} fit is drawn there as the average of
+  \eqn{w} people's outcomes, with \eqn{w} rounded, and at least one. For
+  \code{"student"}, the cost grows with the counts: one
   random draw for each person in each posterior draw, and for each fraction
   of a person and degrees of freedom drawn, about 0.01 seconds to compute its
   distribution (up to 0.4 seconds at very few degrees of freedom). Each
@@ -796,7 +810,13 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   \pkg{tmle} is given a row for each person in each posterior draw. The models
   are fit to the rows as they are, but the time \pkg{tmle} takes grows with the
   number of people: for the ATE, about 0.02 seconds a draw at 10,000 people and
-  0.25 at 100,000, and about three times that for the ATT and ATC.
+  0.25 at 100,000, and about three times that for the ATT and ATC. Where many
+  propensity scores of one treatment group are outside the range of the other
+  group's, \pkg{tmle} fits the scores again by cross-validation for the ATT and
+  ATC, and a draw takes about 0.6 seconds at 10,000 people and 4.5 at 100,000.
+  \code{posteriorOfTMLE = FALSE} runs \pkg{tmle} once in place of once a draw.
+  Each thread needs memory for the people of one draw: about 0.7 GB at 300,000
+  people.
   
   To average over another sample - a target population with its own weights
   \code{tw} - fit with \code{keepTrees = TRUE}, then

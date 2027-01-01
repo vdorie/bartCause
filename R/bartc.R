@@ -216,7 +216,7 @@ bartc <- function(
       getTMLEFunction(!is.null(popWeights) || isCounted, modelsRecorded)
     }
     if (isCounted) {
-      refuseCountsNotWhole(rspWeights$value, isIn, rspWeights$rows)
+      reportCountsNotWhole(rspWeights$value[isIn], rspWeights$rows[isIn], stop)
     }
   }
   ## an estimand that the weights and the treatment leave no weight is refused
@@ -682,8 +682,15 @@ bartc <- function(
   if (!is.null(rspWeights) && kind %in% c("continuous", "hurdle")) {
     refuseRowsOutOfResponseFit(rspWeights, popWeights, kind == "hurdle")
   }
+  ## without a weights.type, the call does not say that it means counts
   if (method.rsp == "tmle") {
-    refuseCountsNotWhole(peopleOfRows(result), isIn, rows$keptBy$rsp)
+    reportCountsNotWhole(
+      peopleOfRows(result)[isIn],
+      rows$keptBy$rsp[isIn],
+      stop
+    )
+  } else if (is.null(weightsType)) {
+    reportCountsNotWhole(peopleOfRows(result), rows$keptBy$rsp, warning)
   }
   ## combineChains = TRUE collapses mu.hat.obs to 2-D, so its own dims cannot
   ## be trusted for the chain count, which the fit records

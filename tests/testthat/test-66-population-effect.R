@@ -133,6 +133,42 @@ test_that("a row of a count is as many people, as its rows written out are", {
       summary(counted)$estimates$sd,
       sqrt(var(rowMeans(icate)) + mean(apply(icate, 1L, var)) / ncol(icate))
     )
+    ## in the noise of outcomes too, each person having their own
+    if (family != "gaussian") {
+      noise <- function(type) {
+        mu <- extract(counted, type)[, rep(seq_len(n), count)]
+        v <- if (family == "logistic") {
+          mu * (1 - mu)
+        } else {
+          mu + mu^2 / as.vector(t(bartCause:::shapeDraws(counted, 50L)))
+        }
+        mean(rowSums(v)) / sum(count)^2
+      }
+      mu.cf <- t(extract(counted, "mu.cf"))
+      sate <- colSums(count * (2 * popData$z - 1) * (data$y - mu.cf)) /
+        sum(count)
+      expect_equal(
+        summary(counted, target = "sate")$estimates$sd,
+        sqrt(var(sate) + noise("mu.cf"))
+      )
+      expect_equal(
+        summary(counted, pate.style = "ppd")$estimates$sd,
+        sqrt(var(rowMeans(icate)) + noise("mu.obs") + noise("mu.cf"))
+      )
+    }
+    if (family == "logistic") {
+      mu.cf <- extract(counted, "mu.cf", combineChains = FALSE)
+      before <- .GlobalEnv[[".Random.seed"]]
+      assign(".Random.seed", counted$seed, envir = globalenv())
+      ones <- rbinom(length(mu.cf), rep(count, each = 100L), mu.cf)
+      assign(".Random.seed", before, envir = globalenv())
+      effects <- rep((2 * popData$z - 1) * count * data$y, each = 100L) -
+        rep(2 * popData$z - 1, each = 100L) * ones
+      expect_equal(
+        extract(counted, "sate", combineChains = FALSE),
+        matrix(rowSums(matrix(effects, 100L)), 2L) / sum(count)
+      )
+    }
     ## by "p.weight" too, in the sd and the draws
     for (estimand in c("ate", "att")) {
       adjusted <- popFit(
@@ -247,6 +283,10 @@ test_that("\"tmle\" gives the estimate and the standard error of the rows writte
       sqrt(var(est[, "est"]) + mean(est[, "se"]^2))
     )
     expect_identical(refit(counted)$est, counted$est)
+    expect_identical(
+      tmleFit(weights = count / 10, estimand = estimand)$est,
+      counted$est
+    )
     means <- tmleFit(
       weights = count,
       estimand = estimand,
@@ -254,6 +294,14 @@ test_that("\"tmle\" gives the estimate and the standard error of the rows writte
     )
     expect_equal(means$est, written(means))
   }
+
+  ## nor does the scale matter where tmle does turn to SuperLearner
+  scores <- replace(scores, popData$z == 0 & popData$x2 > 0, 0.03)
+  expect_identical(
+    tmleFit(weights = count / 10, estimand = "att")$est,
+    tmleFit(weights = count, estimand = "att")$est
+  )
+  scores <- ifelse(popData$x1 > 0, 0.6, 0.4)
 
   missing <- tmleFit(weights = count, data = someMissing)
   expect_equal(drawsOf(missing$est), unname(written(missing, someMissing$y)))
@@ -305,7 +353,7 @@ test_that("\"tmle\" reads the weights of a 0/1 response as counts, and refuses t
 
   expect_error(
     binary(replace(count, 5L, 2.5)),
-    "which must be a whole number, and row 5 has another",
+    "so it must be whole numbers; row 5 is not. Give survey weights as 'weights' alone.",
     fixed = TRUE
   )
   ## that the fit alone can say
@@ -317,14 +365,54 @@ test_that("\"tmle\" reads the weights of a 0/1 response as counts, and refuses t
       family = logit,
       method.rsp = "tmle"
     ),
-    "which must be a whole number, and rows 1, 3, 4, 6, 7 and",
+    "so it must be whole numbers; rows 1, 3, 4, 6, 7 and",
     fixed = TRUE
   )
-  ## precisions and the other methods take any
+  ## precisions are any
   expect_s3_class(
     popFit(weights.rsp = count / 2, method.rsp = "tmle"),
     "bartcFit"
   )
+})
+
+test_that("the other methods warn of counts of a 0/1 response that are not whole", {
+  popData$y <- as.integer(popData$y > 0.5)
+  messages <- function(people, method, ...) {
+    warnings <- capture_warnings(bartc(
+      y,
+      z,
+      x1 + x2,
+      data = popData,
+      weights = people,
+      weights.rsp = people,
+      family = "logistic",
+      method.rsp = method,
+      method.trt = "glm",
+      verbose = FALSE,
+      n.samples = 5L,
+      n.burn = 5L,
+      n.trees = 5L,
+      n.chains = 1L,
+      n.threads = 1L,
+      ...
+    ))
+    grep("weights.rsp", warnings, value = TRUE)
+  }
+  count <- popData$count
+  for (method in c("bart", "p.weight")) {
+    expect_identical(
+      messages(replace(count, 5L, 2.5), method),
+      paste(
+        "'weights.rsp' says how many people each row stands for, so it should be whole numbers;",
+        "row 5 is not. Give survey weights as 'weights' alone."
+      )
+    )
+    expect_identical(messages(count, method), character())
+    expect_identical(
+      messages(count / 2, method, weights.type = "frequency"),
+      character()
+    )
+  }
 })
 
 test_that("the total of a grouped fit is of a sample of everyone, and one person has no spread", {
