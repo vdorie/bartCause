@@ -258,9 +258,14 @@ test_that("refit gives the estimates of the fit where tmle draws random numbers"
   for (n.threads in threads) {
     for (post in c(TRUE, FALSE)) {
       ## R warns where a worker is sent the frames of the callers too
-      expect_no_warning(
-        fit <- fitStub(drawingTMLE, n.threads = n.threads, post = post)
-      )
+      expect_no_warning(withoutWeightsWarning(
+        fit <- fitStub(
+          drawingTMLE,
+          n.threads = n.threads,
+          post = post,
+          quiet = FALSE
+        )
+      ))
       label <- paste(n.threads, post)
       ## the numbers do not depend on the threads, nor does what is drawn next
       if (n.threads == 1L) {

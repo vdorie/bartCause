@@ -508,9 +508,11 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
 
           \pkg{tmle} 2.1.1 leaves the weights out of one step of \code{"att"}
           and \code{"atc"}, so that these can be far off, above all where the
-          weights differ between the treated and the controls. \code{bartc}
-          warns of this where the weights are not all equal;
-          \code{method.rsp = "bart"} does not have the problem.
+          weights differ between the treated and the controls. For
+          \code{"att"} and \code{"atc"}, \code{bartc} warns of this where the
+          people \pkg{tmle} is given (with \code{group.by}, those of a group) do
+          not all have the same weight; \code{method.rsp = "bart"} does not have
+          the problem.
 
           The estimate is for everyone, those with a missing response, or with a
           \code{weights.rsp} of 0, too. \pkg{tmle} needs the probability that

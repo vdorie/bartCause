@@ -538,11 +538,11 @@ estimatesByScore <- function(
   warnOfWeights <- function() {
     if (unequalInTMLE && estimand != "ate") {
       warning(
-        "method.rsp = \"tmle\" can be far off for \"",
+        "method.rsp = \"tmle\" can give a wrong \"",
         estimand,
-        "\" under weights, above all where they differ between the treated and the ",
-        "controls, as the package tmle (2.1.1) leaves them out of one step; use ",
-        "method.rsp = \"bart\" instead",
+        "\" under weights, most of all where they differ between the treated and the ",
+        "controls: the package tmle (2.1.1) leaves them out of one step. ",
+        "method.rsp = \"bart\" does not have this problem",
         call. = FALSE
       )
     }
