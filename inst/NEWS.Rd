@@ -335,11 +335,11 @@
             \code{"att"} and \code{"atc"}, which can then be far off, above all
             where the weights differ between the treated and the controls;
             \code{bartc} warns of this.
-      \item For the effect on the treated or on the controls,
-            \code{method.rsp = "tmle"} has \pkg{tmle} fit the propensity
-            scores again, where it does, with a glm and a gam only, without the
-            BART learner of its default. Some estimates change from 1.0-10's,
-            with or without weights.
+      \item For the effect on the treated or on the controls, \pkg{tmle}
+            sometimes fits the propensity scores a second time. With
+            \code{method.rsp = "tmle"} that fit now uses only a glm and a gam,
+            not the BART learner of \pkg{tmle}'s default. Some estimates differ
+            from 1.0-10's, with or without weights.
       \item \code{bartc} with \code{parametric} now refuses an \code{n.threads}
             that is not a positive whole number, \code{NA} among them. Leave it
             out to get the default.

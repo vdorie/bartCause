@@ -504,11 +504,12 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
           For \code{"att"} and \code{"atc"}, where many propensity scores of
           one treatment group are outside the range of the other group's,
           \pkg{tmle} fits the scores again. In every fit, \code{bartc} has it
-          use a glm and a gam for this. \pkg{tmle}'s default also has a BART
-          learner, which cannot take weights and takes seconds a draw for
-          large counts. So an \code{"att"} or \code{"atc"} without weights can
-          differ from what you get by calling \code{tmle::tmle} yourself with
-          its defaults. \code{"ate"} does not have this step.
+          use only a glm and a gam for this, so that the same people give the
+          same answer whether they are written as counts or as separate rows.
+          This also skips the BART learner in \pkg{tmle}'s default, which
+          cannot take weights and is slow. So an \code{"att"} or \code{"atc"}
+          can differ from what you get by calling \code{tmle::tmle} yourself
+          with its defaults. \code{"ate"} does not have this step.
 
           \pkg{tmle} 2.1.1 leaves the weights out of one step of \code{"att"}
           and \code{"atc"}, so that these can be far off, above all where the
