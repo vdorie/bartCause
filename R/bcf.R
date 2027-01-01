@@ -429,7 +429,7 @@ fitBCF <- function(
 
   sampler <- eval(samplerCall, envir = samplerEnv)
   ## a kept sampler has done its work: it holds no threads until it runs again
-  on.exit(dbartsInternal("releaseThreads")(sampler))
+  on.exit(sampler$stopThreads())
 
   ## the response transform, read before the sampler can go out of scope; the
   ## reader reports NA where the chains disagree on it
