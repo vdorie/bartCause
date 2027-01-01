@@ -227,6 +227,8 @@ test_that("a row of a count is as many people, as its rows written out are", {
     summary(part, target = "sate")$estimates$sd,
     sqrt(var(sate) + mean(mu.cf * (1 - mu.cf)) / n)
   )
+  ## a 0/1 response fit has no weights.type, and reads counts
+  expect_true(bartCause:::responseFitWeightsAreCounts(part))
   ## and a count with a part of a person is rounded, as its draws are
   rounded <- popFit(
     data = data.frame(popData[names(popData) != "y"], y = popData$y > 0.5),
@@ -242,6 +244,7 @@ test_that("a row of a count is as many people, as its rows written out are", {
   )
   ## precisions count nobody
   precise <- popFit(weights.rsp = count)
+  expect_false(bartCause:::responseFitWeightsAreCounts(precise))
   icate <- extract(precise, "icate")
   expect_equal(
     summary(precise)$estimates$sd,

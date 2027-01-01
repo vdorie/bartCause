@@ -172,13 +172,18 @@ responseFitWeights <- function(object) {
 }
 
 ## Whether the response fit reads its weights as counts of identical rows
-## (dbarts's weights.type = "frequency"); stan4bart reads them as precisions.
+## (dbarts's weights.type = "frequency"). A dbarts fit of a binary or a count
+## response has no weights.type and reads counts; stan4bart reads weights as
+## precisions only.
 responseFitWeightsAreCounts <- function(object) {
   fit <- object$fit.rsp
   if (inherits(fit, "stan4bartFit") || is.null(fit)) {
     return(FALSE)
   }
-  identical(fit[["weights.type"]], "frequency")
+  identical(fit[["weights.type"]], "frequency") ||
+    (responseKind(object) %in%
+      c("binary", "count") &&
+      !is.null(object[["weights.rsp"]]))
 }
 
 ## Whether the 'weights.type' and the 'family' of a call, expressions of 'env', plainly
@@ -195,16 +200,10 @@ weightsAreCounts <- function(weights.type, family, env) {
 
 ## How many people each row stands for: its weight in a response fit that reads these
 ## as counts, and otherwise one. A count of 0 leaves a row out of that fit alone, so
-## that one in an average is one person. A dbarts fit of a binary or a count response
-## has no weights.type and reads counts.
+## that one in an average is one person.
 peopleOfRows <- function(object) {
   people <- rep_len(1, length(object$trt))
-  if (
-    responseFitWeightsAreCounts(object) ||
-      (!inherits(object$fit.rsp, "stan4bartFit") &&
-        responseKind(object) %in% c("binary", "count") &&
-        !is.null(object[["weights.rsp"]]))
-  ) {
+  if (responseFitWeightsAreCounts(object)) {
     counts <- responseFitWeights(object)
     people[counts > 0] <- counts[counts > 0]
   }
