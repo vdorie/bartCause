@@ -340,6 +340,9 @@
             scores again, where it does, with a glm and a gam only, without the
             BART learner of its default. Some estimates change from 1.0-10's,
             with or without weights.
+      \item \code{bartc} with \code{parametric} now refuses an \code{n.threads}
+            that is not a positive whole number, \code{NA} among them. Leave it
+            out to get the default.
       \item \code{weights} are population weights: they weight every average
             of the individual effects (ATE, ATT and ATC; \code{"pate"},
             \code{"sate"} and \code{"cate"} in \code{fitted}, \code{extract}
