@@ -624,8 +624,9 @@ getTMLEEstimates <- function(
   persons <- rep(seq_along(y), round(people))
   weights <- (if (is.null(weights)) 1 else weights) / people
   ## equal weights are no weights, however large: tmle normalizes them to sum to
-  ## the number of rows, which for a constant other than one is off by rounding
-  if (all(weights == weights[1L])) {
+  ## the number of rows, which for a constant other than one is off by rounding,
+  ## as is the quotient of weights that are the numbers of people times another
+  if (diff(range(weights)) <= sqrt(.Machine$double.eps) * max(weights)) {
     weights <- NULL
   }
 
@@ -638,11 +639,14 @@ getTMLEEstimates <- function(
       W = matrix(0, length(persons), 1L)
     )
     ## tmle before 2.0.0 has no obsWeights argument: name it only when there are weights.
-    ## With weights, also name the library for tmle's own refit of the treatment mechanism
-    ## (the only SuperLearner fit that runs when Q and g1W are supplied): its default
-    ## includes a dbarts learner, which dbarts refuses to fit under weights that are not 0 or 1.
     if (!is.null(weights)) {
       shared$obsWeights <- weights[persons]
+    }
+    ## Also name the library for tmle's own refit of the treatment mechanism (the only
+    ## SuperLearner fit that runs when Q and g1W are supplied): its default includes a
+    ## dbarts learner, which dbarts refuses to fit under weights that are not 0 or 1, and
+    ## which takes seconds a draw where a row is many people.
+    if (!is.null(weights) || any(people != 1)) {
       shared$g.SL.library <- c("SL.glm", "SL.gam")
     }
     ## Unless told otherwise tmle also estimates the ATT and ATC, which refits the
