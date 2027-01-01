@@ -498,8 +498,8 @@ estimatesByScore <- function(
   unequalInTMLE <- FALSE
   estimateOn <- function(at) {
     if (method == "tmle") {
-      handed <- weightsOfPersons(weights[at], people[at])
-      unequalInTMLE <<- unequalInTMLE || !is.null(handed)
+      personWeights <- weightsOfPersons(weights[at], people[at])
+      unequalInTMLE <<- unequalInTMLE || !is.null(personWeights)
     }
     given <- list(
       y[at],
@@ -515,7 +515,7 @@ estimatesByScore <- function(
       p.recorded <- lapply(p.recorded, drawsByRow, at)
       do.call(
         getTMLEEstimates,
-        c(given, pars, namedList(p.recorded, n.threads))
+        c(given, pars, namedList(p.recorded, n.threads, personWeights))
       )
     } else {
       do.call(
@@ -638,7 +638,8 @@ weightsOfPersons <- function(weights, people) {
 ## tmle is given a row for each of the 'people', a whole number, that a row stands for,
 ## who share its weight. With the numbers as weights it would take the row as one person
 ## in the standard error, and for att and atc also where it fits the scores again, which
-## it does without weights.
+## it does without weights. 'personWeights' is each person's weight (weightsOfPersons),
+## which estimatesByScore has at hand already.
 getTMLEEstimates <- function(
   y,
   z,
@@ -653,13 +654,13 @@ getTMLEEstimates <- function(
   maxIter,
   p.recorded = NULL,
   n.threads = 1L,
-  people = rep_len(1, length(y))
+  people = rep_len(1, length(y)),
+  personWeights = weightsOfPersons(weights, people)
 ) {
   persons <- rep(seq_along(y), round(people))
-  weights <- weightsOfPersons(weights, people)
 
   isRecorded <- !is.na(y)
-  tmle <- getTMLEFunction(!is.null(weights), !all(isRecorded))
+  tmle <- getTMLEFunction(!is.null(personWeights), !all(isRecorded))
   if (!is.null(tmle)) {
     shared <- list(
       Y = y[persons],
@@ -667,8 +668,8 @@ getTMLEEstimates <- function(
       W = matrix(0, length(persons), 1L)
     )
     ## tmle before 2.0.0 has no obsWeights argument: name it only when there are weights.
-    if (!is.null(weights)) {
-      shared$obsWeights <- weights[persons]
+    if (!is.null(personWeights)) {
+      shared$obsWeights <- personWeights[persons]
     }
     ## The library for tmle's own refit of the treatment mechanism (the only
     ## SuperLearner fit that runs when Q and g1W are supplied) is named in every fit,

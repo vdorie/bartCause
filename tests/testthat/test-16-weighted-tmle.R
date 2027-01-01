@@ -1811,3 +1811,20 @@ test_that("tmle does not warn of weights for ate, equal weights, counts or none"
     1L
   )
 })
+
+test_that("each set of rows has the weights that tmle is handed worked out once", {
+  count <- 0L
+  counted <- bartCause:::weightsOfPersons
+  local_mocked_bindings(
+    weightsOfPersons = function(weights, people) {
+      count <<- count + 1L
+      counted(weights, people)
+    },
+    .package = "bartCause"
+  )
+  fitStub(stubTMLE)
+  expect_equal(count, 1L)
+  count <- 0L
+  fitStub(stubTMLE, grouped = TRUE)
+  expect_equal(count, nlevels(wdata$grp))
+})
