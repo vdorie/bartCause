@@ -144,7 +144,11 @@ fitBCF <- function(
   n.samples <- coerceOrError(n.samples, "integer")[1L]
   n.burn <- coerceOrError(n.burn, "integer")[1L]
   n.chains <- coerceOrError(n.chains, "integer")[1L]
-  n.threads <- coerceOrError(n.threads, "integer")[1L]
+  ## there is no default to take for a NULL here
+  if (is.null(n.threads)) {
+    stop("'n.threads' cannot be NULL", call. = FALSE)
+  }
+  n.threads <- checkedThreads(n.threads)
   keepTrees <- readFlag(keepTrees, "keepTrees", FALSE)
 
   subset <- model$rows

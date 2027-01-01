@@ -1658,3 +1658,35 @@ test_that("a fit's sampler holds no threads once the fit is made", {
   fit$fit$run(0L, 1L)
   expect_equal(held(fit$fit), 1L)
 })
+
+test_that("bcf refuses an n.threads that is not one positive whole number", {
+  fit <- function(n.threads) {
+    bcf(
+      y ~ x1 + x2 + x3,
+      data = linearFrame,
+      treatment = z,
+      n.samples = 2L,
+      n.burn = 2L,
+      n.trees = 3L,
+      n.trees.treatment = 2L,
+      n.threads = n.threads,
+      verbose = FALSE
+    )
+  }
+  for (bad in list(NA, 2.5, "a", c(1L, 2L), NULL)) {
+    expect_error(fit(bad), "'n.threads'", label = deparse(bad))
+  }
+  expect_error(
+    bartc(
+      y,
+      z,
+      x1 + x2 + x3,
+      data = linearFrame,
+      method.rsp = "bcf",
+      method.trt = "glm",
+      n.threads = 2.5,
+      verbose = FALSE
+    ),
+    "'n.threads' must be a whole number"
+  )
+})
