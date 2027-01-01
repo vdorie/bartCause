@@ -28,7 +28,7 @@ stubTMLE <- function(
 }
 environment(stubTMLE) <- baseenv()
 ## the same with no obsWeights argument, as tmle before 2.0.0
-stubTMLE1 <- function(Y, A, W, Q, g1W) stubTMLE(Y, A, W, Q, g1W)
+stubTMLE1 <- function(Y, A, W, Q, g1W, g.SL.library) stubTMLE(Y, A, W, Q, g1W)
 environment(stubTMLE1) <- list2env(
   list(stubTMLE = stubTMLE),
   parent = baseenv()
@@ -1236,7 +1236,7 @@ argsTMLE <- function(
 }
 environment(argsTMLE) <- baseenv()
 
-test_that("tmle is handed weights and a treatment library only when the weights differ", {
+test_that("tmle is handed the glm and the gam in every fit, and weights only when they differ", {
   estOf <- function(e) {
     if (is.null(dim(e))) e[["est"]] else unique(as.vector(e[,, "est"]))
   }
@@ -1248,15 +1248,23 @@ test_that("tmle is handed weights and a treatment library only when the weights 
   expect_equal(codes(fitStub(argsTMLE, post = FALSE)), 3)
   expect_equal(unname(codes(fitStub(argsTMLE, grouped = TRUE))), c(3, 3, 3))
   expect_equal(codes(fitStub(argsTMLE, subset = keep)), 3)
+  ## a fit with no weights names the same library
+  for (estimand in c("att", "atc", "ate")) {
+    expect_equal(
+      codes(fitStub(argsTMLE, weighted = FALSE, estimand = estimand)),
+      2,
+      label = estimand
+    )
+  }
   ## equal weights, of any size, are no weights
   for (constant in c(0.7, 1, 3)) {
     cdata <- wdata
     cdata$w <- constant
     label <- paste("constant", constant)
-    expect_equal(codes(fitStub(argsTMLE, data = cdata)), 0, label = label)
+    expect_equal(codes(fitStub(argsTMLE, data = cdata)), 2, label = label)
     expect_equal(
       codes(fitStub(argsTMLE, data = cdata, post = FALSE)),
-      0,
+      2,
       label = label
     )
     fit <- fitStub(argsTMLE, data = cdata)
@@ -1267,7 +1275,7 @@ test_that("tmle is handed weights and a treatment library only when the weights 
         commonSup.cut = -0.5,
         n.threads = 1L
       ))),
-      0,
+      2,
       label = label
     )
   }
@@ -1276,11 +1284,11 @@ test_that("tmle is handed weights and a treatment library only when the weights 
   gdata$w[gdata$grp == levels(gdata$grp)[1L]] <- 0.7
   expect_equal(
     unname(codes(fitStub(argsTMLE, data = gdata, grouped = TRUE))),
-    c(0, 3, 3)
+    c(2, 3, 3)
   )
   sdata <- wdata
   sdata$w[keep] <- 2
-  expect_equal(codes(fitStub(argsTMLE, data = sdata, subset = keep)), 0)
+  expect_equal(codes(fitStub(argsTMLE, data = sdata, subset = keep)), 2)
   expect_equal(codes(fitStub(argsTMLE, data = sdata)), 3)
 })
 

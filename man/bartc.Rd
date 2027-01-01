@@ -498,13 +498,17 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
           implementation stands in, with a warning, when the package is not
           installed. With \code{weights}, \pkg{tmle} version 2.0.0 or later
           is required, and the population weights are passed to it as
-          \code{obsWeights},
-          with the library for its own refit of the treatment mechanism
-          limited to a glm and a gam, since \pkg{dbarts} refuses to weight
-          the probit BART learner in its default library; weights that are all
-          equal are not passed, so they give the unweighted fit to rounding.
-          The library is the same where \code{weights.rsp} are counts of
-          people, as that learner would take seconds a draw.
+          \code{obsWeights}; weights that are all equal are not passed, so
+          they give the unweighted fit to rounding.
+
+          For \code{"att"} and \code{"atc"}, where many propensity scores of
+          one treatment group are outside the range of the other group's,
+          \pkg{tmle} fits the scores again. In every fit, \code{bartc} has it
+          use a glm and a gam for this. \pkg{tmle}'s default also has a BART
+          learner, which cannot take weights and takes seconds a draw for
+          large counts. So an \code{"att"} or \code{"atc"} without weights can
+          differ from what you get by calling \code{tmle::tmle} yourself with
+          its defaults. \code{"ate"} does not have this step.
 
           \pkg{tmle} 2.1.1 leaves the weights out of one step of \code{"att"}
           and \code{"atc"}, so that these can be far off, above all where the

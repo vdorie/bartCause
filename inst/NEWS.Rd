@@ -330,15 +330,16 @@
             \pkg{tmle} package, version 2.0.0 or later, which is required for
             this; a built-in estimator was used in 1.0-10. Weighted TMLE
             estimates and standard errors change. Weights that are all equal
-            give the unweighted fit to rounding, and \pkg{tmle}'s own refit of the
-            treatment mechanism, which it does for the effect on the treated
-            and on the controls when it trims controls, uses a glm and a gam
-            only, as \pkg{dbarts} does not fit a probit model under weights
-            other than 0 and 1. Without \code{weights} nothing changes.
+            give the unweighted fit to rounding.
             \pkg{tmle} 2.1.1 leaves the weights out of one step of
             \code{"att"} and \code{"atc"}, which can then be far off, above all
             where the weights differ between the treated and the controls;
             \code{bartc} warns of this.
+      \item For the effect on the treated or on the controls,
+            \code{method.rsp = "tmle"} has \pkg{tmle} fit the propensity
+            scores again, where it does, with a glm and a gam only, without the
+            BART learner of its default. Some estimates change from 1.0-10's,
+            with or without weights.
       \item \code{weights} are population weights: they weight every average
             of the individual effects (ATE, ATT and ATC; \code{"pate"},
             \code{"sate"} and \code{"cate"} in \code{fitted}, \code{extract}

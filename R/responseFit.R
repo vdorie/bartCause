@@ -670,13 +670,12 @@ getTMLEEstimates <- function(
     if (!is.null(weights)) {
       shared$obsWeights <- weights[persons]
     }
-    ## Also name the library for tmle's own refit of the treatment mechanism (the only
-    ## SuperLearner fit that runs when Q and g1W are supplied): its default includes a
-    ## dbarts learner, which dbarts refuses to fit under weights that are not 0 or 1, and
-    ## which takes seconds a draw where a row is many people.
-    if (!is.null(weights) || any(people != 1)) {
-      shared$g.SL.library <- c("SL.glm", "SL.gam")
-    }
+    ## The library for tmle's own refit of the treatment mechanism (the only
+    ## SuperLearner fit that runs when Q and g1W are supplied) is named in every fit,
+    ## so that the same people give one answer however they are written. tmle's default
+    ## also has a dbarts learner, which dbarts refuses to fit under weights that are not
+    ## 0 or 1, and which takes seconds a draw where a row is many people.
+    shared$g.SL.library <- c("SL.glm", "SL.gam")
     ## Unless told otherwise tmle also estimates the ATT and ATC, which refits the
     ## treatment mechanism with SuperLearner and, once a draw's scores are skewed,
     ## is most of the time a draw takes - and a draw is taken for every posterior
