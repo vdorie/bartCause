@@ -196,13 +196,12 @@ weightsAreCounts <- function(weights.type, family, env) {
 ## How many people each row stands for: its weight in a response fit that reads these
 ## as counts, and otherwise one. A count of 0 leaves a row out of that fit alone, so
 ## that one in an average is one person. A dbarts fit of a binary or a count response
-## has no weights.type and reads counts, which only "tmle" goes by.
+## has no weights.type and reads counts.
 peopleOfRows <- function(object) {
   people <- rep_len(1, length(object$trt))
   if (
     responseFitWeightsAreCounts(object) ||
-      (object$method.rsp == "tmle" &&
-        !inherits(object$fit.rsp, "stan4bartFit") &&
+      (!inherits(object$fit.rsp, "stan4bartFit") &&
         responseKind(object) %in% c("binary", "count") &&
         !is.null(object[["weights.rsp"]]))
   ) {
