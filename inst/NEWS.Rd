@@ -335,6 +335,10 @@
             and on the controls when it trims controls, uses a glm and a gam
             only, as \pkg{dbarts} does not fit a probit model under weights
             other than 0 and 1. Without \code{weights} nothing changes.
+            \pkg{tmle} 2.1.1 leaves the weights out of one step of
+            \code{"att"} and \code{"atc"}, which can then be far off, above all
+            where the weights differ between the treated and the controls;
+            \code{bartc} warns of this.
       \item \code{weights} are population weights: they weight every average
             of the individual effects (ATE, ATT and ATC; \code{"pate"},
             \code{"sate"} and \code{"cate"} in \code{fitted}, \code{extract}

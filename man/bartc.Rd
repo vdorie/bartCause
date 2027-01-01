@@ -506,6 +506,12 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
           The library is the same where \code{weights.rsp} are counts of
           people, as that learner would take seconds a draw.
 
+          \pkg{tmle} 2.1.1 leaves the weights out of one step of \code{"att"}
+          and \code{"atc"}, so that these can be far off, above all where the
+          weights differ between the treated and the controls. \code{bartc}
+          warns of this where the weights are not all equal;
+          \code{method.rsp = "bart"} does not have the problem.
+
           The estimate is for everyone, those with a missing response, or with a
           \code{weights.rsp} of 0, too. \pkg{tmle} needs the probability that
           each row's response is recorded, under each treatment. \code{bartc}

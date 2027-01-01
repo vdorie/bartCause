@@ -58,7 +58,9 @@ fitStub <- function(
   cs = "none",
   grouped = FALSE,
   subset = NULL,
-  seed = NULL
+  seed = NULL,
+  quiet = TRUE,
+  extra = list()
 ) {
   args <- list(
     quote(y),
@@ -101,6 +103,10 @@ fitStub <- function(
     set.seed(8)
   } else {
     args$seed <- seed
+  }
+  args <- c(args, extra)
+  if (!quiet) {
+    return(suppressMessages(do.call(bartc, args)))
   }
   suppressMessages(suppressWarnings(do.call(bartc, args)))
 }
@@ -231,6 +237,15 @@ test_that("tmle workers are handed the weights", {
   }
 })
 
+## 'expr' without the warning that tmle leaves weights out, for tests of other things
+withoutWeightsWarning <- function(expr) {
+  withCallingHandlers(expr, warning = function(w) {
+    if (grepl("leaves them out", conditionMessage(w), fixed = TRUE)) {
+      invokeRestart("muffleWarning")
+    }
+  })
+}
+
 test_that("refit gives the estimates of the fit where tmle draws random numbers", {
   ## tmle::tmle can fit the treatment mechanism again by cross-validation
   drawingTMLE <- function(Y, ...) {
@@ -257,13 +272,21 @@ test_that("refit gives the estimates of the fit where tmle draws random numbers"
       }
       set.seed(1)
       session <- .GlobalEnv$.Random.seed
-      expect_identical(refit(fit, n.threads = 1L)$est, fit$est, label = label)
+      expect_identical(
+        withoutWeightsWarning(refit(fit, n.threads = 1L))$est,
+        fit$est,
+        label = label
+      )
       expect_identical(.GlobalEnv$.Random.seed, session, label = label)
       ## one saved without where its estimates started does not follow the session
       fit$seed.est <- NULL
-      first <- refit(fit, n.threads = 1L)$est
+      first <- withoutWeightsWarning(refit(fit, n.threads = 1L))$est
       set.seed(2)
-      expect_identical(refit(fit, n.threads = 1L)$est, first, label = label)
+      expect_identical(
+        withoutWeightsWarning(refit(fit, n.threads = 1L))$est,
+        first,
+        label = label
+      )
     }
   }
 })
@@ -289,7 +312,11 @@ test_that("a session with no seed yet keeps its kind of generator", {
       startWithoutSeed()
       fit <- fitStub(stubTMLE, n.threads = n.threads, seed = 8L)
       expectAsAtStart("fit")
-      expect_identical(refit(fit, n.threads = 1L)$est, fit$est, label = label)
+      expect_identical(
+        withoutWeightsWarning(refit(fit, n.threads = 1L))$est,
+        fit$est,
+        label = label
+      )
       expectAsAtStart("refit")
     }
     withSeedKept({
@@ -1691,4 +1718,83 @@ test_that("tmle has scores within p.scoreBounds, by the draw and on average", {
     est <- if (post) fit$est[1L, ] else fit$est
     expect_equal(unname(est), c(0.025, 0.975), label = post)
   }
+})
+
+## how many times 'expr' warns that tmle leaves weights out
+weightsWarnings <- function(expr) {
+  count <- 0L
+  withCallingHandlers(expr, warning = function(w) {
+    if (grepl("leaves them out", conditionMessage(w), fixed = TRUE)) {
+      count <<- count + 1L
+    }
+    invokeRestart("muffleWarning")
+  })
+  count
+}
+
+test_that("att and atc by tmle warn once where the weights it is handed differ", {
+  for (estimand in c("att", "atc")) {
+    for (post in c(TRUE, FALSE)) {
+      for (grouped in c(TRUE, FALSE)) {
+        expect_identical(
+          weightsWarnings(
+            fit <- fitStub(
+              stubTMLE,
+              estimand = estimand,
+              post = post,
+              grouped = grouped,
+              quiet = FALSE
+            )
+          ),
+          1L,
+          label = paste(estimand, post, grouped)
+        )
+        expect_identical(weightsWarnings(refit(fit, n.threads = 1L)), 1L)
+      }
+    }
+  }
+})
+
+test_that("tmle workers warn of the weights once", {
+  skip_on_cran()
+  expect_identical(
+    weightsWarnings(fitStub(stubTMLE, n.threads = 2L, quiet = FALSE)),
+    1L
+  )
+})
+
+test_that("tmle does not warn of weights for ate, equal weights, counts or none", {
+  warningsFor <- function(...) {
+    weightsWarnings(fitStub(stubTMLE, ..., quiet = FALSE))
+  }
+  expect_identical(warningsFor(estimand = "ate"), 0L)
+  edata <- wdata
+  edata$w <- 3
+  cdata <- wdata
+  cdata$w <- rep_len(1:3, n)
+  counts <- list(weights.rsp = quote(w), weights.type = "frequency")
+  ## equal within each group, which tmle is called for alone
+  gdata <- wdata
+  gdata$w <- as.numeric(gdata$grp)
+  written <- wdata[rep(seq_len(n), cdata$w), ]
+  for (estimand in c("att", "atc")) {
+    expect_identical(warningsFor(data = edata, estimand = estimand), 0L)
+    expect_identical(
+      warningsFor(data = cdata, estimand = estimand, extra = counts),
+      0L
+    )
+    expect_identical(
+      warningsFor(data = gdata, estimand = estimand, grouped = TRUE),
+      0L
+    )
+    expect_identical(
+      warningsFor(data = written, estimand = estimand, weighted = FALSE),
+      0L
+    )
+  }
+  ## counts alone, each row one in the average: tmle is handed 1 / count
+  expect_identical(
+    warningsFor(data = cdata, weighted = FALSE, extra = counts),
+    1L
+  )
 })

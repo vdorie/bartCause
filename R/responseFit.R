@@ -494,7 +494,13 @@ estimatesByScore <- function(
   ## the estimators have the rows first and then the draws, a chain after the
   ## other, as they are where the chains are combined: tmle::tmle draws on R's
   ## random numbers, so that their order is part of the answer
+  ## whether tmle is handed weights that differ, in any of the sets of rows
+  unequalInTMLE <- FALSE
   estimateOn <- function(at) {
+    if (method == "tmle") {
+      handed <- weightsOfPersons(weights[at], people[at])
+      unequalInTMLE <<- unequalInTMLE || !is.null(handed)
+    }
     given <- list(
       y[at],
       trt[at],
@@ -528,9 +534,24 @@ estimatesByScore <- function(
     result
   }
 
+  ## Take this warning out once a tmle that weights the refit for att and atc is out.
+  warnOfWeights <- function() {
+    if (unequalInTMLE && estimand != "ate") {
+      warning(
+        "method.rsp = \"tmle\" can be far off for \"",
+        estimand,
+        "\" under weights, above all where they differ between the treated and the ",
+        "controls, as the package tmle (2.1.1) leaves them out of one step; use ",
+        "method.rsp = \"bart\" instead",
+        call. = FALSE
+      )
+    }
+  }
   if (is.null(group.by)) {
     stopIfNoWeight(weights[rows], trt[rows], estimand)
-    return(estimateOn(rows))
+    result <- estimateOn(rows)
+    warnOfWeights()
+    return(result)
   }
   if (method == "tmle") {
     refuseGroupsOfOneArm(
@@ -545,6 +566,7 @@ estimatesByScore <- function(
     at <- group.by %in% level & rows
     if (!groupHasNoWeight(weights[at], trt[at], estimand)) estimateOn(at)
   })
+  warnOfWeights()
   est <- fillEmptyGroups(est)
   names(est) <- levels(group.by)
   est
@@ -598,6 +620,18 @@ runTMLE <- function(own, tmle, shared, estimand, persons) {
   c(est = result[[1L]], se = sqrt(result[[2L]]))
 }
 
+## The weight that tmle is handed for each person of a row, NULL where all are
+## equal. Equal weights are no weights, however large: tmle normalizes them to sum
+## to the number of rows, which for a constant other than one is off by rounding,
+## as is the quotient of weights that are the numbers of people times another.
+weightsOfPersons <- function(weights, people) {
+  weights <- (if (is.null(weights)) 1 else weights) / people
+  if (diff(range(weights)) <= sqrt(.Machine$double.eps) * max(weights)) {
+    return(NULL)
+  }
+  weights
+}
+
 ## The estimates by "tmle", as getPWeightEstimates has them. A response that is missing
 ## has its row averaged over all the same, by tmle's own Delta and pDelta1: 'p.recorded'
 ## has the probability that it is recorded under control, 'ctl', and treatment, 'trt'.
@@ -622,13 +656,7 @@ getTMLEEstimates <- function(
   people = rep_len(1, length(y))
 ) {
   persons <- rep(seq_along(y), round(people))
-  weights <- (if (is.null(weights)) 1 else weights) / people
-  ## equal weights are no weights, however large: tmle normalizes them to sum to
-  ## the number of rows, which for a constant other than one is off by rounding,
-  ## as is the quotient of weights that are the numbers of people times another
-  if (diff(range(weights)) <= sqrt(.Machine$double.eps) * max(weights)) {
-    weights <- NULL
-  }
+  weights <- weightsOfPersons(weights, people)
 
   isRecorded <- !is.na(y)
   tmle <- getTMLEFunction(!is.null(weights), !all(isRecorded))
