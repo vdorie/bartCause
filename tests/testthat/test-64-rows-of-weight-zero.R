@@ -14,6 +14,15 @@ zeroData$keep <- seq_len(n) %% 8L != 0L
 zeroData$y.other <- replace(zeroData$y, zeroData$w == 0, 999)
 zeroData$count.other <- replace(zeroData$count, zeroData$w == 0, 999L)
 
+## 'expr' without the warning that tmle leaves weights out, which is not tested here
+withoutWeightsWarning <- function(expr) {
+  withCallingHandlers(expr, warning = function(w) {
+    if (grepl("leaves them out", conditionMessage(w), fixed = TRUE)) {
+      invokeRestart("muffleWarning")
+    }
+  })
+}
+
 zeroFit <- function(...) {
   call <- match.call(expand.dots = TRUE)
   call[[1L]] <- quote(bartCause::bartc)
@@ -32,7 +41,8 @@ zeroFit <- function(...) {
   )
   isNew <- names(settings) %not_in% names(call)
   call[names(settings)[isNew]] <- settings[isNew]
-  suppressMessages(eval(call, parent.frame()))
+  from <- parent.frame()
+  withoutWeightsWarning(suppressMessages(eval(call, from)))
 }
 `%not_in%` <- function(x, table) !(x %in% table)
 
@@ -40,7 +50,7 @@ zeroFit <- function(...) {
 answersOf <- function(fit) {
   list(
     fit$est,
-    refit(fit, n.threads = 1L)$est,
+    withoutWeightsWarning(refit(fit, n.threads = 1L))$est,
     summary(fit)$estimates,
     if (length(dim(fit$est)) > 1L || is.list(fit$est)) {
       summary(fit, pate.style = "var.exp")$estimates

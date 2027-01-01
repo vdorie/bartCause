@@ -622,12 +622,15 @@ test_that("p.weight and tmle give a group of no population weight NA, as summary
       label = method
     )
     ## and in refit, which reads the weights the fit stored
-    fit <- pwFit(
-      weights = w,
-      data = gdata,
-      method.rsp = method,
-      estimand = "att",
-      n.chains = 1L
+    expect_warning(
+      fit <- pwFit(
+        weights = w,
+        data = gdata,
+        method.rsp = method,
+        estimand = "att",
+        n.chains = 1L
+      ),
+      if (method == "tmle") "leaves them out" else NA
     )
     fit$weights <- gdata$wt
     expect_error(
@@ -930,11 +933,14 @@ test_that("p.weight and tmle average with the population weights and fit with we
     getTMLEFunction = function(...) stub,
     .package = "bartCause"
   )
-  tfit <- pwFit(
-    weights = w,
-    weights.rsp = cnt,
-    method.rsp = "tmle",
-    estimand = "att"
+  expect_warning(
+    tfit <- pwFit(
+      weights = w,
+      weights.rsp = cnt,
+      method.rsp = "tmle",
+      estimand = "att"
+    ),
+    "leaves them out"
   )
   expect_equal(handed, pwData$w)
   expect_equal(tfit$data.rsp@weights, pwData$cnt)

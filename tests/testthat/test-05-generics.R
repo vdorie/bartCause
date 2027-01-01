@@ -429,6 +429,15 @@ test_that("weights with method.rsp = 'tmle' need the tmle package, version 2.0.0
   expect_true(is.function(bartCause:::getTMLEFunction(FALSE)))
 })
 
+## 'expr', which has to warn that tmle leaves the weights out where 'warns'
+expectWeightsWarning <- function(expr, warns = TRUE) {
+  if (warns) {
+    expect_warning(expr, "leaves them out")
+  } else {
+    expr
+  }
+}
+
 test_that("weighted tmle runs for every estimand, with and without the posterior of the adjustment", {
   skip_on_cran()
   skip_if_not_installed("tmle")
@@ -441,23 +450,26 @@ test_that("weighted tmle runs for every estimand, with and without the posterior
     for (posteriorOfTMLE in c(TRUE, FALSE)) {
       label <- paste(estimand, posteriorOfTMLE)
       set.seed(34)
-      fit <- suppressMessages(bartc(
-        y,
-        z,
-        x,
-        data = weightedData,
-        weights = w,
-        method.trt = "bart",
-        method.rsp = "tmle",
-        estimand = estimand,
-        verbose = FALSE,
-        n.burn = 3L,
-        n.samples = 7L,
-        n.trees = 7L,
-        n.chains = 2L,
-        n.threads = 1L,
-        posteriorOfTMLE = posteriorOfTMLE
-      ))
+      expectWeightsWarning(
+        fit <- suppressMessages(bartc(
+          y,
+          z,
+          x,
+          data = weightedData,
+          weights = w,
+          method.trt = "bart",
+          method.rsp = "tmle",
+          estimand = estimand,
+          verbose = FALSE,
+          n.burn = 3L,
+          n.samples = 7L,
+          n.trees = 7L,
+          n.chains = 2L,
+          n.threads = 1L,
+          posteriorOfTMLE = posteriorOfTMLE
+        )),
+        warns = estimand != "ate"
+      )
       expect_true(all(is.finite(fit$est)), label = label)
       expect_true(is.finite(fitted(fit, "pate")), label = label)
       if (posteriorOfTMLE) {
@@ -470,22 +482,24 @@ test_that("weighted tmle runs for every estimand, with and without the posterior
 
   ## the worker processes need the weights
   set.seed(35)
-  fit <- suppressMessages(bartc(
-    y,
-    z,
-    x,
-    data = weightedData,
-    weights = w,
-    method.trt = "bart",
-    method.rsp = "tmle",
-    estimand = "att",
-    verbose = FALSE,
-    n.burn = 3L,
-    n.samples = 7L,
-    n.trees = 7L,
-    n.chains = 2L,
-    n.threads = 2L
-  ))
+  expectWeightsWarning(
+    fit <- suppressMessages(bartc(
+      y,
+      z,
+      x,
+      data = weightedData,
+      weights = w,
+      method.trt = "bart",
+      method.rsp = "tmle",
+      estimand = "att",
+      verbose = FALSE,
+      n.burn = 3L,
+      n.samples = 7L,
+      n.trees = 7L,
+      n.chains = 2L,
+      n.threads = 2L
+    ))
+  )
   expect_true(all(is.finite(fit$est)))
   expect_equal(dim(fit$est), c(2L, 7L, 2L))
 })
@@ -582,26 +596,28 @@ test_that("weighted tmle works with group.by", {
 
   for (posteriorOfTMLE in c(TRUE, FALSE)) {
     set.seed(40)
-    fit <- suppressMessages(bartc(
-      y,
-      z,
-      x,
-      data = weightedData,
-      weights = w,
-      method.trt = "bart",
-      method.rsp = "tmle",
-      estimand = "att",
-      group.by = g,
-      group.effects = TRUE,
-      use.ranef = FALSE,
-      verbose = FALSE,
-      n.burn = 3L,
-      n.samples = 7L,
-      n.trees = 7L,
-      n.chains = 2L,
-      n.threads = 1L,
-      posteriorOfTMLE = posteriorOfTMLE
-    ))
+    expectWeightsWarning(
+      fit <- suppressMessages(bartc(
+        y,
+        z,
+        x,
+        data = weightedData,
+        weights = w,
+        method.trt = "bart",
+        method.rsp = "tmle",
+        estimand = "att",
+        group.by = g,
+        group.effects = TRUE,
+        use.ranef = FALSE,
+        verbose = FALSE,
+        n.burn = 3L,
+        n.samples = 7L,
+        n.trees = 7L,
+        n.chains = 2L,
+        n.threads = 1L,
+        posteriorOfTMLE = posteriorOfTMLE
+      ))
+    )
     expect_equal(length(fit$est), nlevels(as.factor(weightedData$g)))
     for (est in fit$est) {
       expect_true(all(is.finite(est)))
