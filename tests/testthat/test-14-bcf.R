@@ -1632,3 +1632,29 @@ test_that("bcf fits on one thread where the cores cannot be counted, and refuses
     "n.threads"
   )
 })
+
+test_that("a fit's sampler holds no threads once the fit is made", {
+  skip_if_not(
+    exists("releaseThreads", envir = asNamespace("dbarts")),
+    "dbarts keeps no threads from run to run"
+  )
+  ## ends the threads that the sampler keeps, and returns how many it had
+  held <- getFromNamespace("releaseThreads", "dbarts")
+  fit <- bcf(
+    y ~ x1 + x2 + x3,
+    data = linearFrame,
+    treatment = z,
+    n.trees = 5L,
+    n.trees.treatment = 5L,
+    n.samples = 3L,
+    n.burn = 2L,
+    n.chains = 2L,
+    n.threads = 2L,
+    verbose = FALSE,
+    keepSampler = TRUE,
+    seed = 5L
+  )
+  expect_equal(held(fit$fit), 0L)
+  fit$fit$run(0L, 1L)
+  expect_equal(held(fit$fit), 1L)
+})
