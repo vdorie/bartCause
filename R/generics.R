@@ -954,6 +954,7 @@ extractBartcFit <-
     ## a unit's noise is drawn as the response fit has it; inside an average a
     ## row of counts is the average of its units
     noise <- noiseScale(object, average = type %in% c("pate", "sate"))
+    units <- if (type %in% c("pate", "sate")) peopleOfRows(object)
     needs <- c(
       if (type %in% c("p.score", "p.weights")) "p.score",
       if (
@@ -1012,7 +1013,7 @@ extractBartcFit <-
         # nolint next: object_usage_linter. read by name inside with(object, ...) below
         y.cf <- drawn$y.cf
       } else {
-        y.cf <- sampleFromPPD(object, mu.hat.cf, noise)
+        y.cf <- sampleFromPPD(object, mu.hat.cf, noise, units)
       }
     }
 
@@ -1023,7 +1024,7 @@ extractBartcFit <-
       y.obs.ppd <- if (byDbarts) {
         drawn$y.obs
       } else {
-        sampleFromPPD(object, mu.hat.obs, noise)
+        sampleFromPPD(object, mu.hat.obs, noise, units)
       }
     }
     ## a missing response is drawn from its posterior predictive, as a
@@ -1170,9 +1171,10 @@ shapeAlong <- function(object, ev) {
 ## per observation (see noiseScale), NA giving NA draws; NULL is sigma for
 ## every observation, as at new rows. A binary draw is a 0/1 at its
 ## probability and a count a negative binomial at its mean and the draw's
-## shape, neither read on a scale. A hurdle or Student t outcome is drawn by
-## dbarts (dbartsOutcomeDraws).
-sampleFromPPD <- function(object, ev, scale = NULL) {
+## shape, neither read on a scale; with 'people', an observation is the average
+## of that many such draws, less than one being one. A hurdle or Student t
+## outcome is drawn by dbarts (dbartsOutcomeDraws).
+sampleFromPPD <- function(object, ev, scale = NULL, people = NULL) {
   stopIfNoOutcomeDraws(object)
   kind <- responseKind(object)
   if (outcomesDrawnByDbarts(object)) {
@@ -1182,14 +1184,23 @@ sampleFromPPD <- function(object, ev, scale = NULL) {
     ## a new row that an 'na.action' left out has no value to draw at
     values <- rep_len(NA_integer_, length(ev))
     at <- which(!is.na(ev))
+    size <- if (is.null(people)) {
+      1L
+    } else {
+      rep(pmax(1, round(people)), each = length(ev) %/% length(people))[at]
+    }
+    ## the sum of as many draws, which have one shape
     values[at] <- if (kind == "binary") {
-      rbinom(length(at), 1L, ev[at])
+      rbinom(length(at), size, ev[at])
     } else {
       rnbinom(
         length(at),
-        size = rep_len(shapeAlong(object, ev), length(ev))[at],
-        mu = ev[at]
+        size = rep_len(shapeAlong(object, ev), length(ev))[at] * size,
+        mu = ev[at] * size
       )
+    }
+    if (!is.null(people)) {
+      values[at] <- values[at] / size
     }
     if (length(dim(ev)) > 2L) {
       result <- array(values, dim(ev), dimnames = dimnames(ev))

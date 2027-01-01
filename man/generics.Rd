@@ -176,7 +176,9 @@ refit(object, newresp, \dots)
                           using the posterior predictive distribution, at the noise each observation has
                           in the response fit (\eqn{\sigma / \sqrt{w_i}} for precision weights
                           \code{weights.rsp}; missing for an observation of weight 0). A binary or
-                          count response is drawn at its expected value whatever its weight, and a
+                          count response is drawn for one person whatever its weight, though
+                          \code{"sate"} and a \code{"pate"} by \code{pate.style = "ppd"}
+                          average over as many people as the weight says, and a
                           \code{family = "hurdle.lognormal"} response is drawn by \pkg{dbarts},
                           zero or a lognormal value, missing for an observation of weight 0; so is
                           a \code{family = "student"} response, with t noise

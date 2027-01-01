@@ -91,7 +91,8 @@
   \eqn{\mu + \mu^2 / r} for a count fit with \code{family = "nbinom"} of shape \eqn{r}, and
   \eqn{p m^2 (e^{\sigma^2} - p)} for \code{family = "hurdle.lognormal"}, where \eqn{p} is the chance
   of a positive outcome and \eqn{m = e^{f + \sigma^2 / 2}} the mean of a positive one, \eqn{f} and
-  \eqn{\sigma} being the mean and the standard deviation of its log.
+  \eqn{\sigma} being the mean and the standard deviation of its log. A binary or count observation that
+  stands for \eqn{c} people adds this variance divided by \eqn{c}.
   
   \strong{Weights}
 
