@@ -11,7 +11,7 @@ inputFit <- function(method.rsp, ...) {
   suppressWarnings(bartc(
     y,
     z,
-    x,
+    x, # nolint: object_usage_linter. a column of 'data'
     data = inputData,
     method.rsp = method.rsp,
     method.trt = "glm",
@@ -37,6 +37,13 @@ test_that("refit() works an estimate out from the inputs that bartc() did", {
   )
   expect_identical(names(fit$est), c("a", "b"))
   expect_identical(refit(fit)$est, fit$est)
+  fit <- inputFit(
+    "p.weight",
+    group.by = g,
+    use.ranef = FALSE,
+    group.effects = 1
+  )
+  expect_identical(names(fit$est), c("a", "b"))
 })
 
 test_that("the default number of threads is dbarts', and one where cores are unknown", {

@@ -835,7 +835,7 @@ estimatesOfFit <- function(
   resampled = FALSE,
   n.threads = object$n.threads
 ) {
-  if (is.null(n.threads)) {
+  if (is.null(n.threads) && object$method.rsp == "tmle") {
     n.threads <- defaultThreads()
   }
   draws <- bartcDraws(object, "mu")

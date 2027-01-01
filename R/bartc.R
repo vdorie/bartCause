@@ -649,7 +649,7 @@ bartc <- function(
     ),
     group.by = groups,
     use.ranef = if (isFALSE(rows$groupOf$rsp$isFixed)) TRUE,
-    group.effects = if (group.effects && !is.null(groups)) group.effects,
+    group.effects = if (group.effects && !is.null(groups)) TRUE,
     seed.est = outcome$seed.est,
     n.threads = outcome$n.threads,
     ## tmle's pDelta1, for refit
