@@ -283,6 +283,12 @@ test_that("\"tmle\" reads the weights of a 0/1 response as counts, and refuses t
     counted$est[["se"]] * sqrt((N - 1) / (4 * N - 1))
   )
 
+  ## a fit of an earlier version has population weights alone, which count nobody
+  object$weights.rsp <- NULL
+  est <- refit(object)$est
+  object$weights <- count / 4
+  expect_equal(refit(object)$est, est)
+
   expect_error(
     binary(replace(count, 5L, 2.5)),
     "which must be a whole number, and row 5 has another",

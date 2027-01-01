@@ -204,7 +204,7 @@ peopleOfRows <- function(object) {
       (object$method.rsp == "tmle" &&
         !inherits(object$fit.rsp, "stan4bartFit") &&
         responseKind(object) %in% c("binary", "count") &&
-        !is.null(responseFitWeights(object)))
+        !is.null(object[["weights.rsp"]]))
   ) {
     counts <- responseFitWeights(object)
     people[counts > 0] <- counts[counts > 0]
