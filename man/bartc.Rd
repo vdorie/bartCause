@@ -783,10 +783,20 @@ bartc(response, treatment, confounders, parametric, data, subset, weights, weigh
   Rows that are counts of identical units are best written out,
   \code{d[rep(seq_len(nrow(d)), d$count), ]}, which is exact; or give
   \code{weights = count, weights.rsp = count} with
-  \code{weights.type = "frequency"}. Survey weights are not counts: rows of
+  \code{weights.type = "frequency"}. Each row is then that many people who all
+  have its response. A row that has the mean response of several people is not
+  such a count: how they differ is not in it, and \code{sd}s would be too
+  small. Give their number as a \code{"precision"}; the row is then one
+  observation. Survey weights are not counts: rows of
   count \code{c} with survey weight \code{v} take
   \code{weights = c * v, weights.rsp = c, weights.type = "frequency"}, or are
   written out with \code{weights = v}.
+
+  With \code{method.rsp = "tmle"}, counts have to be whole numbers, as
+  \pkg{tmle} is given a row for each person in each posterior draw. The models
+  are fit to the rows as they are, but the time \pkg{tmle} takes grows with the
+  number of people: for the ATE, about 0.02 seconds a draw at 10,000 people and
+  0.25 at 100,000, and about three times that for the ATT and ATC.
   
   To average over another sample - a target population with its own weights
   \code{tw} - fit with \code{keepTrees = TRUE}, then

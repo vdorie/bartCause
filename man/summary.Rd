@@ -99,8 +99,7 @@
   observation counts by its share of the weights over the observations averaged, so results do not
   depend on the weights' scale. The \code{sd} of the PATE is larger the more uneven the weights are, as fewer
   people then make up most of the average. An observation whose weight in the
-  response fit is a count is that many people, except for \code{"tmle"}, which reads it as one, so that its
-  \code{sd} is too large: write the rows out for it. The uncertainty of the SATE, and of the PATE by
+  response fit is a count is that many people. The uncertainty of the SATE, and of the PATE by
   \code{"ppd"}, includes the response noise of the weighted average, \eqn{\sigma^2 \sum_i a_i^2 / w_i}, with \eqn{a_i} an observation's share and
   \eqn{w_i} its weight in the response fit (1 for an unweighted fit, a count under
   \code{weights.type = "frequency"}); an observation with a missing response adds its term once more
