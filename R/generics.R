@@ -828,8 +828,8 @@ drawsOfEstimate <- function(est, combineChains = TRUE, column = "est") {
   }
 }
 
-## The estimates of a "p.weight" or "tmle" fit, from its draws and its common
-## support as they are now
+## The estimates of a "p.weight" or "tmle" fit, for bartc() and for refit(), from
+## its draws and its common support as they are now
 estimatesOfFit <- function(object, resampled = FALSE, n.threads = 1L) {
   draws <- bartcDraws(object, "mu")
   p.score <- scoresToAdjustBy(

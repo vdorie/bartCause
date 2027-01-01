@@ -559,21 +559,15 @@ bartc <- function(
     )
   }
   if (readsScores) {
-    outcome[c("est", "fitPars", "seed.est")] <- adjustedEstimates(
+    ofScores <- readScoreSettings(
       method.rsp,
-      outcome,
       responseCall,
       env,
-      scoresToAdjustBy(p.score, samples.p.score, method.trt),
-      method.trt,
-      popWeights$value,
-      rspWeights$value,
-      estimand,
-      groups,
       group.effects,
-      outcome$p.recorded,
       verbose
     )
+    outcome[c("fitPars", "seed.est")] <- ofScores[c("fitPars", "seed.est")]
+    group.effects <- ofScores$group.effects
   }
   ## each argument is named once for each reason, though both fits dropped it
   gathered <- argumentReports$gathered
@@ -690,6 +684,12 @@ bartc <- function(
   result$seed <- seedInUse()
 
   class(result) <- "bartcFit"
+  if (readsScores) {
+    ## what is drawn after the estimates does not depend on them
+    result$est <- withSeedKept(
+      estimatesOfFit(result, n.threads = ofScores$n.threads)
+    )
+  }
   result
 }
 

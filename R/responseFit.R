@@ -461,11 +461,11 @@ estimatesByScore <- function(
   weights,
   weights.rsp,
   estimand,
-  group.by = NULL,
-  scoresEstimated = FALSE,
-  resampled = FALSE,
-  p.recorded = NULL,
-  n.threads = 1L,
+  group.by,
+  scoresEstimated,
+  resampled,
+  p.recorded,
+  n.threads,
   people
 ) {
   if (method == "tmle" && isFALSE(pars$posteriorOfTMLE)) {
@@ -553,26 +553,11 @@ estimatesByScore <- function(
   est
 }
 
-## The effect by the response method 'method' from the fit 'of' an outcome, with
-## the settings of 'call', read in 'env', and what they were, as 'fitPars', by the
-## groups 'group.by' where the call asks for these. 'seed.est' is where R's random
-## numbers stood before tmle::tmle, which can draw from them: refit() gives the same
-## estimates by it.
-adjustedEstimates <- function(
-  method,
-  of,
-  call,
-  env,
-  p.score,
-  method.trt,
-  weights,
-  weights.rsp,
-  estimand,
-  group.by,
-  group.effects,
-  p.recorded,
-  verbose
-) {
+## What the call of the outcome, 'call', read in 'env', asks of the response method
+## 'method': 'fitPars' and 'n.threads' are for the estimate and 'group.effects' says
+## whether it is by group. 'seed.est' is where R's random numbers stood before
+## tmle::tmle, which can draw from them: refit() gives the same estimates by it.
+readScoreSettings <- function(method, call, env, group.effects, verbose) {
   setting <- function(name, default) getDotsArgument(call, name, env, default)
   pars <- list(
     yBounds = setting("yBounds", c(.005, .995)),
@@ -590,34 +575,12 @@ adjustedEstimates <- function(
       cat("calculating TMLE adjustment\n")
     }
   }
-  if (!setting("group.effects", group.effects)) {
-    group.by <- NULL
-  }
-  ## what is drawn after the estimates does not depend on them
-  est <- withSeedKept(estimatesByScore(
-    method,
-    pars,
-    ## the estimates, the treatment and the scores run over every row
-    responseOnRows(of$fit, of$data, of$missingRows),
-    of$trt,
-    mu.0 = obsCfToTrtCtl(of$mu.hat.cf, of$mu.hat.obs, of$trt),
-    mu.1 = obsCfToTrtCtl(of$mu.hat.obs, of$mu.hat.cf, of$trt),
-    p.score,
-    rows = of$commonSup.sub,
-    weights,
-    weights.rsp,
-    estimand,
-    group.by,
-    scoresAreEstimated(p.score, method.trt),
-    p.recorded = p.recorded,
+  list(
+    fitPars = pars,
+    seed.est = seed.est,
     n.threads = n.threads,
-    people = peopleOfRows(list(
-      trt = of$trt,
-      fit.rsp = of$fit,
-      weights.rsp = weights.rsp
-    ))
-  ))
-  list(est = est, fitPars = pars, seed.est = seed.est)
+    group.effects = setting("group.effects", group.effects)
+  )
 }
 
 ## The estimate of tmle::tmle, 'tmle', and its standard error, by its arguments of one
