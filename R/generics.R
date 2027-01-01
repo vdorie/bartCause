@@ -1241,6 +1241,10 @@ refit.bartcFit <- function(
   ...
 ) {
   issueWarningForUnknownArguments()
+  ## of the estimates that are made again, those of tmle alone run on threads
+  if (object$method.rsp == "tmle") {
+    n.threads <- checkedThreads(n.threads)
+  }
 
   matchedCall <- match.call()
   if (!is.null(newresp)) {

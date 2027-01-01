@@ -272,14 +272,9 @@ addStan4BartSamplingArguments <- function(
   ## R's generator, so the fit is reproducible under set.seed.
   if (is.null(call[["cores"]])) {
     chains <- as.integer(eval(call[["chains"]], env))
-    n.threads <- getArg("n.threads")
+    n.threads <- checkedThreads(getArg("n.threads"))
     if (is.null(n.threads)) {
       n.threads <- defaultThreads(chains)
-    }
-    n.threads <- as.integer(n.threads)
-    ## a stated NA takes one thread
-    if (is.na(n.threads)) {
-      n.threads <- 1L
     }
     call[["cores"]] <- min(n.threads, chains)
   }

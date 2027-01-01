@@ -480,6 +480,18 @@ bartc <- function(
     )
   )
 
+  ## a bad n.threads of a fit by stan4bart is refused before any fit, that of
+  ## the other model among them
+  ofStan4bart <- c(
+    if (byStan4bart) list(settings.rsp),
+    if (method.trt == "bart" && isSemiparametricOf(rows, "trt")) {
+      list(settings.trt)
+    }
+  )
+  for (each in ofStan4bart) {
+    checkedThreads(eval(each$n.threads, env))
+  }
+
   ## the fits
   if (!is.null(seed)) {
     restoreSession <- seedRestorer()

@@ -302,7 +302,14 @@ test_that("stan4bart runs as many chains at once as n.threads allows, and is han
   expect_identical(mapArgs(n.chains = 4L, n.threads = 2L)[["cores"]], 2L)
   expect_identical(mapArgs(n.chains = 4L, n.threads = 1L)[["cores"]], 1L)
   expect_identical(mapArgs(n.chains = 1L, n.threads = 4L)[["cores"]], 1L)
-  expect_identical(mapArgs(n.chains = 4L, n.threads = NA)[["cores"]], 1L)
+  # a stated count that is not one is refused, as dbarts refuses it
+  for (bad in list(NA, 2.5, "a", c(1L, 2L))) {
+    expect_error(
+      mapArgs(n.chains = 4L, n.threads = bad),
+      "'n.threads'",
+      label = deparse(bad)
+    )
+  }
   # cores written in stan4bart's own vocabulary wins
   expect_identical(
     bartCause:::addStan4BartSamplingArguments(
@@ -827,4 +834,38 @@ test_that("max_energy_error reaches the stan4bart fits", {
   expect_identical(draws(response$fit.trt), draws(unset$fit.trt))
 
   expect_error(fit(max_energy_error = Inf), "max_energy_error")
+})
+
+test_that("a bad n.threads is refused before any model is fit", {
+  skip_if_not_installed("stan4bart", "0.0-14")
+  local_mocked_bindings(
+    fitPropensity = function(...) stop("a model was fit"),
+    fitOutcome = function(...) stop("a model was fit"),
+    .package = "bartCause"
+  )
+  fit <- function(...) {
+    bartc(
+      y,
+      z,
+      X1 + X2 + X3,
+      parametric = (1 | g.1),
+      data = test.df,
+      verbose = FALSE,
+      ...
+    )
+  }
+  for (method.trt in c("bart", "glm")) {
+    for (method.rsp in c("bart", "tmle")) {
+      expect_error(
+        fit(method.trt = method.trt, method.rsp = method.rsp, n.threads = NA),
+        "'n.threads' must be a positive integer, not NA",
+        label = paste(method.trt, method.rsp)
+      )
+    }
+  }
+  ## and where one model's list gives it
+  expect_error(
+    fit(args.rsp = list(n.threads = 2.5)),
+    "'n.threads' must be a whole number"
+  )
 })

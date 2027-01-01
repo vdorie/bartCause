@@ -52,6 +52,15 @@ defaultThreads <- function(n.tasks = Inf) {
   if (is.na(n.threads)) 1L else n.threads
 }
 
+## A stated 'n.threads' checked by dbarts' own rule, as the integer that dbarts
+## reads, or NULL where none is stated. stan4bart is handed it as 'cores' and tmle
+## as a number of workers, so that dbarts does not see it there.
+checkedThreads <- function(n.threads) {
+  if (!is.null(n.threads)) {
+    dbarts::dbartsControl(n.threads = n.threads)@n.threads
+  }
+}
+
 ## use this to produce calls of the form
 ##  dbarts:::functionName
 ## so that we can evaluate non-exported functions in

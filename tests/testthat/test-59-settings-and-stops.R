@@ -702,3 +702,22 @@ test_that("predict takes a list of columns, as 'data' is one", {
     predict(fit, transform(new, x2 = 0), type = "icate")
   )
 })
+
+test_that("refit of a tmle fit refuses a bad n.threads", {
+  skip_if_not_installed("tmle")
+  fit <- setFit(quote(bartc(
+    y,
+    z,
+    x1 + x2,
+    data = setData,
+    method.rsp = "tmle",
+    method.trt = "glm"
+  )))
+  for (bad in list(NA, 2.5, "a", c(1L, 2L))) {
+    expect_error(
+      refit(fit, n.threads = bad),
+      "'n.threads'",
+      label = deparse(bad)
+    )
+  }
+})
