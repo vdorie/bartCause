@@ -511,6 +511,12 @@ predict.bartcFit <-
       }
       rows <- lapply(at, `[[`, "x")
       x <- if (length(rows) > 1L) do.call(rbind, rows) else rows[[1L]]
+      ## told that these are two settings of the same rows, dbarts takes a row
+      ## down a tree once where the setting does not matter to it; stan4bart
+      ## takes no such thing, nor do rows that go to a caller's own 'na.action'
+      if (length(rows) > 1L && !isGrouped && !naAction$isOwn) {
+        x <- dbartsInternal("pdbart.asSettings")(x, length(rows))
+      }
       mu <- do.call(predictRows, c(list(object$fit.rsp, x), predictArgs))
       mu <- if (isGrouped) {
         aperm(mu, c(3L, 2L, 1L))

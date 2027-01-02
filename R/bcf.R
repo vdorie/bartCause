@@ -1010,7 +1010,8 @@ replayBCF <- function(object, newdata, type = "ev", ...) {
   if (type == "forest") {
     return(predict(asBart, newdata, type = type, ...))
   }
-  z <- newdata[[object$name.trt]]
+  ## the rows can be marked as settings of the same rows
+  z <- dbartsInternal("newRows")(newdata)[[object$name.trt]]
   if (!all(z %in% c(0, 1, NA))) {
     stop("the treatment in 'newdata' must be 0 or 1", call. = FALSE)
   }
